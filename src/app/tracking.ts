@@ -29,6 +29,7 @@ export interface TrackingDeps {
   gestureMessage: (intent: Intent) => string | null;
 }
 
+const STARTUP_TIMEOUT_MS = 20_000;
 const sessions = new WeakMap<HTMLVideoElement, TrackingSession>();
 let nextSessionId = 0;
 
@@ -37,6 +38,7 @@ export class TrackingSession {
   readonly id = ++nextSessionId;
   readonly ready: Promise<void>;
   private readonly controller = new AbortController();
+  private readonly startupTimer: ReturnType<typeof setTimeout>;
   private stopped = false;
   private camera: CameraHandle | null = null;
   private tracker: HandTracker | null = null;
@@ -47,6 +49,8 @@ export class TrackingSession {
     sessions.get(video)?.dispose();
     sessions.set(video, this);
     deps.state.status = { kind: 'loading', progress: 0 };
+    // startCamera releases a late stream if the permission request outlives this session.
+    this.startupTimer = setTimeout(() => this.dispose(this.camera ? 'err.tracker' : 'err.camera-timeout'), STARTUP_TIMEOUT_MS);
     window.addEventListener('pagehide', this.onPageHide);
     this.ready = this.initialize();
   }
@@ -62,6 +66,7 @@ export class TrackingSession {
   dispose(reason: StringKey = 'err.disconnected') {
     if (this.stopped) return;
     this.stopped = true; // invalidate callbacks before releasing anything
+    clearTimeout(this.startupTimer);
     window.removeEventListener('pagehide', this.onPageHide);
     for (const release of [
       () => this.stopLoop?.(),
@@ -93,6 +98,7 @@ export class TrackingSession {
         return null;
       }
       this.tracker = tracker;
+      if (!this.camera) deps.state.status = { kind: 'loading', progress: 1, waitingForCamera: true };
       return tracker;
     }).catch((e) => {
       if (this.current()) {
@@ -133,6 +139,7 @@ export class TrackingSession {
       // A tracker can fail synchronously inside run(), before it returns its stop handle.
       if (!this.current()) { stop(); return; }
       this.stopLoop = stop;
+      clearTimeout(this.startupTimer);
       deps.state.status = { kind: 'tracking', delegate: tracker.delegate };
     } catch (e) {
       if (this.current()) {
