@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 
 const directory = mkdtempSync(join(tmpdir(),'gse-spaceport-validation-'));
 const original = readFileSync('public/spaceport/tanegashima-m03.glb');
+const lite = readFileSync('public/spaceport/tanegashima-m03-lite.glb');
 const manifest = JSON.parse(readFileSync('public/spaceport/manifest.json','utf8'));
 writeFileSync(join(directory,'site.json'),readFileSync('public/spaceport/site.json'));
 afterAll(()=>{
@@ -14,8 +15,9 @@ afterAll(()=>{
   if (!target.startsWith(parent) || !target.includes('gse-spaceport-validation-')) throw new Error('Unsafe temporary cleanup path');
   rmSync(target,{recursive:true,force:true});
 });
-function check(asset=original,changes:Record<string,unknown>={},args:string[]=[]) {
+function check(asset=original,changes:Record<string,unknown>={},args:string[]=[],liteAsset=lite) {
   writeFileSync(join(directory,'tanegashima-m03.glb'),asset);
+  writeFileSync(join(directory,'tanegashima-m03-lite.glb'),liteAsset);
   writeFileSync(join(directory,'manifest.json'),JSON.stringify({...manifest,asset_sha256:createHash('sha256').update(asset).digest('hex'),...changes}));
   return spawnSync(process.execPath,['scripts/validate-spaceport.mjs','--directory',directory,...args],{encoding:'utf8',windowsHide:true});
 }
@@ -31,6 +33,19 @@ function mutate(edit:(json:Record<string,any>)=>void) {
 }
 describe('spaceport build gate',()=>{
   it('accepts the real compressed web scene and its source/terrain provenance',()=>{expect(check().status).toBe(0);});
+  it('requires the shipped Preview lite manifest entry',()=>{
+    const result=check(original,{preview_lite:null});
+    expect(result.status).not.toBe(0);expect(result.stderr).toContain('asset and manifest entry must ship together');
+  });
+  it('rejects a Preview lite file over the 2,100,000-byte model budget',()=>{
+    const oversized=Buffer.alloc(2_100_001);
+    const result=check(original,{preview_lite:{...manifest.preview_lite,file_bytes:oversized.length}},[],oversized);
+    expect(result.status).not.toBe(0);expect(result.stderr).toContain('Preview lite exceeds the 2,100,000-byte model budget');
+  });
+  it('rejects a Preview lite export derived from a stale full-model hash',()=>{
+    const result=check(original,{preview_lite:{...manifest.preview_lite,derived_from_sha256:'0'.repeat(64)}});
+    expect(result.status).not.toBe(0);expect(result.stderr).toContain('current audited export');
+  });
   it('rejects an export that drops the authored arrival clip',()=>{
     const result=check(mutate((json:any)=>{json.animations=json.animations.filter((clip:any)=>clip.name!=='Arrival | authored terminal sequence');}));
     expect(result.status).not.toBe(0);expect(result.stderr).toContain('Authored arrival animation is missing');

@@ -500,6 +500,38 @@ test('Launch Preview recovers after connectivity drops during the model download
   }
 });
 
+test('opt-in Launch Preview loads and retries only the lite model from the globe', async () => {
+  const models = [];
+  const variant = '**/spaceport/tanegashima-m03-lite.glb';
+  let abortFirst = true;
+  await open({ path: '/?base=tanegashima&lang=en&previewModel=lite', setup: page => {
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (/\/spaceport\/tanegashima-m03(?:-lite)?\.glb$/.test(path)) models.push(path);
+    });
+    return page.route(variant, route => {
+      if (!abortFirst) return route.continue();
+      abortFirst = false;
+      return route.abort('internetdisconnected');
+    });
+  } });
+  await statusKind('keyboard');
+  await page.locator('#scene[data-site-view="globe"]').waitFor();
+  assert.deepEqual(models, []);
+  const preview = page.locator('#spaceport-view');
+  const retry = preview.locator('[data-ui="spaceport-retry"]');
+  await page.locator('[data-ui="spaceport-entry"]').click();
+  await retry.click();
+  const pad = preview.locator('[data-ui="spaceport-view"][data-view="pad"]');
+  await pad.click();
+  await preview.locator('[data-view="pad"][aria-pressed="true"]').waitFor();
+  await preview.locator('[data-ui="spaceport-play"]').click();
+  await page.waitForFunction(() => Number(document.querySelector('#spaceport-timeline')?.value) > 0.5);
+  await preview.locator('[data-ui="spaceport-close"]').click();
+  await preview.waitFor({ state: 'hidden' });
+  assert.deepEqual(models, ['/spaceport/tanegashima-m03-lite.glb', '/spaceport/tanegashima-m03-lite.glb']);
+});
+
 test('Builder (?flags=build): opens at Jezero and closes again', async () => {
   await open({ path: '/?flags=build&base=jezero' });
   await statusKind('keyboard');
