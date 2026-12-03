@@ -1,6 +1,17 @@
 cmake_minimum_required(VERSION 3.24)
 project(GsePhysics LANGUAGES CXX)
 
+# CI installs the version this file names; a local build must use the same
+# one, since Emscripten changes runtime behavior between releases.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/.emsdk-version" GSE_EMSDK_VERSION)
+string(STRIP "${GSE_EMSDK_VERSION}" GSE_EMSDK_VERSION)
+if(EMSCRIPTEN AND NOT EMSCRIPTEN_VERSION VERSION_EQUAL GSE_EMSDK_VERSION)
+  message(FATAL_ERROR
+    "Emscripten ${EMSCRIPTEN_VERSION} is active, but physics/wasm/.emsdk-version "
+    "pins ${GSE_EMSDK_VERSION}. Run: emsdk install ${GSE_EMSDK_VERSION} && "
+    "emsdk activate ${GSE_EMSDK_VERSION}")
+endif()
+
 include(FetchContent)
 find_package(Git REQUIRED)
 
