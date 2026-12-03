@@ -87,8 +87,11 @@ function installWatch({ hold, css }) {
 /** A browser of its own, driven directly. */
 async function launch({ deny = false } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'camera-lifecycle-'));
+  // The hosted Ubuntu runner does not provide a usable sandbox for this direct Chromium launch.
+  const sandboxArgs = process.platform === 'linux' && process.env.GITHUB_ACTIONS === 'true' ? ['--no-sandbox'] : [];
   const browser = spawn(chromium.executablePath(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check',
-    '--use-fake-device-for-media-stream', deny ? '--use-fake-ui-for-media-stream=deny' : '--use-fake-ui-for-media-stream', '--window-size=1100,760', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    '--use-fake-device-for-media-stream', deny ? '--use-fake-ui-for-media-stream=deny' : '--use-fake-ui-for-media-stream', '--window-size=1100,760',
+    ...sandboxArgs, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const url = await new Promise((resolve, reject) => {
     let text = '';
     browser.stderr.on('data', (d) => { text += d; const m = text.match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
