@@ -1,16 +1,19 @@
 import type {MissionCheckpoint} from '../app/checkpoint';
 import {baseById} from '../data/bases';
 import type {Lang} from '../data/bodies';
+import { t, tf } from './i18n';
 
 export class ResumeMission {
   private readonly root=document.createElement('aside');
   private readonly text=document.createElement('p');
+  private renderedLang: Lang | null = null;
   private readonly resume=document.createElement('button');
   private readonly discard=document.createElement('button');
   /** Shown once something that would change the journey was refused: the choice comes first. */
   private readonly hint=document.createElement('p');
   constructor(private readonly snapshot:MissionCheckpoint,complete:(resume:boolean)=>void) {
-    this.root.id='resume-mission';this.root.className='mission-resume';this.root.setAttribute('aria-label','Saved mission');
+    this.root.id='resume-mission';this.root.className='mission-resume';this.root.setAttribute('aria-describedby','resume-mission-summary');
+    this.text.id='resume-mission-summary';
     this.resume.id='resume-mission-continue';this.discard.id='resume-mission-discard';
     this.hint.className='resume-hint';this.hint.setAttribute('role','status');this.hint.setAttribute('aria-live','polite');this.hint.hidden=true;
     for(const [button,choice] of [[this.resume,true],[this.discard,false]] as const){button.type='button';button.className='chip';button.addEventListener('click',()=>{this.root.remove();complete(choice);});}
@@ -23,14 +26,25 @@ export class ResumeMission {
     this.render(lang);
     this.root.classList.add('remind');
   }
-  render(lang:Lang) {
-    const destination=baseById(this.snapshot.trip?.toId??this.snapshot.baseId).name[lang];
-    this.text.textContent={en:`Continue your saved mission · ${destination}?`,my:`သိမ်းထားသော ခရီးကို ပြန်ဆက်မလား · ${destination}။`,ja:`保存したミッションを再開 · ${destination}？`}[lang];
-    this.resume.textContent={en:'Continue mission',my:'ခရီးပြန်ဆက်ရန်',ja:'ミッションを再開'}[lang];
-    this.discard.textContent={en:'Start fresh',my:'အသစ်စရန်',ja:'新しく始める'}[lang];
-    if(this.hint.hidden)return;
-    // A live region: write it only when the words change (a language switch), never per frame or per refusal.
-    const hint={en:'Choose Continue mission or Start fresh first.',my:'သိမ်းထားတဲ့ခရီးကို ဆက်မလား၊ အသစ်စမလား အရင်ရွေးပါ။',ja:'先に「ミッションを再開」か「新しく始める」を選んでください。'}[lang];
-    if(this.hint.textContent!==hint)this.hint.textContent=hint;
+  private summary(lang: Lang): string {
+    const { baseId, destinationId, phase, trip, outpostExplore, view } = this.snapshot;
+    const base = baseById(baseId).name[lang];
+    if (phase === 'travel' && trip) return tf('resume.travel', lang, { destination: baseById(trip.toId).name[lang] });
+    if (phase === 'docking') return tf('resume.docking', lang, { base });
+    const place = tf(outpostExplore ? 'resume.surface' : view === 'spaceport' ? 'resume.ground' : 'resume.base', lang, { base });
+    return destinationId ? `${place} ${tf('resume.selectedDestination', lang, { destination: baseById(destinationId).name[lang] })}` : place;
+  }
+  render(lang: Lang) {
+    if (lang !== this.renderedLang) {
+      this.renderedLang = lang;
+      this.root.setAttribute('aria-label', t('resume.title', lang));
+      this.text.textContent = this.summary(lang);
+      this.resume.textContent = t('resume.continue', lang);
+      this.discard.textContent = t('resume.startFresh', lang);
+    }
+    if (this.hint.hidden) return;
+    // A live region: also update when the hint first becomes visible in the current language.
+    const hint = t('resume.chooseFirst', lang);
+    if (this.hint.textContent !== hint) this.hint.textContent = hint;
   }
 }

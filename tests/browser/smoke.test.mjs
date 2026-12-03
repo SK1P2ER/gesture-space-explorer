@@ -240,7 +240,18 @@ test('Tanegashima → Tranquility: Picker, flight resume, landing and Return to 
   await page.reload({ waitUntil: 'domcontentloaded' });
   const resume = page.getByRole('button', { name: 'Continue mission' });
   await resume.waitFor({ state: 'visible' });
-  assert.match(await page.locator('#resume-mission').textContent(), /Tranquility Base/);
+  const resumeSummary = page.locator('#resume-mission-summary');
+  assert.equal(await resumeSummary.textContent(), 'In flight to Tranquility Base.');
+  for (const [lang, title, summary] of [
+    ['my', 'သိမ်းထားသော ခရီး', 'Tranquility စခန်း သို့ ပျံသန်းနေဆဲပါ။'],
+    ['ja', '保存したミッション', '静かの基地へ飛行中です。'],
+    ['en', 'Saved mission', 'In flight to Tranquility Base.'],
+  ]) {
+    await page.keyboard.press('l');
+    await page.locator(`html[lang="${lang}"]`).waitFor();
+    assert.equal(await page.locator('#resume-mission').getAttribute('aria-label'), title);
+    assert.equal(await resumeSummary.textContent(), summary);
+  }
   await resume.click();
   await flight.waitFor({ state: 'visible' });
   assert.match(await flight.textContent(), /Tranquility Base/);
@@ -268,10 +279,39 @@ test('Tanegashima → Tranquility: Picker, flight resume, landing and Return to 
   await base.waitFor({ state: 'visible' });
   await page.waitForURL(url => url.searchParams.get('base') === 'tranquility' && !url.searchParams.has('view'));
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await resume.waitFor({ state: 'visible' });
+  assert.equal(await resumeSummary.textContent(), 'At Tranquility Base.');
   await resume.click();
   await base.waitFor({ state: 'visible' });
   assert.equal(await returnToOrbit.isVisible(), false, 'Continue must stay in orbit after returning from the surface');
   assert.equal(new URL(page.url()).searchParams.has('view'), false);
+});
+
+test('saved mission names the landing, surface or planned destination', async () => {
+  await open({ phone: true, viewport: { width: 844, height: 390 } });
+  const base = { version: 1, savedAt: Date.now(), time: Date.UTC(2026, 11, 3),
+    lang: 'en', baseId: 'cape', destinationId: null, phase: 'base', stacked: true, fuel: 1 };
+  const dock = { state: { x: 0, z: 0, alt: 1, vx: 0, vz: 0, t: 0, outcome: null },
+    auto: false, misses: 0, settle: 0, legT: 0 };
+  const cases = [
+    { lang: 'ja', checkpoint: { ...base, baseId: 'tranquility', phase: 'docking', dock },
+      summary: '静かの基地に着陸中です。' },
+    { lang: 'my', checkpoint: { ...base, baseId: 'kraken', outpostExplore: true },
+      summary: 'Kraken ကမ်းခြေ ရဲ့ မျက်နှာပြင်ကို လေ့လာနေပါတယ်။' },
+    { lang: 'en', checkpoint: { ...base, view: 'spaceport', destinationId: 'tranquility' },
+      summary: 'On the ground at Tanegashima Spaceport. Selected destination: Tranquility Base.' },
+  ];
+  for (const { lang, checkpoint, summary } of cases) {
+    // Seed supported saved states so the copy can be tested without waiting for approach or landing.
+    await page.evaluate(value => localStorage.setItem('gse.mission.v1', JSON.stringify(value)), checkpoint);
+    await page.goto(`${baseURL}/?lang=${lang}`, { waitUntil: 'domcontentloaded' });
+    const continueMission = page.locator('#resume-mission-continue');
+    await continueMission.waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#resume-mission-summary').textContent(), summary);
+    assert.equal(await page.locator('#resume-mission').getAttribute('aria-describedby'), 'resume-mission-summary');
+    const bounds = await continueMission.boundingBox();
+    assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 390, 'Continue must fit in landscape');
+  }
 });
 
 test('Builder (?flags=build): opens at Jezero and closes again', async () => {
