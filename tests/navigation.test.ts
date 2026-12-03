@@ -1,12 +1,54 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { config } from '../src/config';
 import { BODIES } from '../src/data/bodies';
-import { isClick, keyToIntent } from '../src/input/keyboard';
+import { attachKeyboardAndMouse, isClick, keyToIntent } from '../src/input/keyboard';
+import { createIntentBus, type Intent } from '../src/intents';
 import { nextInSystem, pickable, step, systemOf } from '../src/navigation';
 import { kindLabel, labelText } from '../src/ui/kind';
 
 const at = (id: string) => BODIES.findIndex((b) => b.id === id);
 const id = (index: number | null) => (index === null ? null : BODIES[index].id);
+
+it('keeps touch Build grabs, separates pinch from taps, and resets after cancellation', () => {
+  const events: Intent[] = [];
+  const bus = createIntentBus();
+  bus.on((intent) => events.push(intent));
+  const target = Object.assign(new EventTarget(), { clientWidth: 400, setPointerCapture: vi.fn() }) as unknown as HTMLElement;
+  const grab = { down: vi.fn().mockReturnValueOnce(true).mockReturnValue(false), move: vi.fn(), up: vi.fn(), click: vi.fn().mockReturnValue(false) };
+  vi.stubGlobal('window', new EventTarget());
+  const detach = attachKeyboardAndMouse(target, bus, config, () => 'mars', grab);
+  const touch = (type: string, pointerId: number, clientX: number) =>
+    target.dispatchEvent(Object.assign(new Event(type), { pointerId, pointerType: 'touch', clientX, clientY: 100 }));
+  try {
+    touch('pointerdown', 1, 80);
+    touch('pointerdown', 2, 160);
+    touch('pointermove', 2, 180);
+    touch('pointermove', 1, 90);
+    touch('pointerup', 2, 180);
+    touch('pointerup', 1, 90);
+    expect(grab.move).toHaveBeenCalledExactlyOnceWith(90, 100);
+    expect(grab.up).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([]);
+
+    touch('pointerdown', 3, 80);
+    touch('pointermove', 3, 100);
+    expect(events.splice(0)).toEqual([expect.objectContaining({ type: 'rotate' })]);
+    touch('pointerdown', 4, 200);
+    touch('pointermove', 4, 250);
+    touch('pointermove', 4, 200);
+    touch('pointerup', 4, 200);
+    touch('pointermove', 3, 110);
+    touch('pointercancel', 3, 110);
+    expect(events).toEqual([{ type: 'zoom', factor: 2 / 3, source: 'pinch' }, { type: 'zoom', factor: 1.5, source: 'pinch' }]);
+    touch('pointerdown', 5, 100);
+    touch('pointerup', 5, 100);
+    expect(events.at(-1)).toEqual({ type: 'select', bodyId: 'mars' });
+    expect(grab.click).toHaveBeenCalledExactlyOnceWith(100, 100);
+  } finally {
+    detach();
+    vi.unstubAllGlobals();
+  }
+});
 
 describe('← → (and ✌️)', () => {
   it('step through the Sun and the planets, skipping moons', () => {
