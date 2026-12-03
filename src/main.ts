@@ -1017,7 +1017,7 @@ let resumeOffer:ResumeMission|null=null;
 let checkpointAt=0;
 let focusResumedOutpost = false;
 if(checkpointPending&&savedMission) {
-  resumeOffer=new ResumeMission(savedMission,resume=>{
+  resumeOffer=new ResumeMission(savedMission,state.lang,resume=>{
     checkpointPending=false;resumeOffer=null;missionLocked=null;
     if(resume){
       pendingLink=false;mission.resume(savedMission);localSpaceport.restore(savedMission.view??'globe');

@@ -289,6 +289,20 @@ test('Tanegashima → Tranquility: Picker, flight resume, landing and Return to 
 
 test('saved mission names the landing, surface or planned destination', async () => {
   await open({ phone: true, viewport: { width: 844, height: 390 } });
+  await page.addInitScript(() => {
+    // Capture the initial card at insertion, before its per-frame render can fill it in.
+    const observer = new MutationObserver(() => {
+      const offer = document.getElementById('resume-mission');
+      if (!offer) return;
+      window.initialResumeOffer = {
+        label: offer.getAttribute('aria-label'),
+        summary: offer.querySelector('#resume-mission-summary').textContent,
+        buttons: [...offer.querySelectorAll('button')].map(button => button.textContent),
+      };
+      observer.disconnect();
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
   const base = { version: 1, savedAt: Date.now(), time: Date.UTC(2026, 11, 3),
     lang: 'en', baseId: 'cape', destinationId: null, phase: 'base', stacked: true, fuel: 1 };
   const dock = { state: { x: 0, z: 0, alt: 1, vx: 0, vz: 0, t: 0, outcome: null },
@@ -309,6 +323,11 @@ test('saved mission names the landing, surface or planned destination', async ()
     await continueMission.waitFor({ state: 'visible' });
     assert.equal(await page.locator('#resume-mission-summary').textContent(), summary);
     assert.equal(await page.locator('#resume-mission').getAttribute('aria-describedby'), 'resume-mission-summary');
+    assert.deepEqual(await page.evaluate(() => window.initialResumeOffer), {
+      label: await page.locator('#resume-mission').getAttribute('aria-label'),
+      summary,
+      buttons: await page.locator('#resume-mission button').allTextContents(),
+    });
     const bounds = await continueMission.boundingBox();
     assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 390, 'Continue must fit in landscape');
   }

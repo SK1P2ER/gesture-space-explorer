@@ -11,13 +11,15 @@ export class ResumeMission {
   private readonly discard=document.createElement('button');
   /** Shown once something that would change the journey was refused: the choice comes first. */
   private readonly hint=document.createElement('p');
-  constructor(private readonly snapshot:MissionCheckpoint,complete:(resume:boolean)=>void) {
+  constructor(private readonly snapshot: MissionCheckpoint, lang: Lang, complete: (resume: boolean) => void) {
     this.root.id='resume-mission';this.root.className='mission-resume';this.root.setAttribute('aria-describedby','resume-mission-summary');
     this.text.id='resume-mission-summary';
     this.resume.id='resume-mission-continue';this.discard.id='resume-mission-discard';
     this.hint.className='resume-hint';this.hint.setAttribute('role','status');this.hint.setAttribute('aria-live','polite');this.hint.hidden=true;
     for(const [button,choice] of [[this.resume,true],[this.discard,false]] as const){button.type='button';button.className='chip';button.addEventListener('click',()=>{this.root.remove();complete(choice);});}
-    this.root.append(this.text,this.resume,this.discard,this.hint);document.body.append(this.root);
+    this.root.append(this.text, this.resume, this.discard, this.hint);
+    this.render(lang);
+    document.body.append(this.root);
   }
   /** Something that would start, redirect or replace a journey was refused. Focus stays put: Enter must not answer for the user. */
   remind(lang:Lang) {
