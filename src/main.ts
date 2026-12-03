@@ -18,7 +18,7 @@ import {ResumeMission} from './ui/resumeMission';
 import { DestinationPicker, pickerDestinations, pickerIntents } from './app/destinationPicker';
 import { StudioStage } from './scene/studioStage';
 import { DestinationFlow, type FlowMission } from './app/destinationFlow';
-import type { DestinationPickerView } from './ui/destinationPickerView';
+import type { DestinationPickerView, PickerScreen } from './ui/destinationPickerView';
 import {JapanDetail} from './scene/japanDetail';
 import {LocalSpaceport} from './scene/localSpaceport';
 import {ActiveVehicle} from './ui/activeVehicle';
@@ -461,9 +461,12 @@ function pickerChoose(baseId: string) {
   else flow!.choose(baseId);
 }
 /** The card's one action: Guided's 👍 Confirm; screen 2's Confirm (the mission decides); screen 3's Launch. */
-function pickerConfirm() {
+function pickerConfirm(displayedScreen?: PickerScreen) {
   if (!pickerOwns() || flowDetailsOpen) return;
-  if (pickerGuided()) { guided!.requestConfirm(); return; }
+  const isGuided = pickerGuided();
+  // A second activation of Confirm must wait for the Launch button to render.
+  if (displayedScreen && displayedScreen !== (isGuided ? 'guided' : flow!.screen)) return;
+  if (isGuided) { guided!.requestConfirm(); return; }
   if (flow!.screen === 'select') {
     const id = flow!.confirmRequest();
     if (!id) return;
