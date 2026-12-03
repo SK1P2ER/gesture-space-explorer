@@ -81,6 +81,7 @@ if(EMSCRIPTEN)
     -sENVIRONMENT=web,node
     -sALLOW_MEMORY_GROWTH=1
     -sINITIAL_MEMORY=67108864
+    -sSTACK_SIZE=5242880
     -sNO_EXIT_RUNTIME=1
   )
   set_target_properties(gse_physics_wasm PROPERTIES
