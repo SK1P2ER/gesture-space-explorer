@@ -69,7 +69,7 @@ v1.0ではすべてのテクスチャを最大768×384のサイズでプログ�
 
 ## クイックスタート
 
-必要なもの：Node.js **20.19以上**（または22 LTS）、Webカメラ
+必要なもの：Node.js **20.19以上**（CIは `.node-version` で固定した22を使用）、Webカメラ
 
 ```bash
 git clone <repo-url> hand-gesture
