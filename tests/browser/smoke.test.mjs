@@ -205,6 +205,75 @@ test('missions: choose a destination and launch from the base panel', async () =
   await page.waitForFunction(() => /Tranquility/.test(document.querySelector('#mission-overlay')?.textContent ?? ''), null, { timeout: 60000 });
 });
 
+test('Tanegashima → Tranquility: Picker, flight resume, landing and Return to orbit', async () => {
+  // Use a fixed astronomical date and the app's own skip controls. The real
+  // clock, flight checkpoint and docking simulation run without test overrides.
+  await open({ path: '/?site=ground&base=tanegashima&flags=picker3d&lang=en&date=2026-12-03' });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await statusKind('keyboard');
+  await page.locator('#scene[data-site-view="ground"][data-site-detail="ready"]').waitFor({ state: 'attached' });
+  await page.locator('#spaceport-ground-canvas').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: /Choose a destination/ }).click();
+  const picker = page.locator('#destination-picker');
+  await picker.locator('.picker-target[data-base="tranquility"]').click();
+  await picker.getByRole('button', { name: /Confirm destination/ }).click();
+  const launch = picker.getByRole('button', { name: /Launch/ });
+  await launch.waitFor({ state: 'visible' });
+  assert.match(await picker.locator('.picker-route').textContent(), /From: Tanegashima[^\n]*\nTo: Tranquility Base/);
+  const countdown = page.locator('#mission-overlay .count');
+  assert.equal(await countdown.isVisible(), false, 'Confirm must not start the countdown');
+  await launch.click();
+  await countdown.waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Skip launch' }).click();
+
+  const flight = page.locator('#mission-overlay .flying');
+  await flight.waitFor({ state: 'visible' });
+  assert.match(await flight.textContent(), /Tranquility Base/);
+  // Read the checkpoint written by the app, so reload is guaranteed to use a
+  // saved mid-flight state and can be checked for progress without dev hooks.
+  const beforeReload = await (await page.waitForFunction(() => {
+    const saved = JSON.parse(localStorage.getItem('gse.mission.v1'));
+    return saved?.phase === 'travel' && saved.trip.elapsed >= 2 ? saved : null;
+  })).jsonValue();
+  assert.equal(beforeReload.trip.fromId, 'cape');
+  assert.equal(beforeReload.trip.toId, 'tranquility');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const resume = page.getByRole('button', { name: 'Continue mission' });
+  await resume.waitFor({ state: 'visible' });
+  assert.match(await page.locator('#resume-mission').textContent(), /Tranquility Base/);
+  await resume.click();
+  await flight.waitFor({ state: 'visible' });
+  assert.match(await flight.textContent(), /Tranquility Base/);
+  assert.equal(await countdown.isVisible(), false, 'Continue must not restart the countdown');
+  assert.equal(await page.getByRole('button', { name: 'Skip launch' }).isVisible(), false, 'Continue must not replay the launch animation');
+  const resumed = await page.evaluate(() => JSON.parse(localStorage.getItem('gse.mission.v1')));
+  assert.equal(resumed.phase, 'travel');
+  assert.equal(resumed.time, beforeReload.time);
+  assert.deepEqual([resumed.trip.fromId, resumed.trip.toId, resumed.trip.seconds],
+    ['cape', 'tranquility', beforeReload.trip.seconds]);
+  assert.ok(resumed.trip.elapsed >= beforeReload.trip.elapsed, 'Continue must preserve flight progress');
+
+  await page.locator('#mission-overlay .skip').click();
+  const autoLand = page.getByRole('button', { name: /Auto-land/ });
+  await autoLand.waitFor({ state: 'visible' });
+  if ((await autoLand.getAttribute('aria-pressed')) !== 'true') await autoLand.click();
+  const base = page.locator('#base-panel h2', { hasText: 'Tranquility Base' });
+  await base.waitFor({ state: 'visible', timeout: 60000 });
+  await page.getByRole('button', { name: /Visit the lunar observation deck/ }).click();
+  const returnToOrbit = page.getByRole('button', { name: /Return to orbit/ });
+  await returnToOrbit.waitFor({ state: 'visible' });
+  assert.match(await page.locator('#explore-title').textContent(), /Tranquility Base/);
+  await page.waitForURL(url => url.searchParams.get('view') === 'horizon');
+  await returnToOrbit.click();
+  await base.waitFor({ state: 'visible' });
+  await page.waitForURL(url => url.searchParams.get('base') === 'tranquility' && !url.searchParams.has('view'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await resume.click();
+  await base.waitFor({ state: 'visible' });
+  assert.equal(await returnToOrbit.isVisible(), false, 'Continue must stay in orbit after returning from the surface');
+  assert.equal(new URL(page.url()).searchParams.has('view'), false);
+});
+
 test('Builder (?flags=build): opens at Jezero and closes again', async () => {
   await open({ path: '/?flags=build&base=jezero' });
   await statusKind('keyboard');
