@@ -7,6 +7,7 @@ import { garageParts, roverParts } from './roverGarageParts';
 import { communicationsParts } from './communicationsParts';
 import { solarArrayParts, solarPanelGeometry, solarSupportGeometry } from './solarArrayParts';
 import { corridorParts, HABITAT_IDENTITIES, habitatParts, type HabitatIdentity } from './habitatParts';
+import { iceDrillParts, shoreTerminalParts } from './outpostParts';
 import { along, onSphere, PANEL, pathLength, solarFieldSize, TUNNEL_RADIUS, type BaseLayout, type Module } from '../../data/baseLayout';
 
 // The showcase base kit (v2.1): builds a declarative layout (data/baseLayout.ts)
@@ -15,11 +16,13 @@ import { along, onSphere, PANEL, pathLength, solarFieldSize, TUNNEL_RADIUS, type
 // the curved ground of its world. Built lazily, disposed when you leave.
 
 export type KitQuality = 'high' | 'low';
+export type StationWorld = 'mars' | 'moon' | 'europa' | 'titan';
 
 export interface ShowcaseOptions {
   quality: KitQuality;
   /** Experimental moving parts; default batching stays unchanged until hardware profiling. */
   operations?: boolean;
+  world?: StationWorld;
   /** Generated texture size (the quality profile's kitTexture). */
   textureSize?: number;
   /** The world's radius in base units (the ground curves away). */
@@ -45,11 +48,12 @@ function materials(rich: boolean, textureSize: number) {
     // The inflatables' fabric, smooth: domes, tunnels, the dish, the suits.
     hull: std(0xe9e3d6, { emissive: rich ? 0x000000 : 0x1c1a16, ...lit, flatShading: !rich, roughness: 0.85, ...(fabric ?? {}) }),
     // Flat white panels: the garage door, the rover bodies.
-    hullFlat: std(0xe9e3d6, { emissive: rich ? 0x000000 : 0x1c1a16, ...lit, roughness: 0.6 }),
+    hullFlat: std(0xe8edf2, { emissive: rich ? 0x000000 : 0x171b20, ...lit, roughness: 0.6 }),
     dark: std(0x50555e, { metalness: 0.3, emissive: rich ? 0x000000 : 0x16181c, ...lit, ...(ribbed ?? {}) }),
     glass: std(0xbfe3ff, { roughness: 0.15, transparent: true, opacity: 0.45, depthWrite: false }),
     green: new THREE.MeshBasicMaterial({ color: 0x5cff7a }),
     window: new THREE.MeshBasicMaterial({ color: WINDOW_DAY }),
+    guidance: new THREE.MeshBasicMaterial({ color: 0x72b7c8 }),
     red: std(0xc8372d, { side: THREE.DoubleSide, emissive: 0x2a0806 }),
     safety: std(0xe87536, { ...lit, roughness: 0.65, metalness: 0.2 }),
     // Panel vertex colours carry the original cell blue and technical frame colours in one batch.
@@ -78,7 +82,7 @@ const DUST_TINT = new THREE.Color(0xb07a52);
  * facing the wind. Heights and normals in the part's own frame (ground at y = 0).
  * @param windLocal the wind's source direction in the part's frame
  */
-export function addGrime(g: THREE.BufferGeometry, windLocal: THREE.Vector3, height: number) {
+export function addGrime(g: THREE.BufferGeometry, windLocal: THREE.Vector3, height: number, tint = DUST_TINT) {
   const pos = g.getAttribute('position');
   const nor = g.getAttribute('normal');
   const colors = new Float32Array(pos.count * 3);
@@ -87,7 +91,7 @@ export function addGrime(g: THREE.BufferGeometry, windLocal: THREE.Vector3, heig
     const low = 1 - THREE.MathUtils.smoothstep(pos.getY(i), 0, height / 3);
     const facing = nor ? Math.max(0, nor.getX(i) * windLocal.x + nor.getZ(i) * windLocal.z) : 0;
     const k = low * (0.35 + 0.45 * facing);
-    c.setRGB(1, 1, 1).lerp(DUST_TINT, k);
+    c.setRGB(1, 1, 1).lerp(tint, k);
     colors.set([c.r, c.g, c.b], i * 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -176,6 +180,8 @@ const cyl = (r: number, h: number, seg = 10) => new THREE.CylinderGeometry(r, r,
 /** Each kind's parts, in its own frame (y up from the ground at its center). */
 function moduleParts(m: Module, quality: KitQuality, ports: readonly number[], operations = false): [MatKey, THREE.BufferGeometry][] {
   switch (m.kind) {
+    case 'iceDrill': return iceDrillParts(quality === 'high');
+    case 'shoreTerminal': return shoreTerminalParts(quality === 'high');
     case 'habitat': return habitatParts({ quality, identifier: HABITAT_IDENTITIES[m.id]?.identifier ?? 'HAB-01', ports });
     case 'greenhouse': {
       const shell = new THREE.CylinderGeometry(0.08, 0.08, 0.42, 12, 1, true, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2);
@@ -189,6 +195,25 @@ function moduleParts(m: Module, quality: KitQuality, ports: readonly number[], o
     }
     case 'garage': return garageParts(quality, operations);
     case 'antenna': return communicationsParts(quality);
+    case 'observationDeck': {
+      const telescope = new THREE.CylinderGeometry(0.023, 0.019, 0.14, 12).rotateX(Math.PI / 3);
+      const lens = new THREE.CircleGeometry(0.019, 12).rotateX(-Math.PI / 6);
+      const parts: [MatKey, THREE.BufferGeometry][] = [
+        ['dark', box(0.46, 0.08, 0.36)],
+        ['hullFlat', at(box(0.46, 0.013, 0.36), 0, 0.08, 0)],
+        ['hullFlat', at(box(0.16, 0.028, 0.082), 0.10, 0, 0.204)],
+        ['hullFlat', at(box(0.16, 0.027, 0.04), 0.10, 0.028, 0.194)],
+        ['dark', at(cyl(0.033, 0.10), -0.06, 0.093, -0.03)],
+        ['hullFlat', at(telescope, -0.06, 0.195, -0.03)],
+        ['window', at(lens, -0.06, 0.23, 0.031)],
+        ['safety', at(box(0.432, 0.018, 0.017), 0, 0.157, -0.166)],
+      ];
+      for (const x of [-0.215, 0.215]) {
+        parts.push(['safety', at(box(0.018, 0.018, 0.34), x, 0.157, 0)]);
+        for (const z of [-0.165, 0, 0.165]) parts.push(['dark', at(box(0.018, 0.067, 0.018), x, 0.093, z)]);
+      }
+      return parts;
+    }
     case 'flag':
       return [
         ['dark', cyl(0.004, 0.12, 5)],
@@ -200,12 +225,12 @@ function moduleParts(m: Module, quality: KitQuality, ports: readonly number[], o
 }
 
 /** A tunnel: a tube from one module's center to the other's, low over the ground. */
-function tunnelParts(a: Module, b: Module, R: number, quality: KitQuality): [MatKey, THREE.BufferGeometry][] {
+function tunnelParts(a: Module, b: Module, R: number, quality: KitQuality, tint: THREE.Color): [MatKey, THREE.BufferGeometry][] {
   const [mx, mz] = [(a.x + b.x) / 2, (a.z + b.z) / 2];
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   const heading = -Math.atan2(b.z - a.z, b.x - a.x);
   const matrix = siteMatrix(mx, mz, (heading * 180) / Math.PI, R);
-  return corridorParts(len, quality).map(([key, g]) => [key, addGrime(g, WIND_FROM, TUNNEL_RADIUS * 2).applyMatrix4(matrix)]);
+  return corridorParts(len, quality).map(([key, g]) => [key, addGrime(g, WIND_FROM, TUNNEL_RADIUS * 2, tint).applyMatrix4(matrix)]);
 }
 
 /** The planet texture's coordinates under a point of the base's ground (base units). */
@@ -339,6 +364,7 @@ export class Showcase {
     this.group.name = 'showcase';
     const rich = quality === 'high';
     this.mats = materials(rich, opts.textureSize ?? 512);
+    const grime = new THREE.Color({ moon: 0x8b9299, europa: 0xa4b4bd, titan: 0xa07c56, mars: 0xb07a52 }[opts.world ?? 'mars']);
     const byId = new Map(layout.modules.map((m) => [m.id, m]));
 
     // Static modules and tunnels: one merged mesh per material.
@@ -381,7 +407,7 @@ export class Showcase {
       for (const [key, g] of parts) {
         const geometry = g.index ? g.toNonIndexed() : g;
         if (geometry !== g) g.dispose(); // factory output is consumed here, never borrowed
-        addGrime(geometry, wind, height);
+        addGrime(geometry, wind, height, grime);
         if (moving && g.userData.feature === 'garage-door') {
           door.push(geometry.translate(0, -0.075, -0.101));
         } else if (moving && (g.userData.feature === 'dish' || g.userData.feature === 'dish-rim')) {
@@ -404,7 +430,16 @@ export class Showcase {
         this.doorPivot.add(mesh); root.add(this.doorPivot); this.group.add(root);
       }
     }
-    for (const t of layout.tunnels) for (const [key, geometry] of tunnelParts(byId.get(t.from)!, byId.get(t.to)!, R, quality)) put(key, geometry);
+    for (const t of layout.tunnels) for (const [key, geometry] of tunnelParts(byId.get(t.from)!, byId.get(t.to)!, R, quality, grime)) put(key, geometry);
+    const guideMaterial = !opts.world || opts.world === 'mars' ? 'hullFlat' : 'guidance';
+    for (const route of layout.guideRoutes ?? []) {
+      const length = pathLength(route, false);
+      for (let distance = 0; distance <= length; distance += 0.075) {
+        const { p: [x, z], heading } = along(route, false, distance);
+        put(guideMaterial, new THREE.PlaneGeometry(0.024, 0.010).rotateX(-Math.PI / 2).translate(0, 0.011, 0)
+          .applyMatrix4(siteMatrix(x, z, THREE.MathUtils.radToDeg(-heading), R)));
+      }
+    }
     for (const [key, list] of buckets) {
       const merged = mergeGeometries(list)!;
       for (const g of list) g.dispose();
@@ -478,7 +513,7 @@ export class Showcase {
 
     // Contact shadows (v2.3, every quality): a soft dark blob under each module and each mover.
     const statics = layout.modules.flatMap((m) => {
-      const r = m.kind === 'habitat' ? 0.2 : m.kind === 'greenhouse' ? 0.24 : m.kind === 'garage' ? 0.18 : m.kind === 'solarField' ? 0 : m.kind === 'antenna' ? 0.08 : 0.03;
+      const r = m.kind === 'habitat' || m.kind === 'iceDrill' ? 0.2 : m.kind === 'greenhouse' ? 0.24 : m.kind === 'garage' ? 0.18 : m.kind === 'solarField' ? 0 : m.kind === 'antenna' ? 0.08 : m.kind === 'observationDeck' || m.kind === 'shoreTerminal' ? 0.25 : 0.03;
       return r ? [{ x: m.x, z: m.z, r }] : [];
     });
     this.blobStatics = statics.length;
@@ -500,7 +535,7 @@ export class Showcase {
     this.group.add(this.terrain);
 
     // An occasional dust devil (High only; never with reduced motion).
-    if (quality === 'high') {
+    if (quality === 'high' && (!opts.world || opts.world === 'mars')) {
       const puff = new THREE.PlaneGeometry(1, 1);
       const mat = new THREE.MeshBasicMaterial({ map: puffTexture(), transparent: true, depthWrite: false, opacity: 0.55 });
       this.dust = new THREE.InstancedMesh(puff, mat, DUST_PUFFS);
@@ -584,7 +619,7 @@ export class Showcase {
   setShadows(on: boolean) {
     this.group.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
-      const mover = o.name.startsWith('kit:operations:') || o.name.startsWith('kit:rovers') || o.name.startsWith('kit:astronauts') || o.name === 'kit:dust' || o.name === 'kit:contact';
+      const mover = o.name.startsWith('kit:operations:') || o.name.startsWith('kit:rovers') || o.name.startsWith('kit:astronauts') || o.name === 'kit:dust' || o.name === 'kit:contact' || o.name === 'kit:guidance';
       o.castShadow = on && !mover && o.name !== 'kit:terrain';
       o.receiveShadow = on && o.name !== 'kit:dust' && o.name !== 'kit:contact';
     });
@@ -600,9 +635,18 @@ export class Showcase {
     this.terrain.visible = map !== null;
   }
 
+  private lastUpdate = 0;
+  private outpostRoverTime = 0;
+
   /** Per frame: rovers drive, astronauts walk, the antenna blinks, now and then a dust devil. */
-  update(seconds: number, camera: THREE.Camera | null, reducedMotion: boolean) {
+  update(seconds: number, camera: THREE.Camera | null, reducedMotion: boolean, paused = false) {
     const { R } = this.opts;
+    const outpost = this.opts.world === 'europa' || this.opts.world === 'titan';
+    if (outpost && !reducedMotion && !paused) {
+      this.outpostRoverTime += THREE.MathUtils.clamp(seconds - this.lastUpdate, 0, 0.1);
+    }
+    this.lastUpdate = seconds;
+    const roverTime = outpost ? this.outpostRoverTime : seconds;
     const place = (x: number, z: number, heading: number, lift = 0) => {
       siteMatrix(x, z, (-heading * 180) / Math.PI, R, this.m);
       if (lift) this.m.multiply(this.lift.makeTranslation(0, lift, 0));
@@ -610,13 +654,13 @@ export class Showcase {
     };
     this.loops.forEach((loop, i) => {
       const speed = 0.05 + 0.015 * i;
-      const s = (seconds * speed + i * loop.length * 0.37) % loop.length;
+      const s = (roverTime * speed + i * loop.length * 0.37) % loop.length;
       const { p, heading } = along(loop.pts, true, s);
       for (const inst of this.rovers) inst.setMatrixAt(i, place(p[0], p[1], heading));
     });
     for (const inst of this.rovers) inst.instanceMatrix.needsUpdate = true;
     this.loops.forEach((loop, i) => {
-      const s = (seconds * (0.05 + 0.015 * i) + i * loop.length * 0.37) % loop.length;
+      const s = (roverTime * (0.05 + 0.015 * i) + i * loop.length * 0.37) % loop.length;
       const { p } = along(loop.pts, true, s);
       this.contact.setMatrixAt(this.blobStatics + i, blobMatrix(p[0], p[1], 0.11, R, this.m));
     });
