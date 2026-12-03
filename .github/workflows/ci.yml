@@ -70,8 +70,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build
-          git clone --depth 1 --branch 3.1.64 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
-          "$RUNNER_TEMP/emsdk/emsdk" install 3.1.64
-          "$RUNNER_TEMP/emsdk/emsdk" activate 3.1.64
+          EMSDK_VERSION="$(cat physics/wasm/.emsdk-version)"
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           npm run physics:test

@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -29,7 +30,8 @@ function run(command, args) {
 
 if (mode === 'wasm') {
   if (!process.env.EMSDK) {
-    throw new Error('Activate Emscripten 3.1.64 before running the WASM build.');
+    const version = readFileSync(resolve(root, 'physics/wasm/.emsdk-version'), 'utf8').trim();
+    throw new Error(`Activate Emscripten ${version} before running the WASM build.`);
   }
   configure.push(
     `-DCMAKE_TOOLCHAIN_FILE=${resolve(process.env.EMSDK, 'upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake')}`,
