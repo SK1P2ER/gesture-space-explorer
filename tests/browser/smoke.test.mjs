@@ -274,6 +274,44 @@ test('Tanegashima → Tranquility: Picker, flight resume, landing and Return to 
   assert.equal(new URL(page.url()).searchParams.has('view'), false);
 });
 
+test('Launch Preview recovers after connectivity drops during the model download', async () => {
+  await open({ path: '/?site=ground&base=tanegashima&lang=en', viewport: { width: 844, height: 390 }, phone: true });
+  await statusKind('keyboard');
+  await page.locator('#scene[data-site-view="ground"][data-site-detail="ready"]').waitFor({ state: 'attached' });
+  const context = page.context();
+  const modelUrl = '**/spaceport/tanegashima-m03.glb';
+  let dropped = false;
+  await page.route(modelUrl, async route => {
+    if (dropped) return route.continue();
+    dropped = true;
+    await context.setOffline(true);
+    await route.abort('internetdisconnected');
+  });
+  try {
+    const preview = page.locator('#spaceport-view');
+    const retry = preview.locator('[data-ui="spaceport-retry"]');
+    const play = preview.locator('[data-ui="spaceport-play"]');
+    await page.locator('[data-ui="spaceport-entry"]').tap();
+    await retry.waitFor({ state: 'visible' });
+    assert.ok(dropped, 'the model request must trigger the simulated disconnect');
+    assert.equal(await page.evaluate(() => navigator.onLine), false);
+    assert.equal(await play.isDisabled(), true);
+
+    await context.setOffline(false);
+    await retry.tap();
+    await page.waitForFunction(() => !document.querySelector('[data-ui="spaceport-play"]')?.disabled);
+    assert.equal(await retry.isVisible(), false);
+    await play.tap();
+    await page.waitForFunction(() => document.querySelector('[data-ui="spaceport-play"]')?.dataset.state === 'pause');
+    await preview.locator('[data-ui="spaceport-close"]').tap();
+    await preview.waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#spaceport-ground-canvas').isVisible(), true);
+  } finally {
+    await context.setOffline(false);
+    await page.unroute(modelUrl);
+  }
+});
+
 test('Builder (?flags=build): opens at Jezero and closes again', async () => {
   await open({ path: '/?flags=build&base=jezero' });
   await statusKind('keyboard');
