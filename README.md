@@ -75,7 +75,7 @@ Every gesture uses a **different hand pose**; speed alone never decides what a g
 
 ## Quick start
 
-Requirements: Node.js **20.19+** (or 22 LTS) and a webcam.
+Requirements: Node.js **20.19+** (CI and the recommended local setup use Node.js 24 via `.node-version`) and a webcam.
 
 ```bash
 git clone <repo-url> hand-gesture
@@ -257,7 +257,7 @@ It's a static Vite app: no server code and no environment variables.
 | Framework preset | **Vite** |
 | Build command | `npm run build` |
 | Output directory | `dist` |
-| Node.js version | **22.x** |
+| Node.js version | **24.x** |
 
 - **Assets:** `prebuild` copies the MediaPipe WASM even if Vercel's install cache skipped `postinstall`. The copy script exits with an error if a file is missing or the model's SHA-256 doesn't match, so a broken build never deploys silently.
 - **Versioning:** the WASM goes to a **versioned path** (`/mediapipe/<version>/wasm/`), so it can be cached `immutable`. The hand model isn't in the npm package, so it's committed under `assets/models/`, which means install and build need no network.

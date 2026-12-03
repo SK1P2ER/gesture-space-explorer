@@ -69,7 +69,7 @@ v1.0ではすべてのテクスチャを最大768×384のサイズでプログ�
 
 ## クイックスタート
 
-必要なもの：Node.js **20.19以上**（または22 LTS）、Webカメラ
+必要なもの：Node.js **20.19以上**（CIと推奨のローカル環境は `.node-version` のNode.js 24を使用）、Webカメラ
 
 ```bash
 git clone <repo-url> hand-gesture
@@ -246,7 +246,7 @@ npm run textures:build   # 元画像を .texture-sources/（gitの管理対象�
 | Framework Preset | **Vite** |
 | Build Command | `npm run build` |
 | Output Directory | `dist` |
-| Node.js Version | **22.x** |
+| Node.js Version | **24.x** |
 
 - **アセット：** Vercelのインストールキャッシュで `postinstall` が飛ばされても、`prebuild` でMediaPipeのWASMをコピーします。コピー用のスクリプトは、ファイルが見つからない場合やモデルのSHA-256が一致しない場合にエラーで終了するため、不完全なビルドが黙ってデプロイされることはありません。
 - **バージョン管理：** WASMは**バージョン付きのパス**（`/mediapipe/<version>/wasm/`）に置くので、`immutable` でキャッシュできます。ハンドモデルはnpmパッケージに含まれないため `assets/models/` にコミットしており、インストールとビルドにネットワークは不要です。
