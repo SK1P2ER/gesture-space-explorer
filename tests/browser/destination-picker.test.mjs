@@ -470,6 +470,25 @@ test('flag on, keyboard: Enter on the focused Confirm confirms; the same Enter, 
   await context.close();
 });
 
+test('Confirm cannot launch before the Launch button is displayed', async () => {
+  const { context, page } = await open('/?base=jezero&lang=en&flags=picker3d');
+  try {
+    await openFlow(page);
+    await page.locator('#destination-picker .picker-target[data-base="kraken"]').click();
+    const confirm = page.locator('.picker-card[data-screen="select"] .picker-confirm:enabled');
+    await confirm.evaluate((button) => {
+      button.click();
+      button.click();
+    });
+    const launch = page.locator('.picker-card[data-screen="confirm"] .picker-confirm');
+    assert.equal((await app(page)).mode, 'baseView');
+    await launch.click();
+    assert.equal((await app(page)).mode, 'launch');
+  } finally {
+    await context.close();
+  }
+});
+
 test('flag on, keyboard on screen 1: a held Enter opens screen 3 and its repeats do not launch; a new press does', async () => {
   const { context, page, errors } = await open('/?base=jezero&lang=en&flags=picker3d');
   await confirmedOnScreenOne(page);

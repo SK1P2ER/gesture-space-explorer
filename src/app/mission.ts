@@ -817,7 +817,9 @@ export class Mission {
           case 'steer': this.dock.steer = { x: intent.x, y: intent.y }; return true;
           case 'next': this.nudge(1, 0); return true;
           case 'prev': this.nudge(-1, 0); return true;
-          case 'zoom': this.nudge(0, intent.factor > 1 ? 1 : -1); return true; // ↓ toward you, ↑ away
+          case 'zoom':
+            if (intent.source !== 'pinch') this.nudge(0, intent.factor > 1 ? 1 : -1); // ↓ toward you, ↑ away
+            return true;
           case 'select': this.dock.auto = true; return true;
           case 'dismiss': this.dock.auto = true; return true; // no way back up: land
           default: return false;

@@ -162,6 +162,21 @@ describe('authored Earth launch handoff', () => {
     return fixture;
   }
 
+  it('consumes touch pinch during docking without steering the lander', () => {
+    const { mission, rig, modes, bus, press } = launch({}, 'moon');
+    mission.trip!.elapsed = mission.trip!.seconds;
+    mission.update(0, rig.camera);
+    expect(modes.mode).toBe('docking');
+    expect(mission.dock?.steer).toBeNull();
+    bus.emit({ type: 'zoom', factor: 0.7, source: 'pinch' });
+    expect(mission.dock?.steer).toBeNull();
+    press('ArrowDown');
+    const steered = mission.dock?.steer;
+    expect(steered?.y).toBeGreaterThan(0);
+    bus.emit({ type: 'zoom', factor: 0.7, source: 'pinch' });
+    expect(mission.dock?.steer).toEqual(steered);
+  });
+
   it.each(['travel','docking'] as const)('resumes %s at the saved progress without replaying launch or stamping early',phase=>{
     const source=launch({},'moon');source.state.autoLand=true;
     if(phase==='docking'){source.mission.trip!.elapsed=source.mission.trip!.seconds;source.mission.update(0,source.rig.camera);}
