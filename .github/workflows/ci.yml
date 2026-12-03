@@ -1,7 +1,6 @@
 name: CI
 
-# The release gate: every PR (and every push to main or a hotfix branch) must pass both jobs.
-# Branch protection makes them required: see docs/ci.md.
+# CI checks pull requests and pushes to main or hotfix branches. See docs/ci.md.
 on:
   push:
     branches: [main, 'hotfix/**']
@@ -54,6 +53,10 @@ jobs:
         env:
           SMOKE_PREVIEW: '1'
 
+      - run: npm run test:camera-lifecycle
+        env:
+          CAMERA_LIFECYCLE_ONLY: '^a really hidden tab holds no live camera track'
+
   physics-wasm:
     name: physics (Emscripten/Jolt integration)
     runs-on: ubuntu-latest
@@ -76,3 +79,4 @@ jobs:
           "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           npm run physics:test
+          node --expose-gc tests/physicsWasm.lifecycle.mjs

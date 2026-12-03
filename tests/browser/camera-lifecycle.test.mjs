@@ -21,6 +21,7 @@ import { warmUp } from './helpers/warmup.mjs';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const only = process.env.CAMERA_LIFECYCLE_ONLY ? new RegExp(process.env.CAMERA_LIFECYCLE_ONLY) : null;
+let selectedCases = 0;
 const artifacts = process.env.CAMERA_LIFECYCLE_ARTIFACTS;
 const dev = process.env.CAMERA_LIFECYCLE_DEV === '1';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
@@ -287,6 +288,7 @@ async function recordDocuments(t, b, name, failed) {
 /** One case, with a browser of its own. `skip` is a reason: the case is reported as skipped, never silently left out. */
 function lifecycle(name, options, body) {
   if (only && !only.test(name)) return;
+  selectedCases++;
   test(name, { timeout: 240000, skip: options.skip ?? false }, async (t) => {
     const b = await launch(options);
     let failed = true;
@@ -793,3 +795,7 @@ lifecycle('diagnostics are absent without ?debug, and load only when opened with
   await debug.until(() => window.__camera.point('#diagnostics-start')?.ok, null, 'the panel, open and usable');
   assert.ok(await debug.evaluate(() => performance.getEntriesByType('resource').some((e) => /diagnostic/i.test(e.name))), 'opening the panel loads its code');
 });
+
+if (only && selectedCases === 0) {
+  throw new Error(`CAMERA_LIFECYCLE_ONLY matched no tests (${only})`);
+}

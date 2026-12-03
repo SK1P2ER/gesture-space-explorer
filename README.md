@@ -75,7 +75,7 @@ Every gesture uses a **different hand pose**; speed alone never decides what a g
 
 ## Quick start
 
-Requirements: Node.js **20.19+** (CI and the recommended local setup use Node.js 24 via `.node-version`) and a webcam.
+Requirements: Node.js **24.x** (see `.node-version`) and a webcam.
 
 ```bash
 git clone <repo-url> hand-gesture
