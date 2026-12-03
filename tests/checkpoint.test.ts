@@ -9,6 +9,13 @@ it('remembers a valid view choice and rejects unknown renderer state',()=>{
   expect(parseCheckpoint(JSON.stringify({...good,view:'spaceport'}))?.view).toBe('spaceport');
   expect(parseCheckpoint(JSON.stringify({...good,view:'unknown'}))).toBeNull();
 });
+it('keeps surface visits only at outer station bases', () => {
+  const visit = { ...good, baseId: 'kraken', outpostExplore: true };
+  expect(parseCheckpoint(JSON.stringify(visit))).toEqual(visit);
+  expect(parseCheckpoint(JSON.stringify({ ...visit, baseId: 'jezero' }))).toBeNull();
+  expect(parseCheckpoint(JSON.stringify({ ...visit, outpostExplore: 'true' }))).toBeNull();
+});
+
 it('does not break the mission when browser storage is blocked',()=>{
   const storage={getItem(){throw new Error('blocked');},setItem(){throw new Error('blocked');},removeItem(){throw new Error('blocked');}};
   expect(readCheckpoint(storage)).toBeNull();expect(()=>writeCheckpoint(storage,good)).not.toThrow();

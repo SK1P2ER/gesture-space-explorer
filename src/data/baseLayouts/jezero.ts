@@ -32,6 +32,7 @@ export const JEZERO: BaseLayout = {
     [[0.62, 0.5], [0.62, 0.95]], // along the solar panels
     [[-1.1, -0.75], [-0.95, -0.45]], // antenna ↔ habitat A
   ],
+  guideRoutes: [[[-0.55, -0.30], [0, -0.55], [0.58, -0.62]]],
   terrainRadius: 2.4,
   frame: 1.4,
 };

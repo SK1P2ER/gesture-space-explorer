@@ -42,9 +42,9 @@ export const BASES: Base[] = [
     theme: 'crater',
     name: { en: 'Tranquility Base', my: 'Tranquility စခန်း', ja: '静かの基地' },
     blurb: {
-      en: 'A few modules beside the spot where Apollo 11 landed in 1969, on the Sea of Tranquility.',
-      my: '၁၉၆၉ မှာ Apollo 11 ဆင်းသက်ခဲ့တဲ့ ငြိမ်သက်ခြင်းပင်လယ်ပြင်နားက modules လေးတွေပါ။',
-      ja: '1969年にアポロ11号が着陸した「静かの海」のそばにある、小さなモジュール群です。',
+      en: 'An observation deck and linked habitats stand near the 1969 Apollo 11 landing site. Visit the deck to see Earth above the lunar plain.',
+      my: '၁၉၆၉ ခုနှစ် Apollo 11 ဆင်းသက်ခဲ့တဲ့ နေရာအနီးမှာ ရှုခင်းကြည့်စင်နဲ့ ဆက်သွယ်ထားတဲ့ နေထိုင်ခန်းတွေ ရှိပါတယ်။ ကြည့်စင်ကနေ လမျက်နှာပြင်အထက်က ကမ္ဘာကို ကြည့်နိုင်ပါတယ်။',
+      ja: '1969年のアポロ11号着陸地点の近くに、展望デッキと連結された居住棟があります。デッキから月面の上に浮かぶ地球を眺められます。',
     },
   },
   {
@@ -55,9 +55,9 @@ export const BASES: Base[] = [
     theme: 'dome',
     name: { en: 'Jezero Dome', my: 'Jezero အမိုးခုံး', ja: 'ジェゼロ・ドーム' },
     blurb: {
-      en: 'A pressurized dome on the old river delta where the Perseverance rover looks for signs of ancient life.',
-      my: 'Perseverance rover က ရှေးဟောင်း သက်ရှိလက္ခဏာ ရှာနေတဲ့ မြစ်ဝကျွန်းပေါ်ဟောင်းပေါ်က လေဖိအားထိန်း အမိုးခုံးပါ။',
-      ja: '探査車パーサヴィアランスが古代の生命の痕跡を探す、かつての川の三角州に建つ与圧ドームです。',
+      en: 'Linked pressurized habitats and a greenhouse stand on the ancient delta explored by Perseverance. A marked path connects the habitats to the rover garage.',
+      my: 'Perseverance စူးစမ်းခဲ့တဲ့ မြစ်ဝကျွန်းပေါ်ဟောင်းမှာ လေဖိအားထိန်း နေထိုင်ခန်းတွေနဲ့ အပင်စိုက်ခန်း ရှိပါတယ်။ လမ်းအမှတ်အသားတွေက နေထိုင်ခန်းနဲ့ စူးစမ်းယာဉ်ရုံကို ဆက်ပေးထားပါတယ်။',
+      ja: 'パーサヴィアランスが探査した古い三角州に、連結された与圧居住棟と温室があります。案内標識のある通路が居住棟とローバー車庫を結びます。',
     },
   },
   {
@@ -68,9 +68,9 @@ export const BASES: Base[] = [
     theme: 'ice',
     name: { en: 'Conamara Ice Station', my: 'Conamara ရေခဲစခန်း', ja: 'コナマラ氷上ステーション' },
     blurb: {
-      en: 'Drills down through the ice shell of Conamara Chaos toward the ocean beneath.',
-      my: 'Conamara Chaos ရဲ့ ရေခဲအခွံကို ဖောက်ပြီး အောက်က သမုဒ္ဒရာဆီ တူးနေပါတယ်။',
-      ja: 'コナマラ・カオスの氷の殻を、その下の海に向かって掘り進めています。',
+      en: 'At Conamara Chaos, a drilling gantry lowers instruments into the ice. Sealed corridors connect the drill to the crew habitats, beside a separate rover service yard.',
+      my: 'Conamara Chaos မှာ တူးဖော်ရေးစင်က တိုင်းတာကိရိယာတွေကို ရေခဲထဲ ချပါတယ်။ လေလုံစင်္ကြံက တူးဖော်ရေးစင်နဲ့ နေထိုင်ခန်းတွေကို ဆက်ထားပြီး စူးစမ်းယာဉ်ဝင်းက သီးသန့်ရှိပါတယ်။',
+      ja: 'コナマラ・カオスでは掘削やぐらが観測機器を氷の中へ降ろします。気密通路が掘削区画と居住棟を結び、ローバーの整備区画は別にあります。',
     },
   },
   {
@@ -81,9 +81,9 @@ export const BASES: Base[] = [
     theme: 'shore',
     name: { en: 'Kraken Shore', my: 'Kraken ကမ်းခြေ', ja: 'クラーケン海岸基地' },
     blurb: {
-      en: 'On the shore of Kraken Mare, the largest sea of liquid methane on Titan.',
-      my: 'တိုက်တန်ပေါ်က အကြီးဆုံး အရည်မီသိန်း ပင်လယ် Kraken Mare ရဲ့ ကမ်းခြေမှာပါ။',
-      ja: 'タイタン最大の液体メタンの海、クラーケン海の岸辺にあります。',
+      en: 'A raised terminal serves crews surveying the coast of Kraken Mare. The sheltered entrance and marked approach stay visible under Titan’s amber haze.',
+      my: 'Kraken Mare ကမ်းရိုးတန်းကို လေ့လာတဲ့အဖွဲ့တွေက မြှင့်တင်ထားတဲ့ terminal ကို သုံးပါတယ်။ Titan ရဲ့ ပယင်းရောင် မြူထဲမှာ အမိုးပါတဲ့ ဝင်ပေါက်နဲ့ လမ်းအမှတ်အသားတွေကို မြင်နိုင်ပါတယ်။',
+      ja: '高床式のターミナルがクラーケン海沿岸を調査する乗員を迎えます。タイタンの琥珀色のもやの中でも、屋根付きの入口と誘導標識が目印になります。',
     },
   },
 ];

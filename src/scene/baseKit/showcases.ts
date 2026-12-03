@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type { BaseLayout } from '../../data/baseLayout';
 import { JEZERO } from '../../data/baseLayouts/jezero';
+import { TRANQUILITY } from '../../data/baseLayouts/tranquility';
+import { CONAMARA, KRAKEN } from '../../data/baseLayouts/outerStations';
 import type { BaseNode } from '../bases';
 import { HORIZON, HorizonSky, type SkyObject } from './horizon';
-import { Showcase, siteUv, type KitQuality } from './showcase';
+import { Showcase, siteUv, type KitQuality, type StationWorld } from './showcase';
 import { BuildView } from './buildView';
 import { LandingPad } from './landingPad';
 import { MarsBaseOperationsController, type OperationalState } from './operations';
@@ -11,7 +13,10 @@ import { BaseLighting, setBaseLayer, type LightingOptions } from './baseLighting
 import type { Placed } from '../../sim/buildRules';
 
 /** Bases with a showcase layout (the rest keep their v2.0 buildings). */
-export const LAYOUTS: Readonly<Record<string, BaseLayout>> = { jezero: JEZERO };
+export const LAYOUTS: Readonly<Record<string, BaseLayout>> = {
+  jezero: JEZERO, tranquility: TRANQUILITY, conamara: CONAMARA, kraken: KRAKEN,
+};
+const WORLDS: Record<string, StationWorld> = { jezero: 'mars', tranquility: 'moon', conamara: 'europa', kraken: 'titan' };
 
 /** The sky over a base this frame, in the base's own frame. */
 export interface BaseSky {
@@ -52,6 +57,7 @@ export class Showcases {
   /** Base building: what's built at a base, and Build mode's guides (null outside Build mode). */
   buildAt: ((baseId: string) => { placed: readonly Placed[]; version: number; guides: Parameters<BuildView['setGuides']>[0] } | null) | null = null;
   private readonly live = new Map<string, { showcase: Showcase; landing: LandingPad; operations: MarsBaseOperationsController; lastSeconds: number; quality: KitQuality; flat: boolean; sky: HorizonSky | null; build: BuildView; light: BaseLighting; lightKey: string; layered?: number }>();
+  earthMap: (() => THREE.Texture | null) | null = null;
   operationsEnabled = false;
   operationsPaused = false;
   operationsAt: ((baseId: string) => OperationalState) | null = null;
@@ -117,7 +123,8 @@ export class Showcases {
       let entry = this.live.get(id);
       const want = isActive(id);
       const flat = horizonAt === id;
-      const lightKey = JSON.stringify([this.lighting, this.textureSize, this.operationsEnabled]);
+      const operationsEnabled = id === 'jezero' && this.operationsEnabled;
+      const lightKey = JSON.stringify([this.lighting, this.textureSize, operationsEnabled]);
       if (entry && (!want || entry.quality !== quality || entry.flat !== flat || entry.lightKey !== lightKey)) {
         entry.operations.dispose();
         entry.showcase.dispose();
@@ -132,19 +139,21 @@ export class Showcases {
         const g = node.group;
         const site = { point: g.position.clone(), quaternion: g.quaternion.clone(), scale: g.scale.x };
         const R = flat ? FLAT_R : 1 / g.scale.x;
-        const showcase = new Showcase(layout, { quality, R, site, textureSize: this.textureSize, operations: this.operationsEnabled });
+        const world = WORLDS[id];
+        const airless = world === 'moon' || world === 'europa';
+        const showcase = new Showcase(layout, { quality, R, site, textureSize: this.textureSize, operations: operationsEnabled, world });
         g.add(showcase.group);
         const landing = new LandingPad(quality);
         g.add(landing.group);
         const build = new BuildView(R);
         g.add(build.group);
-        const sky = flat ? new HorizonSky((x, z) => siteUv(site, x, z)) : null;
+        const sky = flat ? new HorizonSky((x, z) => siteUv(site, x, z), world) : null;
         if (sky) g.add(sky.group);
-        const light = new BaseLighting(g, this.lighting, layout.terrainRadius);
+        const light = new BaseLighting(g, this.lighting, layout.terrainRadius, airless, world === 'titan');
         showcase.setEnvironment(light.envMap);
         landing.setEnvironment(light.envMap);
         showcase.setShadows(this.lighting.shadows);
-        const operations = new MarsBaseOperationsController(this.operationsEnabled && quality === 'high', quality === 'high');
+        const operations = new MarsBaseOperationsController(operationsEnabled && quality === 'high', quality === 'high');
         entry = { showcase, landing, operations, lastSeconds: seconds, quality, flat, sky, build, light, lightKey };
         this.live.set(id, entry);
       }
@@ -169,6 +178,8 @@ export class Showcases {
             // The horizon sky (unlit, always farther than the base) stays with the stars in pass 1; only its lit plain joins the base.
             const plain = entry.sky?.group.getObjectByName('horizon:plain');
             if (plain) setBaseLayer(plain, true);
+            const terrain = entry.sky?.group.getObjectByName('horizon:outpost-terrain');
+            if (terrain) setBaseLayer(terrain, true);
             entry.build.setShadows(true);
             entry.layered = layerKey;
           }
@@ -186,9 +197,10 @@ export class Showcases {
         }
         if (built) entry.build.setPlaced(built.placed, built.version);
         entry.build.setGuides(built?.guides ?? null);
-        entry.showcase.update(seconds, camera, reducedMotion);
+        entry.showcase.update(seconds, camera, reducedMotion, this.operationsPaused);
         if (entry.sky) {
           entry.sky.syncMap(map);
+          if (id === 'tranquility') entry.sky.syncEarthMap(this.earthMap?.() ?? null);
           if (sky) entry.sky.update({ dir: sky.sun, elevation: sky.sunElevation, night: sky.night }, sky.objects, eye, this.trueScale ? 1 : HORIZON.moonMagnify);
         }
       }

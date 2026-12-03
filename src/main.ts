@@ -65,6 +65,7 @@ import { BasePanel } from './ui/basePanel';
 import { SpaceportEntry } from './ui/spaceportEntry';
 import { MissionOverlay } from './ui/missionOverlay';
 import { LAYOUTS, Showcases } from './scene/baseKit/showcases';
+import { isOuterStation } from './data/baseLayouts/outerStations';
 import { Build } from './app/build';
 import { BuildPanel } from './ui/buildPanel';
 import { BuildGrab } from './gestures/buildGrab';
@@ -318,6 +319,8 @@ if (import.meta.env.DEV) Object.assign((window as unknown as { __app: object }).
 const missionOverlay = new MissionOverlay(bus.emit);
 const missionHud = new MissionHud();
 const showcases = new Showcases(system.bases);
+const earthSurface = system.nodes[BODIES.findIndex(body => body.id === 'earth')].mesh;
+showcases.earthMap = () => (earthSurface.material as THREE.MeshStandardMaterial).map ?? null;
 // v2.3: the base's own Sun; its shadow map is drawn only when something changes (BaseLighting).
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -639,7 +642,7 @@ showcases.operationsAt = (id) => {
   if (mission.base?.base.id !== id) return 'standby';
   return modes.mode === 'build' ? 'maintenance' : modes.mode === 'baseView' ? 'active' : 'standby';
 };
-const buildSite = () => (mission.base && LAYOUTS[mission.base.base.id] ? { id: mission.base.base.id, layout: LAYOUTS[mission.base.base.id] } : null);
+const buildSite = () => mission.base?.base.id === 'jezero' ? { id: 'jezero', layout: LAYOUTS.jezero } : null;
 const ray = new THREE.Raycaster();
 /** A screen point (0–1) → the base's ground there, in base units (the curved ground, to within a hair). */
 function groundAt(x: number, y: number): [number, number] | null {
@@ -996,6 +999,10 @@ const link = parseDeepLink(location.search, {
 });
 if (link.lang) state.lang = link.lang;
 const savedMission=readCheckpoint(storage);
+// Older station saves kept the surface view in the URL only.
+if (savedMission?.phase === 'base' && savedMission.baseId === link.base && isOuterStation(link.base) && link.view === 'horizon') {
+  savedMission.outpostExplore = true;
+}
 /**
  * What this load starts with (app/startPlan.ts): a saved journey to offer, the link's place, free mode's start on Earth
  * (the Tanegashima ground view: also after an explicit Start fresh, and where the saved checkpoint is only an idle
@@ -1008,10 +1015,14 @@ let checkpointPending=startsWith==='offer';
 let startOnGround = startsWith === 'ground';
 let resumeOffer:ResumeMission|null=null;
 let checkpointAt=0;
+let focusResumedOutpost = false;
 if(checkpointPending&&savedMission) {
   resumeOffer=new ResumeMission(savedMission,resume=>{
     checkpointPending=false;resumeOffer=null;missionLocked=null;
-    if(resume){pendingLink=false;mission.resume(savedMission);localSpaceport.restore(savedMission.view??'globe');}
+    if(resume){
+      pendingLink=false;mission.resume(savedMission);localSpaceport.restore(savedMission.view??'globe');
+      focusResumedOutpost = savedMission.outpostExplore === true && mission.horizon !== null;
+    }
     else {writeCheckpoint(storage,null);guided?.discard();const next=afterStartFresh(startFacts);startOnGround=next==='ground';pendingLink=next==='link';}
     saveCheckpoint();
   });
@@ -1040,12 +1051,15 @@ else guided?.discard();
 // While the picker is open from the ground view, the view to return to is still the ground view.
 function saveCheckpoint(){if(!checkpointPending){const snapshot=mission.checkpoint();if(snapshot){snapshot.view=localSpaceport.requested||pickerFromGround?'spaceport':'globe';writeCheckpoint(storage,snapshot);}writeLanguage(state.lang);}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)saveCheckpoint();});
+bus.on(intent => {
+  if (intent.type === 'toggleHorizon' && isOuterStation(mission.base?.base.id)) saveCheckpoint();
+});
 if (link.time !== undefined) {
   clock.jumpTo(link.time);
   clock.paused = true; // a shared moment stays put until Space or the time bar
 }
 /** The body, base and view need the planets where the date puts them: applied on the first frame. */
-let pendingLink = link.body !== undefined && !(checkpointPending && savedMission?.phase!=='base');
+let pendingLink = link.body !== undefined && !(checkpointPending && (savedMission?.phase !== 'base' || savedMission.outpostExplore));
 function applyLink() {
   setFocus(BODIES.findIndex((b) => b.id === link.body), true); // a link cuts there: no fly-in
   if (link.base) bus.emit({ type: 'enterBase', baseId: link.base });
@@ -1340,6 +1354,10 @@ renderer.setAnimationLoop((now) => {
       ? { altitude: Math.round((mission.dock.state.alt / mission.dock.startAlt) * 50) / 50, auto: mission.dock.auto || state.autoLand, sensitivity: state.steerSensitivity,telemetry:landingTelemetry(mission.dock.state,mission.dock.params) }
       : null,
   }, state.lang, guided?.session.active ?? false);
+  if (focusResumedOutpost) {
+    document.getElementById('return-orbit')?.focus({ preventScroll: true });
+    focusResumedOutpost = false;
+  }
   updateJourney(now);
   const readout = mission.readout();
   missionHud.render(readout, readout && miniMap(), state.lang);

@@ -4,7 +4,7 @@
 // radius 0.35 (scene/bases.ts PAD_RADIUS); x is east, z is south.
 // Pure (no three.js), so layouts can be checked in tests.
 
-export type ModuleKind = 'habitat' | 'greenhouse' | 'garage' | 'antenna' | 'flag' | 'solarField';
+export type ModuleKind = 'habitat' | 'greenhouse' | 'garage' | 'antenna' | 'flag' | 'solarField' | 'observationDeck' | 'iceDrill' | 'shoreTerminal';
 
 export interface Module {
   id: string;
@@ -33,6 +33,8 @@ export interface BaseLayout {
   roverLoops: Point[][];
   /** Astronauts walk these back and forth. */
   walks: Point[][];
+  /** Strips of low guide lights along walkable ground. Independent of animation. */
+  guideRoutes?: Point[][];
   /** The ground patch's radius (it fades out at its rim). */
   terrainRadius: number;
   /** How much of the base BaseView frames (× the v2.0 footprint). */
@@ -57,6 +59,9 @@ const SHAPE: Record<Exclude<ModuleKind, 'solarField'>, { r: number } | { hw: num
   garage: { hw: 0.13, hd: 0.1 },
   antenna: { r: 0.09 },
   flag: { r: 0.02 },
+  observationDeck: { hw: 0.24, hd: 0.25 },
+  iceDrill: { r: 0.17 },
+  shoreTerminal: { hw: 0.229, hd: 0.17 },
 };
 
 export function solarFieldSize(m: Module) {
@@ -155,6 +160,7 @@ export function layoutProblems(layout: BaseLayout, moverHalfWidth = 0.04): strin
   };
   layout.roverLoops.forEach((l, i) => checkPath(`rover loop ${i}`, l, true, moverHalfWidth));
   layout.walks.forEach((w, i) => checkPath(`walk ${i}`, w, false, WALKER_HALF_WIDTH));
+  layout.guideRoutes?.forEach((w, i) => checkPath(`guide route ${i}`, w, false, WALKER_HALF_WIDTH));
   return problems;
 }
 
