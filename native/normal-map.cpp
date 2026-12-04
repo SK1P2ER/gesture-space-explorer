@@ -1,12 +1,15 @@
 // Freestanding C++: no Emscripten, libc, WASI imports, or JS callback per pixel.
 // Keep double intermediates and expression order aligned with normalMapJS.
+
 namespace {
+
 unsigned char to_byte(double value) {
   if (value <= 0.0) return 0;
   if (value >= 255.0) return 255;
   return static_cast<unsigned char>(__builtin_floor(value + 0.5));
 }
-}
+
+}  // namespace
 
 extern "C" {
 __attribute__((export_name("abi_version"))) int abi_version() { return 1; }
