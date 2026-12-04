@@ -1,4 +1,5 @@
 import {BASES} from '../data/bases';
+import {isOuterStation} from '../data/baseLayouts/outerStations';
 import {MIN_TIME,MAX_TIME} from '../sim/clock';
 import type {DockingState} from '../sim/docking';
 import type {Lang} from '../data/bodies';
@@ -11,6 +12,7 @@ export interface MissionCheckpoint {
   view?:'globe'|'spaceport';
   /** A landmark or the wide view when exploring Jezero. Older checkpoints omit it. */
   lastLandmarkId?: LandmarkId | null;
+  outpostExplore?:boolean;
   trip?:{fromId:string;toId:string;elapsed:number;seconds:number;km:number;fuel:number;lander:boolean};
   dock?:{state:DockingState;auto:boolean;misses:number;settle:number;legT:number};
 }
@@ -23,6 +25,7 @@ export function parseCheckpoint(raw:string|null):MissionCheckpoint|null {
     const s=JSON.parse(raw) as MissionCheckpoint;
     if(s.view!==undefined&&s.view!=='globe'&&s.view!=='spaceport')return null;
     if(s.version!==1||!validBase(s.baseId)||!(s.destinationId===null||validBase(s.destinationId))||s.destinationId===s.baseId||typeof s.stacked!=='boolean'||!finite(s.fuel,0,1)||!['en','my','ja'].includes(s.lang)||!finite(s.time,MIN_TIME,MAX_TIME)||!finite(s.savedAt,0,Date.now()+60000))return null;
+    if(s.outpostExplore!==undefined&&(typeof s.outpostExplore!=='boolean'||s.phase!=='base'||!isOuterStation(s.baseId)))return null;
     if(s.phase==='travel') {
       const t=s.trip;
       if(!t||!validBase(t.fromId)||!validBase(t.toId)||t.fromId===t.toId||s.baseId!==t.fromId||s.destinationId!==t.toId||!finite(t.seconds,1,600)||!finite(t.elapsed,0,t.seconds)||!finite(t.km,0,1e12)||!finite(t.fuel,0,1)||typeof t.lander!=='boolean')return null;

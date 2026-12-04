@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BODIES, type Lang } from '../data/bodies';
-import { heliocentric, type Vec3 } from '../data/ephemeris';
+import { heliocentric, moonAngle, moonDirection, type Vec3 } from '../data/ephemeris';
 import { SKY_MOONS } from '../data/skyMoons';
 import type { SkyObject } from '../scene/baseKit/horizon';
 import type { BaseSky } from '../scene/baseKit/showcases';
@@ -42,7 +42,14 @@ export function skyOver(node: BaseNode, ms: number): SkyReport {
     const approximate = moon.validYears !== undefined && (year < moon.validYears[0] || year > moon.validYears[1]);
     if (elevation > 0) up.push({ id: moon.id, name: moon.name, elevation, approximate });
   }
-  if (body.orbit && body.id !== 'earth') {
+  if (body.id === 'moon' && body.moon) {
+    const orbit = body.moon;
+    const angle = node.body.orbitShown ?? moonAngle(orbit, ms);
+    const dir = toBase(moonDirection(orbit, earth, angle, ms)).negate();
+    const elevation = THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1)));
+    objects.push({ id: 'earth', dir, angularRadius: Math.atan(earth.facts.diameterKm / (2 * orbit.aKm)) });
+    if (elevation > 0) up.push({ id: 'earth', name: earth.name, elevation });
+  } else if (body.orbit && body.id !== 'earth') {
     const d = planetDirection(body, earth, ms);
     objects.push({ id: 'earth', dir: toBase(d), angularRadius: 0 });
     const { elevation } = skyPosition(frame, d);

@@ -16,6 +16,12 @@ it('retains a live Jezero Explore checkpoint and constrains it to the Jezero bas
   expect(parseCheckpoint(JSON.stringify({ ...jezero, view: 'spaceport' }))?.lastLandmarkId).toBeUndefined();
   expect(parseCheckpoint(JSON.stringify({ ...jezero, baseId: 'cape' }))?.lastLandmarkId).toBeUndefined();
 });
+it('keeps surface visits only at outer station bases', () => {
+  const visit = { ...good, baseId: 'kraken', outpostExplore: true };
+  expect(parseCheckpoint(JSON.stringify(visit))).toEqual(visit);
+  expect(parseCheckpoint(JSON.stringify({ ...visit, baseId: 'jezero' }))).toBeNull();
+  expect(parseCheckpoint(JSON.stringify({ ...visit, outpostExplore: 'true' }))).toBeNull();
+});
 it('does not break the mission when browser storage is blocked',()=>{
   const storage={getItem(){throw new Error('blocked');},setItem(){throw new Error('blocked');},removeItem(){throw new Error('blocked');}};
   expect(readCheckpoint(storage)).toBeNull();expect(()=>writeCheckpoint(storage,good)).not.toThrow();
