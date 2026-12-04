@@ -1,8 +1,7 @@
 import type { Lang } from '../data/bodies';
 import { BODIES } from '../data/bodies';
 import { BASES } from '../data/bases';
-import type { JourneyPhase } from '../app/journeyStatus';
-import { JOURNEY_ROUTE } from '../app/journeyStatus';
+import { JOURNEY_ROUTE, type JourneyPhase, type JourneyRoute } from '../app/journeyStatus';
 import { t, tf } from './i18n';
 import './journeyStatus.css';
 
@@ -13,8 +12,8 @@ const bodyName = (baseId: string, lang: Lang) => BODIES.find((b) => b.id === BAS
 const DEPARTURE_PLACE: Record<Lang, string> = { en: 'Tanegashima', my: 'Tanegashima', ja: '種子島' };
 
 /** "Tanegashima → Jezero Dome": the route, shown with the flight and preparation (not at departure or arrival). */
-export function journeyRoute(lang: Lang) {
-  return tf('journey.route', lang, { from: DEPARTURE_PLACE[lang], to: baseName(JOURNEY_ROUTE.to, lang) });
+export function journeyRoute(lang: Lang, { from, to }: JourneyRoute = JOURNEY_ROUTE) {
+  return tf('journey.route', lang, { from: from === 'cape' ? DEPARTURE_PLACE[lang] : baseName(from, lang), to: baseName(to, lang) });
 }
 const SHOWS_ROUTE: readonly JourneyPhase[] = ['transit', 'preparing', 'failed'];
 
@@ -23,10 +22,9 @@ export type JourneyLayout = 'desk' | 'phone' | 'land';
 export const journeyLayout = (w: number, h: number): JourneyLayout => h <= 500 && w > h ? 'land' : w <= 640 ? 'phone' : 'desk';
 
 /** The words for a phase (also the announcement). */
-export function journeyText(phase: JourneyPhase, lang: Lang) {
-  const to = JOURNEY_ROUTE.to;
+export function journeyText(phase: JourneyPhase, lang: Lang, { from, to }: JourneyRoute = JOURNEY_ROUTE) {
   switch (phase) {
-    case 'departing': return tf('journey.departing', lang, { from: DEPARTURE_PLACE[lang] });
+    case 'departing': return tf('journey.departing', lang, { from: from === 'cape' ? DEPARTURE_PLACE[lang] : baseName(from, lang) });
     case 'transit': return tf('journey.transit', lang, { body: bodyName(to, lang) });
     case 'preparing': return `${tf('journey.preparing', lang, { name: baseName(to, lang) })}…`;
     case 'failed': return tf('journey.failed', lang, { name: baseName(to, lang) });
@@ -49,14 +47,20 @@ export class JourneyStatusView {
   private readonly cardHeading = document.createElement('h2');
   private readonly cardPlanet = document.createElement('p');
   readonly explore = document.createElement('button');
+  readonly recap = document.createElement('div');
+  readonly passport = document.createElement('button');
+  readonly postcard = document.createElement('button');
   private readonly live = document.createElement('p');
   private shown: JourneyPhase | null = null;
   private lang: Lang | null = null;
+  private route: JourneyRoute = JOURNEY_ROUTE;
+  private showTripActions = false;
+  private arrivalCovered = false;
   private resize: ResizeObserver | null = null;
   /** performance.now() when the current phase was first shown (visual transitions only). */
   shownAt = 0;
 
-  constructor(onExplore: () => void, onRetry: () => void) {
+  constructor(onExplore: () => void, onRetry: () => void, private readonly onPassport?: () => void, private readonly onPostcard?: () => void) {
     this.pill.id = 'journey-status'; this.pill.dataset.ui = 'journey-status'; this.pill.hidden = true; this.pill.tabIndex = -1;
     this.pillText.className = 'journey-text';
     this.pillRoute.className = 'journey-route'; this.pillRoute.dataset.ui = 'journey-route';
@@ -71,7 +75,12 @@ export class JourneyStatusView {
     this.cardStatus.className = 'journey-arrived';
     this.explore.type = 'button'; this.explore.id = 'journey-explore'; this.explore.className = 'journey-explore';
     this.explore.addEventListener('click', () => onExplore());
-    this.card.append(this.cardStatus, this.cardHeading, this.cardPlanet, this.explore);
+    this.recap.id = 'journey-recap';
+    this.passport.type = 'button'; this.passport.id = 'journey-view-passport'; this.passport.className = 'chip';
+    this.postcard.type = 'button'; this.postcard.id = 'journey-open-postcard'; this.postcard.className = 'chip';
+    this.passport.addEventListener('click', () => this.onPassport?.());
+    this.postcard.addEventListener('click', () => this.onPostcard?.());
+    this.card.append(this.cardStatus, this.cardHeading, this.cardPlanet, this.explore, this.recap, this.passport, this.postcard);
     this.live.id = 'journey-live'; this.live.className = 'journey-sr'; this.live.setAttribute('role', 'status'); this.live.setAttribute('aria-live', 'polite');
     document.body.append(this.pill, this.card, this.live);
     if (typeof ResizeObserver !== 'undefined') {
@@ -103,42 +112,48 @@ export class JourneyStatusView {
    * @param host the open mission launch dialog, if any (the pill moves into it)
    * @param focusFree may the arrival take focus (no dialog, menu or panel open)?
    */
-  render(phase: JourneyPhase | null, lang: Lang, host: HTMLElement | null, focusFree: boolean, now = performance.now()) {
+  render(phase: JourneyPhase | null, lang: Lang, host: HTMLElement | null, focusFree: boolean, now = performance.now(),
+    activeRoute: JourneyRoute = JOURNEY_ROUTE, { showTripActions = false, arrivalCovered = false } = {}) {
     const pillHost = host ?? document.body;
     if (this.pill.parentElement !== pillHost) {
       pillHost.append(this.pill);
       if (host) for (const k of ['left', 'top', 'maxWidth'] as const) this.pill.style[k] = ''; // the dialog's own placement
     }
-    const changed = phase !== this.shown || lang !== this.lang;
+    const changed = phase !== this.shown || lang !== this.lang || activeRoute !== this.route || showTripActions !== this.showTripActions || arrivalCovered !== this.arrivalCovered;
     if (!changed) { if (now - this.placedAt > 200) this.place(now); return; }
-    const phaseChanged = phase !== this.shown;
-    this.shown = phase; this.lang = lang;
+    const phaseChanged = phase !== this.shown || activeRoute !== this.route;
+    this.shown = phase; this.lang = lang; this.route = activeRoute; this.showTripActions = showTripActions; this.arrivalCovered = arrivalCovered;
     if (phaseChanged) this.shownAt = now;
     document.body.classList.toggle('journey-on', phase !== null);
     document.body.dataset.journey = phase ?? '';
     if (!phase) delete document.body.dataset.journey;
-    const text = phase ? journeyText(phase, lang) : '';
+    const text = phase ? journeyText(phase, lang, activeRoute) : '';
     const arrived = phase === 'arrived';
     this.pill.hidden = !phase || arrived;
     this.pill.dataset.phase = phase ?? '';
     this.pill.lang = lang; this.card.lang = lang;
     this.pillText.textContent = text;
-    const route = !!phase && SHOWS_ROUTE.includes(phase);
-    this.pillRoute.hidden = !route;
-    this.pillRoute.textContent = route ? journeyRoute(lang) : '';
+    const showRoute = !!phase && SHOWS_ROUTE.includes(phase);
+    this.pillRoute.hidden = !showRoute;
+    this.pillRoute.textContent = showRoute ? journeyRoute(lang, activeRoute) : '';
     this.retry.hidden = phase !== 'failed';
     this.retry.textContent = t('sp.retry', lang);
-    const to = JOURNEY_ROUTE.to;
+    const to = activeRoute.to;
     this.cardStatus.textContent = `✓ ${t('journey.arrivalBadge', lang)}`;
     this.cardHeading.textContent = baseName(to, lang);
     this.cardPlanet.textContent = bodyName(to, lang);
-    this.explore.textContent = tf('journey.explore', lang, { name: baseName(to, lang) });
+    this.explore.textContent = tf('journey.explore', lang, { name: to === 'cape' ? DEPARTURE_PLACE[lang] : baseName(to, lang) });
+    this.recap.hidden = !showTripActions;
+    this.passport.hidden = !showTripActions || !this.onPassport;
+    this.postcard.hidden = !showTripActions || !this.onPostcard;
+    this.passport.textContent = t('journey.viewPassport', lang);
+    this.postcard.textContent = t('postcard.action', lang);
     const wasHidden = this.card.hidden;
-    this.card.hidden = !arrived;
+    this.card.hidden = !arrived || arrivalCovered;
     if (phaseChanged) this.live.textContent = text; // once per phase change; a language change re-labels silently
     // Try again hides itself and leaves focus on the status; a new failure puts it back on Try again.
     if (phaseChanged && phase === 'failed' && focusFree && (document.activeElement === this.pill || document.activeElement === document.body)) this.retry.focus();
-    if (arrived && wasHidden && focusFree) this.explore.focus({ preventScroll: true });
+    if (!this.card.hidden && wasHidden && focusFree) this.explore.focus({ preventScroll: true });
     if (!arrived && document.activeElement === this.explore) (document.activeElement as HTMLElement).blur();
     this.place(now);
   }

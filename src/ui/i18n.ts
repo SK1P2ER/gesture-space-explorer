@@ -249,6 +249,10 @@ const STRINGS = {
   'journey.arrived': { en: 'Arrived at {name}', my: '{name} သို့ ရောက်ရှိပြီ', ja: '{name}に到着' },
   'journey.arrivalBadge': { en: 'Arrived', my: 'ရောက်ရှိပြီ', ja: '到着' },
   'journey.explore': { en: 'Explore {name}', my: '{name} ကို လေ့လာရန်', ja: '{name}を探索' },
+  'landmark.planReturn': { en: 'Plan return to Tanegashima', my: 'Tanegashima အပြန်ခရီး စီစဉ်ရန်', ja: '種子島への帰路を計画' },
+  'postcard.action': { en: 'Trip postcard', my: 'အမှတ်တရ ပုံကတ်', ja: '旅のポストカード' },
+  'journey.planFailed': { en: 'Could not open the journey. Try again.', my: 'ခရီးစဉ် ဖွင့်မရပါ။ ပြန်စမ်းပါ။', ja: '旅程を開けませんでした。再試行してください。' },
+  'journey.viewPassport': { en: 'View Passport', my: 'Passport ကြည့်ရန်', ja: 'パスポートを見る' },
   'journey.route': { en: '{from} → {to}', my: '{from} → {to}', ja: '{from} → {to}' },
   // Near-sunset preview (Jezero exploration): the way back to the time before the jump, next to the clock. {date} = that time.
   restoreTime: { en: 'Restore previous time', my: 'ယခင်အချိန်သို့ ပြန်ထားရန်', ja: '元の時刻に戻す' },

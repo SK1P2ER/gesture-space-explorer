@@ -22,7 +22,7 @@ export interface OverlayView {
   /** Where the rocket is going, during Travel. */
   flyingTo: string | null;
   /** Docking: height left (1 at the start, 0 on the pad) and whether auto-land is on. */
-  docking: { altitude: number; auto: boolean; sensitivity: SteerSensitivity; telemetry?:ReturnType<typeof landingTelemetry> } | null;
+  docking: { altitude: number; auto: boolean; sensitivity: SteerSensitivity; telemetry?:ReturnType<typeof landingTelemetry>; jezeroReturn?: boolean } | null;
   /** The horizon view: the sky's numbers, and the way back up. */
   horizon: SkyReport | null;
   /** Exploring a base on foot (the horizon view): its name and world, how many looks so far, and whether a hand drives. */
@@ -33,6 +33,12 @@ export interface OverlayView {
 export interface ExploreLandmarks { selected: LandmarkId | null; canReturn: boolean }
 
 /** The Explore time group's state (Jezero): the active preset, Restore's original time, Golden Hour available. */
+const RETURN_LANDING_TEXT = {
+  approach: { en: 'Tanegashima approach', my: 'Tanegashima သို့ ချဉ်းကပ်နေသည်', ja: '種子島へ進入中' },
+  descent: { en: 'Final descent', my: 'ဆင်းသက်စင်သို့ နိမ့်ဆင်းနေသည်', ja: '最終降下' },
+  touchdown: { en: 'Touchdown', my: 'ဆင်းသက်ပြီး', ja: '着陸完了' },
+} as const;
+
 export interface ExploreTime { preset: TimePreset | null; restore: number | null; golden: boolean }
 
 const PRESET_ICON: Record<TimePreset, string> = { day: '☀️', golden: '🌅', night: '🌙' };
@@ -60,6 +66,7 @@ export class MissionOverlay {
   private lastSensitivity: SteerSensitivity | null = null;
   private telemetry: HTMLElement | null = null;
   private alignment: HTMLElement | null = null;
+  private landingHeading: HTMLElement | null = null;
 
   /** The explore view, built once per entry and language and updated in place (focus and the open sky list stay). */
   private explore: { lang: Lang; base: string; body: string; facts: HTMLElement; hint: HTMLElement; live: HTMLElement; looks: number; hintUntil: number; hintKind: LookInput | null; landmarks: boolean } | null = null;
@@ -116,7 +123,7 @@ export class MissionOverlay {
     }
     // Altitude, Auto-land and sensitivity update the existing controls. A moving
     // meter must never replace the button being tapped or holding keyboard focus.
-    const key = JSON.stringify([{ ...v, docking: v.docking !== null, horizon: v.horizon && skyFacts(v.horizon, lang).map((e) => e.textContent).join('|') }, lang, guided]);
+    const key = JSON.stringify([{ ...v, docking: v.docking ? (v.docking.jezeroReturn ? 'return' : 'regular') : null, horizon: v.horizon && skyFacts(v.horizon, lang).map((e) => e.textContent).join('|') }, lang, guided]);
     if (key === this.last) { this.updateDocking(v.docking, lang); return; }
     this.last = key;
     this.root.hidden = v.count === null && v.flyingTo === null && v.docking === null && v.horizon === null;
@@ -126,7 +133,7 @@ export class MissionOverlay {
     this.root.classList.toggle('horizon', v.count === null && v.horizon !== null);
     this.root.setAttribute('aria-live', v.count !== null ? 'assertive' : v.docking !== null ? 'off' : 'polite');
     this.meter = this.altitudeValue = this.autoButton = this.sensitivityButton = null;
-    this.telemetry = this.alignment = null;
+    this.telemetry = this.alignment = this.landingHeading = null;
     this.lastAltitude = -1;
     this.lastAuto = this.lastSensitivity = null;
     if (this.root.hidden) return;
@@ -154,7 +161,7 @@ export class MissionOverlay {
       const deck = el('div', '', 'mission-actions mission-card');
       deck.setAttribute('role', 'region');
       deck.setAttribute('aria-label', dt('landing', lang));
-      const heading = el('h2', dt('landing', lang), 'mission-title landing-heading');
+      const heading = this.landingHeading = el('h2', dt('landing', lang), 'mission-title landing-heading');
       const label = el('div', '', 'altitude-label');
       this.altitudeValue = el('span', '', 'altitude-value');
       this.altitudeValue.setAttribute('aria-hidden', 'true');
@@ -201,6 +208,13 @@ export class MissionOverlay {
 
   private updateDocking(view: OverlayView['docking'], lang: Lang) {
     if (!view || !this.meter || !this.autoButton || !this.sensitivityButton) return;
+    if (view.jezeroReturn && this.landingHeading) {
+      const stage = view.telemetry?.alignment === 'touchdown' ? 'touchdown' : view.altitude > 0.58 ? 'approach' : 'descent';
+      if (this.landingHeading.dataset.landingStage !== stage) {
+        this.landingHeading.dataset.landingStage = stage;
+        this.landingHeading.textContent = RETURN_LANDING_TEXT[stage][lang];
+      }
+    }
     if(view.telemetry&&this.telemetry&&this.alignment) {
       const labels={en:['Descent','Pad offset','pad radii/s','pad radii'],my:['ဆင်းနှုန်း','စင်အလယ်မှ အကွာအဝေး','စင်အချင်းဝက်/စက္ကန့်','စင်အချင်းဝက်'],ja:['降下速度','パッド中心からの距離','パッド半径/秒','パッド半径']}[lang];
       const info=`${labels[0]} ${view.telemetry.descent.toFixed(2)} ${labels[2]} · ${labels[1]} ${view.telemetry.offset.toFixed(2)} ${labels[3]}`;
