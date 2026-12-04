@@ -13,6 +13,28 @@ export const storage = safeLocalStorage();
 export function readLanguage():Lang {try{const lang=storage?.getItem('gse.lang');return lang==='en'||lang==='my'||lang==='ja'?lang:'ja';}catch{return 'ja';}}
 export function writeLanguage(lang:Lang){try{storage?.setItem('gse.lang',lang);}catch{/* Optional storage. */}}
 
+/** Every key the app saves starts with this (settings, quality, Auto's memory, passport, Build layouts). */
+const PREFIX = 'gse.';
+
+/**
+ * ?reset, for user tests: forget everything this app saved on this device, so the next tester
+ * starts as a first-time visitor. Only the app's own keys go; nothing is sent anywhere, and nothing
+ * is shown (a first visit has no message). Returns the address's search without `reset` (so a
+ * reload keeps the tester's progress), or null when the address doesn't ask.
+ */
+export function resetIfAsked(search: string, store: Pick<Storage, 'length' | 'key' | 'removeItem'> | null): string | null {
+  if (!new URLSearchParams(search).has('reset')) return null;
+  try {
+    const saved = Array.from({ length: store?.length ?? 0 }, (_, i) => store!.key(i)).filter((k): k is string => !!k?.startsWith(PREFIX));
+    for (const key of saved) store!.removeItem(key);
+  } catch {
+    // storage blocked: nothing was kept to forget
+  }
+  // Other parameters stay exactly as typed (?reset&base=jezero opens Jezero, fresh).
+  const rest = search.replace(/^\?/, '').split('&').filter((p) => p && !new URLSearchParams(p).has('reset'));
+  return rest.length ? `?${rest.join('&')}` : '';
+}
+
 export const KEYS = {
   watermark: 'gse.watermark',
   trueScale: 'gse.trueScale',

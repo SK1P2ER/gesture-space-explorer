@@ -46,6 +46,8 @@ export interface MissionDeps {
   goldenHour: (base: BaseNode) => { ms: number; sun: THREE.Vector3 } | null;
   /** How to build the rocket: texture size and detail from the quality setting. */
   rocketOptions: () => RocketOptions;
+  liftedOff?: (fromBaseId: string, toBaseId: string) => void;
+  landed?: (baseId: string) => void;
   /** Optional Earth departure presentation. The returned function releases its view without completing it. */
   presentLaunch?: (destination: BaseNode, complete: () => void, cancel: () => void) => () => void;
   /** Something that should never happen and was recovered from: for the console and the ?debug report. */
@@ -564,6 +566,7 @@ export class Mission {
       lookBack: null,
     };
     this.d.flash(t('liftoff', this.d.state.lang));
+    this.d.liftedOff?.(this.trip.from.base.id, this.trip.to.base.id);
   }
 
   /** The arc as it is now (the planets move): from above the start pad to the approach point above the far one. */
@@ -618,6 +621,7 @@ export class Mission {
     this.frameBase(this.base);
     this.d.flash(tf('landedOn', this.d.state.lang, { name: this.base.base.name[this.d.state.lang] }));
     this.stampPassport(this.base);
+    this.d.landed?.(this.base.base.id);
   }
 
   /** A stamp for a base you've reached (the first time only), kept on the device. */
