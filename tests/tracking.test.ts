@@ -90,6 +90,59 @@ function expectCameraReleased() {
 }
 
 describe('tracking session lifecycle and cancellation', () => {
+  it('recovers from an unanswered camera request and discards a late stream after retry', async () => {
+    const pending = deferred<MediaStream>();
+    getUserMedia.mockReturnValueOnce(pending.promise);
+    const oldTracker = detector();
+    create.mockResolvedValueOnce(oldTracker);
+
+    vi.useFakeTimers();
+    try {
+      const original = start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(deps.state.status).toEqual({ kind: 'loading', progress: 1, waitingForCamera: true });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(deps.state.status).toEqual({ kind: 'keyboard', reason: 'err.camera-timeout' });
+      expect(original.cancelled).toBe(true);
+      expect(oldTracker.dispose).toHaveBeenCalledTimes(1);
+
+      const retryTracker = detector();
+      create.mockResolvedValueOnce(retryTracker);
+      const retry = start();
+      await retry.ready;
+      const late = new FakeStream();
+      pending.resolve(late.media);
+      await original.ready;
+
+      for (const track of late.tracks) expect(track.stop).toHaveBeenCalledTimes(1);
+      expect(video.srcObject).toBe(stream.media);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(deps.state.status).toEqual({ kind: 'tracking', delegate: 'GPU' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('releases a running preview when the detector never finishes starting', async () => {
+    const pending = deferred<HandTracker>();
+    create.mockReturnValueOnce(pending.promise);
+    vi.useFakeTimers();
+    try {
+      const session = start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(video.srcObject).toBe(stream.media);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expectCameraReleased();
+      expect(deps.state.status).toEqual({ kind: 'keyboard', reason: 'err.tracker' });
+      const late = detector();
+      pending.resolve(late);
+      await session.ready;
+      expect(late.run).not.toHaveBeenCalled();
+      expect(late.dispose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('releases the camera on model rejection, preserves keyboard fallback, and leaves intent dispatch usable', async () => {
     const { pending, session } = await pendingStartup();
     const update = vi.spyOn(deps.gestures, 'update');

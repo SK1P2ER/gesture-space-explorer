@@ -11,7 +11,7 @@ import { lightTimeLabel, monthLabel } from './timeFormat';
 import { kgLabel } from './weightPanel';
 
 export type TrackingStatus =
-  | { kind: 'loading'; progress: number }
+  | { kind: 'loading'; progress: number; waitingForCamera?: true }
   | { kind: 'tracking'; delegate: string }
   | { kind: 'keyboard'; reason: StringKey };
 
@@ -95,7 +95,7 @@ export class Hud {
     this.status.dataset.kind = s.status.kind;
     this.status.textContent =
       s.status.kind === 'loading'
-        ? `${t('loading', s.lang)} ${Math.round(s.status.progress * 100)}%`
+        ? (s.status.waitingForCamera ? t('waitingForCamera', s.lang) : `${t('loading', s.lang)} ${Math.round(s.status.progress * 100)}%`)
         : s.status.kind === 'tracking'
           ? `✋ ${t('tracking', s.lang)} (${s.status.delegate})`
           : `⌨ ${t('keyboardOnly', s.lang)}${s.status.reason === 'err.denied' ? '' : ` — ${t(s.status.reason, s.lang)}`}`;

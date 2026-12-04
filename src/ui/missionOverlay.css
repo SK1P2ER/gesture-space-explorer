@@ -224,6 +224,8 @@ body.clean-view .active-vehicle-label, body.photo-mode .active-vehicle-label, bo
 #mission-overlay.explore .landmarks-text { display: flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; }
 #mission-overlay.explore .landmarks-label { white-space: nowrap; }
 #mission-overlay.explore .landmarks-current { color: #8fe0cc; font-weight: 600; overflow-wrap: anywhere; }
+#mission-overlay.explore .landmarks-progress { color: #8fe0cc; font-weight: 600; }
+#mission-overlay.explore .jezero-explore-return { width: 100%; margin-block-start: 6px; }
 #mission-overlay.explore .landmarks-current::before { content: '· '; }
 #mission-overlay.explore :is(.landmarks-current:empty, .explore-landmarks.is-open .landmarks-current) { display: none; }
 #mission-overlay.explore .landmark-overview {
@@ -314,3 +316,11 @@ body.horizon:not(.mission-active) #gesture-flash { top: calc(var(--explore-botto
   #mission-overlay.explore .restore-time:not([hidden]) { animation: explore-hint-in .25s ease-out; }
 }
 @keyframes explore-hint-in { from { opacity: 0; } to { opacity: 1; } }
+#mission-overlay.explore .moon-explore-return { background: #9fe3f5; border-color: #9fe3f5; color: #102a43; font-weight: 700; }
+#mission-overlay.explore .moon-explore-return:hover { background: #c1effb; }
+#mission-overlay.explore .moon-explore-actions { display: grid; gap: 6px; }
+#mission-overlay.explore .moon-explore-actions:has(> button + button) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#mission-overlay.explore .moon-observations { margin-block: 8px 6px; }
+#mission-overlay.explore .moon-observation-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+#mission-overlay.explore .moon-observation-row:has(.moon-postcard-action:not([hidden])) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#mission-overlay.explore .moon-observation-row .explore-landmark { min-width: 0; overflow-wrap: anywhere; }
