@@ -231,8 +231,11 @@ test('phone boarding pass: stable gesture targets, fresh dwell after resize and 
 
     await feed(page, 150, { pose: 'point', pointer: await orb(page, 'kraken') });
     assert.ok(await page.evaluate(() => window.__app.picker.logic.focusProgress > 0));
+    const kraken = page.locator('.picker-target[data-base="kraken"]');
+    assert.equal(await kraken.getAttribute('data-state'), 'hover');
     await page.setViewportSize({ width: 844, height: 390 });
     await page.locator('.picker-card[data-phone="landscape"]').waitFor();
+    assert.equal(await kraken.getAttribute('data-state'), 'idle', 'the old highlight clears before the next camera frame');
     const newPointer = await orb(page, 'kraken');
     await feed(page, 0, { pose: 'point', pointer: newPointer });
     assert.equal(await page.evaluate(() => window.__app.picker.logic.focusProgress), 0);
@@ -468,6 +471,25 @@ test('flag on, keyboard: Enter on the focused Confirm confirms; the same Enter, 
   assert.equal((await app(page)).mode, 'launch');
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+test('Confirm cannot launch before the Launch button is displayed', async () => {
+  const { context, page } = await open('/?base=jezero&lang=en&flags=picker3d');
+  try {
+    await openFlow(page);
+    await page.locator('#destination-picker .picker-target[data-base="kraken"]').click();
+    const confirm = page.locator('.picker-card[data-screen="select"] .picker-confirm:enabled');
+    await confirm.evaluate((button) => {
+      button.click();
+      button.click();
+    });
+    const launch = page.locator('.picker-card[data-screen="confirm"] .picker-confirm');
+    assert.equal((await app(page)).mode, 'baseView');
+    await launch.click();
+    assert.equal((await app(page)).mode, 'launch');
+  } finally {
+    await context.close();
+  }
 });
 
 test('flag on, keyboard on screen 1: a held Enter opens screen 3 and its repeats do not launch; a new press does', async () => {
@@ -1864,8 +1886,11 @@ test('regular Tanegashima URL (no flag): vehicle marker yields on overlap, retur
     await page.waitForFunction(() => !document.querySelector('#destination-picker .picker-confirm')?.disabled);
     await page.locator('#destination-picker .picker-confirm').focus();
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
-    await page.locator('#destination-picker .picker-back').focus();
+    await page.waitForFunction(() => document.activeElement?.matches('.picker-card[data-screen="confirm"] .picker-back'));
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.locator('.picker-card[data-screen="confirm"][data-phone="landscape"]').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.matches('.picker-back')), true,
+      'rotating the confirmation card keeps keyboard focus on Change destination');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__app.flow.screen === 'select');
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-base') === 'jezero', null, { timeout: 5000 });

@@ -102,7 +102,7 @@ export interface PickerFrame {
 }
 export interface PickerActions {
   choose(baseId: string): void;
-  confirm(): void;
+  confirm(screen: PickerScreen): void;
   /** Screen 1 → 2 (from the base view or the ground view). */
   open(): void;
   /** Screen 1's shortcut → screen 3 (never launches). */
@@ -245,7 +245,9 @@ export class DestinationPickerView {
     this.list.hidden = true;
     this.toggle.setAttribute('aria-controls', this.list.id);
     this.toggle.setAttribute('aria-expanded', 'false');
-    this.confirm.addEventListener('click', () => actions.confirm());
+    this.confirm.addEventListener('click', () => {
+      if (this.lastScreen) actions.confirm(this.lastScreen);
+    });
     this.back.addEventListener('click', () => { this.closeList(false); this.pendingFocus = 'entry'; actions.back(); });
     this.toggle.addEventListener('click', () => (this.list.hidden ? this.openList() : this.closeList(true)));
     // Escape inside the list closes it and returns focus to its button (an element listener, not a page shortcut).

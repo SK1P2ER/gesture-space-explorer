@@ -5,7 +5,7 @@ import type { LandmarkId } from './app/jezeroLandmarks';
 
 export type Intent =
   | { type: 'rotate'; dx: number; dy: number } // radians
-  | { type: 'zoom'; factor: number } // >1 zooms out, <1 zooms in
+  | { type: 'zoom'; factor: number; source?: 'pinch' } // >1 zooms out, <1 zooms in
   | { type: 'next' }
   | { type: 'prev' }
   | { type: 'nextMoon' } // M: planet → its moons → back

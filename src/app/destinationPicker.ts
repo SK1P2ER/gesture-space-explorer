@@ -223,6 +223,15 @@ export class DestinationPicker {
   /** The camera stopped or the hand was lost for good: progress is cancelled; a 👍 still owed a release stays owed. */
   trackingLost() { this.standDown(); }
 
+  /** A change of viewport invalidates screen-space pointing. The thumb hold uses no coordinates. */
+  setViewport(width: number, height: number) {
+    if (width === this.viewportWidth && height === this.viewportHeight) return;
+    this.viewportWidth = width;
+    this.viewportHeight = height;
+    this.pointerSample = null;
+    this.clearFocus();
+  }
+
   private clearFocus() { this.hover = null; this.focusMs = 0; this.lostMs = 0; this.outsideMs = 0; this.outside = false; this.fired = false; }
   /**
    * Another destination is selected. If the last hand seen showed 👍, that 👍 may still be up and was for the previous
@@ -258,12 +267,7 @@ export class DestinationPicker {
   /** One detection. Returns what to do: select a destination (a preview) and/or confirm the selected one. */
   observe(i: PickerInput, targets: readonly PickerTarget[], view: { width: number; height: number }, ctx: PickerContext): PickerAction {
     if (!ctx.active) { this.standDown(); return {}; }
-    if (view.width !== this.viewportWidth || view.height !== this.viewportHeight) {
-      this.viewportWidth = view.width;
-      this.viewportHeight = view.height;
-      this.pointerSample = null;
-      this.clearFocus();
-    }
+    this.setViewport(view.width, view.height);
     // Every way of choosing (a tap, a key, the list, 👆) ends in ctx.selected, read here before any 👍 counts: a change
     // since the last detection, by whatever route, is never completed by the 👍 held for the previous destination.
     // The same destination chosen again is no change.
