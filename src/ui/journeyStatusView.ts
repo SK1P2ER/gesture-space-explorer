@@ -189,6 +189,15 @@ export class JourneyStatusView {
     };
     const done = (top: number) => { el.style.top = `${Math.round(top)}px`; this.measure(); };
     const inset = (side: 'sal' | 'sar') => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--${side}`)) || 0;
+    if (el === this.pill && this.shown === 'failed' && journeyLayout(W, H) === 'phone') {
+      const left = 16 + inset('sal'), width = W - left - 16 - inset('sar');
+      const box = across(left, width);
+      const bottom = Math.min(H - 12, ...visible('#base-panel, footer.hud, #preview').map(r => r.top - gap));
+      // A tall base sheet can use all the space below the HUD. In that case the recovery action may cover the HUD,
+      // but still fits above the sheet whenever there is room and can receive taps in the fallback position.
+      const safeTop = 12 + inset('sat');
+      return done(Math.max(safeTop, Math.min(below(box.left, box.right), bottom - box.height)));
+    }
     if (el === this.card) {
       const layout = journeyLayout(W, H);
       if (layout === 'land') {
