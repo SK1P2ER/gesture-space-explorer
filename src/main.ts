@@ -79,7 +79,10 @@ import { ChromeUi } from './ui/chrome';
 import { CleanView } from './ui/cleanView';
 import './ui/experience.css';
 import { MissionHud, type MapView } from './ui/missionHud';
-import { PassportPanel } from './ui/passportPanel';
+import { PassportPanel, type PassportMoonShortcut } from './ui/passportPanel';
+import { JezeroPostcard } from './ui/jezeroPostcard';
+import { MoonPostcard } from './ui/moonPostcard';
+import type { MoonObservationId } from './app/moonObservations';
 import { CountdownGesture } from './gestures/countdown';
 import { DestinationPrep, JourneyTracker, parseJourneySim, type JourneyPhase } from './app/journeyStatus';
 import { JourneyStatusView } from './ui/journeyStatusView';
@@ -763,7 +766,50 @@ function exploreClear(): ClearView {
 }
 let sunsetBefore: number | null = null;
 bus.on((intent) => { if (intent.type === 'goldenHour') sunsetBefore = clock.time; });
-const passportPanel = new PassportPanel(bus.emit);
+const jezeroPostcard = new JezeroPostcard();
+const moonPostcard = new MoonPostcard();
+let moonPostcardRequest: MoonObservationId | null = null;
+let moonPassportOrigin: PassportMoonShortcut | null = null;
+
+function canExploreFromPassport() {
+  return (modes.mode === 'solarView' || modes.mode === 'focus' || modes.mode === 'baseView') &&
+    !mission.countdown && !checkpointPending && !guided?.session.active && !shell?.isOpen && !bookedJourney &&
+    !flowOpen() && !spaceport.active && !cinematic.active && !cinematicRequest &&
+    !photo.pending && !journeyBlocks({ type: 'toggleHorizon' });
+}
+
+function exploreFromPassport(baseId: 'jezero' | 'tranquility', openView: () => boolean, focusId: string) {
+  if (!state.passportOpen || !canExploreFromPassport()) return false;
+  if (mission.base?.base.id !== baseId) {
+    if (mission.base) mission.leave();
+    localSpaceport.map();
+    mission.enter(baseId);
+  }
+  if (!openView()) return false;
+  journeyTracker.end();
+  bus.emit({ type: 'togglePassport', open: false });
+  saveCheckpoint();
+  requestAnimationFrame(() => document.getElementById(focusId)?.focus({ preventScroll: true }));
+  return true;
+}
+
+const passportPanel = new PassportPanel(bus.emit, (id) => {
+  if (state.passport.jezero !== undefined) exploreFromPassport('jezero', () => mission.openJezeroExplore(id), 'scene');
+}, (trip) => void jezeroPostcard.open(trip, state.lang), (shortcut) => {
+  if (exploreFromPassport('tranquility', () => mission.openMoonExplore(shortcut.observation), 'moon-observation-' + shortcut.observation)) {
+    moonPassportOrigin = shortcut;
+  }
+});
+missionOverlay.onReturnToPassport = () => {
+  if (!moonPassportOrigin || mission.base?.base.id !== 'tranquility' || !mission.horizon || state.passportOpen) return;
+  passportPanel.showMoonShortcut(moonPassportOrigin);
+  bus.emit({ type: 'togglePassport', open: true });
+};
+missionOverlay.onMoonPostcard = () => {
+  if (mission.base?.base.id === 'tranquility' && mission.horizon && !state.passportOpen && !photo.pending) {
+    moonPostcardRequest = mission.moonObservation;
+  }
+};
 const countdownGesture = new CountdownGesture();
 bus.on(createIntentHandler({ state, modes, rig, clock, overlay, gestureHud, photo, mission, build, setFocus,
   beforeMission: (intent) => {
@@ -1255,7 +1301,7 @@ renderer.setAnimationLoop((now) => {
   system.updateView(rig.camera, state.focus, { height: innerHeight, pixelRatio: fullPixelRatio() }, dt, rig.zoomDistance, state.trueScale,atJapan);
   showcases.syncMaps(); // updateView can finish a fade and close the previously borrowed image.
   // A photo gets every pixel the tier allows; auto-quality measures afresh afterwards.
-  if (photo.pending && governor.scale < 1) {
+  if ((photo.pending || moonPostcardRequest) && governor.scale < 1) {
     governor.reset();
     resize();
   }
@@ -1336,6 +1382,14 @@ renderer.setAnimationLoop((now) => {
   showcases.afterRender();
   debug.frameStats?.endGpu();
   photo.afterRender();
+  if (moonPostcardRequest) {
+    const observation = moonPostcardRequest;
+    moonPostcardRequest = null;
+    if (!studioOn && mission.base?.base.id === 'tranquility' && mission.horizon &&
+        mission.moonObservation === observation && !document.querySelector('dialog[open]')) {
+      void moonPostcard.open(canvas, observation, new Date(), state.lang);
+    }
+  }
   if (sceneCopy) {
     const done = sceneCopy;
     sceneCopy = null;
@@ -1423,7 +1477,16 @@ renderer.setAnimationLoop((now) => {
   updateJourney(now);
   const readout = mission.readout();
   missionHud.render(readout, readout && miniMap(), state.lang);
-  passportPanel.render(state.passportOpen, state.passport, state.lang, state.baseLevels);
+  if (moonPassportOrigin && (modes.mode !== 'baseView' || mission.base?.base.id !== 'tranquility' || !mission.horizon)) {
+    moonPassportOrigin = null;
+  }
+  const passportExplore = state.passportOpen && canExploreFromPassport();
+  passportPanel.render(state.passportOpen, state.passport, state.lang, state.baseLevels, {
+    visited: state.jezeroVisits,
+    completedAt: state.jezeroCompletedAt,
+    canOpen: passportExplore && state.passport.jezero !== undefined,
+    trips: mission.jezeroTrips,
+  }, mission.lunarTrips, passportExplore);
   weightPanel.render(state.weightOpen, state.weightKg, (state.selected ?? BODIES[state.focus]).id, state.lang);
   hud.render({
     lang: state.lang,

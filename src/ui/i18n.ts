@@ -335,6 +335,27 @@ const STRINGS = {
   "sp.complete": { en: "Sequence complete", my: "လွှတ်တင်မှု ပြီးဆုံးပါပြီ", ja: "打ち上げシーケンス完了" },
   "sp.details": { en: "Details", my: "အသေးစိတ်", ja: "詳細" },
   "sp.closeCard": { en: "Close", my: "ပိတ်ရန်", ja: "閉じる" },
+
+  // Expedition Passport and postcards.
+  'passport.landmarks': { en: '{n} of {total} landmarks explored', my: 'နေရာ {total} ခုအနက် {n} ခု ကြည့်ပြီး', ja: '{total}か所中{n}か所を探索済み' },
+  'passport.landmarkVisited': { en: 'Explored', my: 'ကြည့်ပြီး', ja: '探索済み' },
+  'passport.landmarkUnseen': { en: 'Unexplored', my: 'မကြည့်ရသေး', ja: '未探索' },
+  'passport.viewLandmark': { en: 'View {name}', my: '{name} ကို ကြည့်ရန်', ja: '{name}を見る' },
+  'journey.moonObserved': { en: 'Visited the observation deck', my: 'ရှုခင်းကြည့်စင်ကို ရောက်ခဲ့ပါတယ်', ja: '展望デッキを訪問' },
+  'journey.moonNotObserved': { en: 'Observation deck not visited', my: 'ရှုခင်းကြည့်စင်ကို မရောက်ခဲ့ပါ', ja: '展望デッキは未訪問' },
+  'journey.moonLatestTrip': { en: 'Latest Moon journey', my: 'နောက်ဆုံး လကမ္ဘာခရီး', ja: '最新の月旅行' },
+  'journey.moonPreviousTrips': { en: 'Previous Moon journeys', my: 'ယခင် လကမ္ဘာခရီးများ', ja: '過去の月旅行' },
+  'journey.latestTrip': { en: 'Latest journey', my: 'နောက်ဆုံးခရီး ကြည့်ရန်', ja: '最後の旅を見る' },
+  'journey.previousTrips': { en: 'Previous journeys', my: 'ယခင်ခရီးများ', ja: '過去の旅' },
+  'journey.tripLandmarks': { en: '{n} of {total} landmarks explored on this trip', my: 'ဒီခရီးမှာ နေရာ {total} ခုအနက် {n} ခု ကြည့်ခဲ့သည်', ja: 'この旅で{total}か所中{n}か所を探索' },
+  'postcard.title': { en: 'Jezero postcard', my: 'Jezero အမှတ်တရ ပုံကတ်', ja: 'ジェゼロのポストカード' },
+  'postcard.action': { en: 'Trip postcard', my: 'အမှတ်တရ ပုံကတ်', ja: '旅のポストカード' },
+  'postcard.download': { en: 'Download PNG', my: 'PNG သိမ်းရန်', ja: 'PNGをダウンロード' },
+  'postcard.loading': { en: 'Preparing the postcard…', my: 'ပုံကတ် ပြင်ဆင်နေသည်…', ja: 'ポストカードを準備中…' },
+  'postcard.error': { en: 'Could not prepare the postcard. Close it and try again.', my: 'ပုံကတ် ပြင်ဆင်မရပါ။ ပိတ်ပြီး ပြန်ဖွင့်ကြည့်ပါ။', ja: 'ポストカードを作れませんでした。閉じてから再試行してください。' },
+  'moon.visitedViews': { en: 'Views explored', my: 'ကြည့်ခဲ့တဲ့ မြင်ကွင်းများ', ja: '訪れた観測スポット' },
+  'moon.postcardTitle': { en: 'Moon Postcard', my: 'လခရီး အမှတ်တရ ပုံကတ်', ja: '月のポストカード' },
+  'landmark.complete': { en: 'All landmarks explored', my: 'နေရာအားလုံး ကြည့်ပြီးပါပြီ', ja: 'すべての見どころを探索済み' },
 } satisfies Record<string, Record<Lang, string>>;
 
 export type StringKey = keyof typeof STRINGS;
