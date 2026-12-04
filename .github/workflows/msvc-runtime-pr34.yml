@@ -1,4 +1,4 @@
-name: PR 34 MSVC native A-B
+name: PR 36 clean MSVC native smoke
 on:
   push:
     branches: [qa/msvc-runtime-pr34]
@@ -12,10 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: main
-            ref: af5cde23305e80d5b0df6e3fb6064d67d6ca940b
-          - name: PR-34
-            ref: e0f973e2fa4be2b5abfd406d7caf93ff0006cc24
+          - name: PR-36
+            ref: 557e12e82fdecff900ee18729b152d61d1e158ca
     name: MSVC native ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +33,7 @@ jobs:
           $env:TEMP = Join-Path $env:RUNNER_TEMP 'gse-clean'
           $env:TMP = $env:TEMP
           New-Item -ItemType Directory -Path $env:TEMP | Out-Null
+          $env:GSE_PHYSICS_BUILD_DIR = Join-Path $env:TEMP 'physics'
           $batch = Join-Path $env:RUNNER_TEMP 'native-smoke.cmd'
           @"
           @echo off
@@ -50,8 +49,9 @@ jobs:
           "@ | Set-Content -LiteralPath $batch -Encoding ascii
           & cmd.exe /d /c $batch
           $buildExit = $LASTEXITCODE
-          $ninjaFile = Get-ChildItem -Path $env:TEMP -Filter build.ninja -Recurse | Select-Object -First 1
+          $ninjaFile = Get-Item -LiteralPath (Join-Path $env:GSE_PHYSICS_BUILD_DIR 'native/build.ninja') -ErrorAction SilentlyContinue
           if ($ninjaFile) {
             Select-String -LiteralPath $ninjaFile.FullName -Pattern 'native_smoke.cpp.obj|gse_physics.cpp.obj|AABBTreeBuilder.cpp.obj' -Context 0,3 | Select-Object -First 3
           }
+          if ($buildExit -eq 0 -and !$ninjaFile) { throw 'Missing native build directory' }
           exit $buildExit
