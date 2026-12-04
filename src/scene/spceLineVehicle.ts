@@ -49,7 +49,6 @@ export async function fetchSpceLineVehicle(
   assetRoot: string,
   signal: AbortSignal,
 ): Promise<SpceLineFetchData> {
-  if (import.meta.env.VITE_SPCE_LINE_ARRIVAL !== '1') return { carBuf: null, paxBuf: null };
   const [carRes, paxRes] = await Promise.all([
     fetch(`${assetRoot}spce-line.glb`, { signal }).catch(() => null),
     fetch(`${assetRoot}spce-line-passengers.glb`, { signal }).catch(() => null),

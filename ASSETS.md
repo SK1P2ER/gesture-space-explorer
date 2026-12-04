@@ -4,6 +4,8 @@ The Space Line P2.4 Coastal Release runtime export and the standalone shuttle mo
 
 The Tanegashima runtime export, including the procedural pad and gantry, is described in [its component notice](public/spaceport/README.md). Its source Blender project and earlier local-review exports are managed separately.
 
+The shipped [SPCE-LINE vehicle](public/spaceport/spce-line.glb) and [terminal passengers](public/spaceport/spce-line-passengers.glb) are original Space Line assets by SK1P2ER under [CC BY 4.0](LICENSE-CC-BY-4.0.txt). See the [production asset notice](public/spaceport/NOTICE.txt).
+
 - [Draco decoder](public/spaceport/draco/LICENSE) — Apache 2.0.
 - [MediaPipe Hand Landmarker](assets/models/NOTICE.md) — Apache 2.0.
 - [Planet textures](public/textures/LICENSE.txt) — see the individual source credits.
