@@ -81,7 +81,7 @@ import './ui/experience.css';
 import { MissionHud, type MapView } from './ui/missionHud';
 import { PassportPanel } from './ui/passportPanel';
 import { CountdownGesture } from './gestures/countdown';
-import { DestinationPrep, JourneyTracker, parseJourneySim, type JourneyPhase } from './app/journeyStatus';
+import { DestinationPrep, JourneyTracker, RETURN_ROUTE, parseJourneySim, type JourneyPhase, type JourneyRoute } from './app/journeyStatus';
 import { JourneyStatusView } from './ui/journeyStatusView';
 import { SunsetPreview } from './app/sunsetPreview';
 import { localHours, presetTimes, type TimePreset } from './app/timePresets';
@@ -271,17 +271,30 @@ const mission = new Mission({
   exploreClear: () => exploreClear(),
 });
 const basePanel = new BasePanel(bus.emit);
-// ---------------------------------------- SPCE-LINE Orbital Journey (Tanegashima → Jezero only) ----
-// The journey message comes from the mission and scene state each frame (journeyStatus.ts). After touchdown at Jezero
-// the destination is "prepared" until its scene is interactive; ?journeysim=slow|fail (dev or ?debug) simulates a slow
-// or a failed (recoverable: Try again) preparation. Arrival offers one action: the existing horizon view.
+// The SPCE-LINE message follows the flight and the destination's readiness.
 const journeyTracker = new JourneyTracker();
 const journeyPrep = new DestinationPrep(parseJourneySim(location.search, import.meta.env.DEV || new URLSearchParams(location.search).has('debug')));
 const journeyView = new JourneyStatusView(() => {
-  if (modes.mode !== 'baseView' || mission.base?.base.id !== 'jezero' || mission.horizon || journeyTracker.phase !== 'arrived') return;
+  const route = journeyTracker.route;
+  if (!route || modes.mode !== 'baseView' || mission.base?.base.id !== route.to || mission.horizon || journeyTracker.phase !== 'arrived') return;
   journeyTracker.end();
-  bus.emit({ type: 'toggleHorizon' });
-}, () => journeyPrep.retry(performance.now()));
+  if (route.to === 'cape') localSpaceport.enter();
+  else bus.emit({ type: 'toggleHorizon' });
+}, () => {
+  if (journeyTracker.route?.to === 'cape' && localSpaceport.status === 'failed') localSpaceport.enter();
+  journeyPrep.retry(performance.now());
+}, () => {
+  if (journeyTracker.phase !== 'arrived' || journeyTracker.route !== RETURN_ROUTE || !mission.lastJezeroTrip) return;
+  journeyTracker.end();
+  bus.emit({ type: 'togglePassport', open: true });
+});
+const returnJourneyButton = document.createElement('button');
+returnJourneyButton.type = 'button';
+returnJourneyButton.id = 'plan-tanegashima-return';
+returnJourneyButton.className = 'chip';
+returnJourneyButton.addEventListener('click', () => void planJourney(RETURN_ROUTE, returnJourneyButton));
+const jezeroViewActions = document.createElement('div');
+jezeroViewActions.append(returnJourneyButton);
 let journeyPhase: JourneyPhase | null = null;
 /** Reduced motion: settle the rig's framing once chrome has measured the arrival card (this frame). */
 let journeyFrameCut = false;
@@ -293,11 +306,17 @@ function updateJourney(now: number) {
     countdown: !!mission.countdown, presenting: mission.presentingLaunch,
     trip: mission.trip ? { from: mission.trip.from.base.id, to: mission.trip.to.base.id } : null,
     horizon: !!mission.horizon, prep: journeyPrep.state });
+  const previousRoute = journeyTracker.route;
   let phase = journeyTracker.update(snap());
-  if (phase === null) journeyPrep.reset();
-  else if (modes.mode === 'baseView' && mission.base?.base.id === 'jezero') {
-    if (journeyPrep.state === 'idle') journeyPrep.begin(now);
-    journeyPrep.update(now, !!showcases.get('jezero'));
+  const route = journeyTracker.route;
+  if (phase === null || route !== previousRoute) journeyPrep.reset();
+  if (route && modes.mode === 'baseView' && mission.base?.base.id === route.to) {
+    if (journeyPrep.state === 'idle') {
+      if (route.to === 'cape' && !localSpaceport.requested) localSpaceport.enter();
+      journeyPrep.begin(now);
+    }
+    if (route.to === 'cape' && localSpaceport.status === 'failed') journeyPrep.fail();
+    else journeyPrep.update(now, route.to === 'cape' ? localSpaceport.active : !!showcases.get(route.to));
     phase = journeyTracker.update(snap());
   }
   if (phase === 'arrived' && journeyPhase !== 'arrived') basePanel.collapse(); // the arrival card is the next step
@@ -313,7 +332,10 @@ function updateJourney(now: number) {
   }
   const host = document.querySelector<HTMLElement>('#spaceport-view[open][data-purpose="mission"]');
   const focusFree = !checkpointPending && !state.menuOpen && !state.passportOpen && !state.weightOpen && !document.querySelector('dialog[open]') && !pickerOwns();
-  journeyView.render(phase, state.lang, host, focusFree, now);
+  journeyView.render(phase, state.lang, host, focusFree, now, route ?? undefined, {
+    showTripActions: route === RETURN_ROUTE && !!mission.lastJezeroTrip,
+    arrivalCovered: pickerOwns(),
+  });
 }
 /** Set while the saved-mission offer is unanswered: true refuses an intent that would start, redirect or replace a journey. */
 let missionLocked:((intent:Intent)=>boolean)|null=null;
@@ -362,7 +384,7 @@ const entryBase = entryQuery.get('base')?.toLowerCase();
 const tanegashimaGroundEntry = entryQuery.get('site') === 'ground' && (entryBase === 'tanegashima' || entryBase === 'cape');
 const pickerEnabled = !shellCode && (FLAGS.has('picker3d') || (tanegashimaGroundEntry && !guided));
 let picker: { logic: DestinationPicker; view: DestinationPickerView } | null = null;
-if (pickerEnabled) addEventListener('resize', () => picker?.logic.setViewport(innerWidth, innerHeight));
+addEventListener('resize', () => picker?.logic.setViewport(innerWidth, innerHeight));
 let pickerWasOwning = false;
 /**
  * Opened from the Tanegashima ground view: that view is set aside (the existing Earth-map switch, the ground scene kept
@@ -380,7 +402,7 @@ if (import.meta.env.DEV && studioStage) Object.assign((window as unknown as { __
  * confirmation → launch. Screen 2's choice is a preview (the mission and its checkpoint do not change); Confirm sets
  * the destination and screen 3 opens only once the mission has accepted it. Guided keeps its own flow (option A).
  */
-const flow = pickerEnabled ? new DestinationFlow() : null;
+let flow = pickerEnabled ? new DestinationFlow() : null;
 /**
  * Hiding is not pausing: while screens 2–3 hide the time pill, time runs on as before, and Pause / Resume stays one
  * tap away in Settings (the same togglePause the time bar and Space send). Flag on only.
@@ -410,15 +432,23 @@ function pickerDetails(open: boolean) {
   if (open) picker?.logic.standDown();
   else picker?.logic.screenChanged();
 }
-if (pickerEnabled) {
-  if (guided) guided.palmSelects = false;
-  void import('./ui/destinationPickerView').then(({ DestinationPickerView }) => {
+let pickerLoading: Promise<void> | null = null;
+function loadDestinationPicker() {
+  return pickerLoading ??= import('./ui/destinationPickerView').then(({ DestinationPickerView }) => {
     picker = { logic: new DestinationPicker(), view: new DestinationPickerView(system.scene, system.nodes, {
       choose: pickerChoose, confirm: pickerConfirm, open: pickerOpen, showJourney: pickerShowJourney, back: pickerBack,
       requestTexture: (bodyId) => system.requestTexture(bodyId), details: pickerDetails,
     }) };
+    picker.logic.setViewport(innerWidth, innerHeight);
     if (import.meta.env.DEV) Object.assign((window as unknown as { __app: object }).__app, { picker, flow });
+  }).catch((error: unknown) => {
+    pickerLoading = null;
+    throw error;
   });
+}
+if (pickerEnabled) {
+  if (guided) guided.palmSelects = false;
+  void loadDestinationPicker().catch(console.error);
 }
 const pickerGuided = () => !!guided?.session.active && guided.session.stage === 'destination';
 /** The mission as the flow reads it (fresh each time). A Guided session blocks the free-mode flow (option A). */
@@ -487,8 +517,8 @@ function pickerConfirm(displayedScreen?: PickerScreen) {
   flowChanged();
 }
 // Every route into countdown hands input to the mission immediately, even between rendered frames.
-if (flow) modes.onChange((to) => {
-  if (to !== 'launch' || !flowOpen()) return;
+modes.onChange((to) => {
+  if (to !== 'launch' || !flow || !flowOpen()) return;
   flow.sync(flowMission());
   flowChanged();
 });
@@ -498,7 +528,7 @@ function pickerGroundRequested() {
 }
 /** Screen 1's way in, outside the ground view (a base view, free mode). */
 function pickerCanOpenHere() {
-  if (!picker || !flow || checkpointPending || guided?.session.active || spaceport.active || pickerGroundRequested() || mission.horizon || build.active || cinematic.active) return false;
+  if (!pickerEnabled || !picker || !flow || checkpointPending || guided?.session.active || spaceport.active || pickerGroundRequested() || mission.horizon || build.active || cinematic.active) return false;
   return modes.mode === 'baseView' && !!mission.base;
 }
 /** Screen 1 → 2: from the base view, or from the ground view (set aside; Back restores it). Guided: the ground view only. */
@@ -510,6 +540,34 @@ function pickerOpen() {
   flowRefusedAt = -Infinity;
   flowChanged();
 }
+function canPlanJourney(route: JourneyRoute, fromExplore = false) {
+  return !shellCode && !guided?.session.active && !checkpointPending && !spaceport.active && !!mission.horizon === fromExplore &&
+    modes.mode === 'baseView' && mission.base?.base.id === route.from && !flowOpen() && !build.active && !cinematic.active &&
+    !cinematicRequest && !state.menuOpen && !state.passportOpen && !state.weightOpen;
+}
+
+async function planJourney(route: JourneyRoute, entry: HTMLButtonElement, { fromExplore = false } = {}) {
+  if (!canPlanJourney(route, fromExplore) || entry.disabled) return;
+  entry.disabled = true;
+  try {
+    await loadDestinationPicker();
+    if (!canPlanJourney(route, fromExplore)) return;
+    if (fromExplore) mission.exitHorizon();
+    flow ??= new DestinationFlow();
+    const fromGround = pickerGroundRequested() && mission.base?.base.id === 'cape';
+    const current = flowMission();
+    const opened = flow.confirmedFor(current) === route.to ? flow.showJourney(current, fromGround) : flow.open(current, fromGround);
+    if (!opened) return;
+    if (fromGround) { pickerFromGround = true; localSpaceport.map(); }
+    if (flow.screen === 'select') flow.choose(route.to);
+    flowRefusedAt = -Infinity;
+    flowChanged();
+  } catch (error) {
+    console.error('[destination picker]', error);
+    gestureHud.flash(t('journey.planFailed', state.lang));
+  } finally { entry.disabled = false; }
+}
+
 /** Screen 1's shortcut → screen 3, for a destination confirmed in this session. It never launches. */
 function pickerShowJourney() {
   if (!flow || guided?.session.active) return;
@@ -524,7 +582,7 @@ function pickerShowJourney() {
  */
 function flowIntercept(intent: Intent): boolean {
   if (!flow || flowSending || guided?.session.active) return false;
-  if (flow.screen === 'closed') return flowEntryIntercept(intent);
+  if (flow.screen === 'closed') return pickerEnabled && flowEntryIntercept(intent);
   switch (intent.type) {
     case 'next': case 'prev':
       if (flow.screen === 'select') flow.step(pickerDestinations(mission.base?.base.id ?? null).map((d) => d.baseId), intent.type === 'next' ? 1 : -1);
@@ -1032,7 +1090,12 @@ let checkpointAt=0;
 if(checkpointPending&&savedMission) {
   resumeOffer=new ResumeMission(savedMission,resume=>{
     checkpointPending=false;resumeOffer=null;missionLocked=null;
-    if(resume){pendingLink=false;mission.resume(savedMission);localSpaceport.restore(savedMission.view??'globe');}
+    if(resume){
+      pendingLink=false;
+      if(savedMission.phase==='docking') journeyTracker.restoreApproach(savedMission.dock?.fromId,savedMission.baseId);
+      mission.resume(savedMission);
+      localSpaceport.restore(savedMission.view??'globe');
+    }
     else {writeCheckpoint(storage,null);guided?.discard();const next=afterStartFresh(startFacts);startOnGround=next==='ground';pendingLink=next==='link';}
     saveCheckpoint();
   });
@@ -1382,11 +1445,17 @@ renderer.setAnimationLoop((now) => {
   // Free mode: the base sheet is screen 1's; screens 2–3 own the screen while they are up. Its Travel button opens the
   // flow, so it says so: "View journey" for a confirmation of this session, else "Choose a destination" (Launch is
   // only screen 3's). Guided and flag off: Launch, as before.
-  basePanel.launchAction = flow && !guided?.session.active
+  basePanel.launchAction = pickerEnabled && flow && !guided?.session.active
     ? (flow.confirmedFor(flowMission()) ? FLOW_VIEW_WORDS : FLOW_CHOOSE_WORDS)[state.lang] : null;
   const sheetAside = owning && (pickerGuided() || pickerFromGround || flowScreen !== 'closed');
+  returnJourneyButton.hidden = !canPlanJourney(RETURN_ROUTE);
+  const returnLabel = t('landmark.planReturn', state.lang);
+  if (returnJourneyButton.textContent !== returnLabel) returnJourneyButton.textContent = returnLabel;
+  if (mission.base?.base.id === RETURN_ROUTE.from && cinematicControls.root.parentElement !== jezeroViewActions) {
+    jezeroViewActions.prepend(cinematicControls.root);
+  }
   basePanel.render(modes.mode === 'baseView' && !mission.horizon && !sheetAside ? mission.base?.base ?? null : null, state.lang, mission.destination?.base.id ?? null, hereSky, build.enabled,
-    spaceportAvailable ? spaceport.root : cinematicAvailable ? cinematicControls.root : undefined,
+    spaceportAvailable ? spaceport.root : mission.base?.base.id === RETURN_ROUTE.from ? jezeroViewActions : cinematicAvailable ? cinematicControls.root : undefined,
     bookedJourney && bookedJourney.from === mission.base?.base.id ? 'travel' : 'overview');
   cinematicControls.render(cinematicAvailable, !!mission.horizon, state.lang, cinematic.selected, cinematic.animating, reducedMotion.matches);
   const buildStatus = build.active ? build.status() : null;
@@ -1417,7 +1486,8 @@ renderer.setAnimationLoop((now) => {
       landmarks: mission.base.base.id === 'jezero' ? { selected: mission.landmark, canReturn: mission.landmarkCanReturn } : null } : null,
     // Quantized so the overlay only rebuilds a few times a second.
     docking: modes.mode === 'docking' && mission.dock
-      ? { altitude: Math.round((mission.dock.state.alt / mission.dock.startAlt) * 50) / 50, auto: mission.dock.auto || state.autoLand, sensitivity: state.steerSensitivity,telemetry:landingTelemetry(mission.dock.state,mission.dock.params) }
+      ? { altitude: Math.round((mission.dock.state.alt / mission.dock.startAlt) * 50) / 50, auto: mission.dock.auto || state.autoLand, sensitivity: state.steerSensitivity, telemetry: landingTelemetry(mission.dock.state, mission.dock.params),
+        jezeroReturn: mission.base?.base.id === RETURN_ROUTE.to && mission.dock.fromId === RETURN_ROUTE.from }
       : null,
   }, state.lang, guided?.session.active ?? false);
   updateJourney(now);

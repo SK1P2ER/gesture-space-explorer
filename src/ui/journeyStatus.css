@@ -1,4 +1,4 @@
-/* SPCE-LINE Orbital Journey (Sprint 2): the journey status pill and the arrival card (Tanegashima → Jezero only). */
+/* SPCE-LINE journey status and arrival. */
 #journey-status, #journey-arrival {
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 7; box-sizing: border-box;
   color: var(--fg); background: rgba(8, 14, 28, .92); border: 1px solid var(--border);
@@ -43,6 +43,7 @@
 #journey-arrival h2 { margin: 2px 0 0; font-size: clamp(1.3rem, 2.8vw, 1.75rem); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 #journey-arrival .journey-planet { margin: 2px 0 12px; color: #b3c6dd; font-size: .9rem; font-weight: 500; overflow-wrap: anywhere; }
 .journey-explore { display: block; width: 100%; color: #102a43; background: #9fe3f5; border: 0; padding: 10px 18px; }
+#journey-arrival .chip:not([hidden]) { margin: 8px 8px 0 0; }
 .journey-explore:hover { background: #c1effb; }
 .journey-explore:focus-visible, .journey-retry:focus-visible { outline: 2px solid #e6f5ff; outline-offset: 3px; }
 /* The arrival card's Explore action opens the same view. */
