@@ -260,7 +260,8 @@ It's a static Vite app: no server code and no environment variables.
 | Node.js version | **24.x** |
 
 - **Assets:** `prebuild` copies the MediaPipe WASM even if Vercel's install cache skipped `postinstall`. The copy script exits with an error if a file is missing or the model's SHA-256 doesn't match, so a broken build never deploys silently.
-- **Versioning:** the WASM goes to a **versioned path** (`/mediapipe/<version>/wasm/`), so it can be cached `immutable`. The hand model isn't in the npm package, so it's committed under `assets/models/`, which means install and build need no network.
+- **Versioning:** the WASM goes to a **versioned path** (`/mediapipe/<version>/wasm/`), so it can be cached `immutable`. The hand model ships in `assets/models/`. Once npm dependencies are installed, the build copies the model from the checkout without downloading it.
+- **Normal maps:** the app build uses the checked-in `public/native/normal-map-v1.wasm`. LLVM is needed only to rebuild that kernel from C++ (see [native build instructions](native/README.md)).
 - **CI:** GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs typecheck, tests and build on every PR.
 
 `vercel.json` sets `Permissions-Policy: camera=(self)`, `immutable` caching for the versioned MediaPipe and model files, and one day plus stale-while-revalidate for `/textures/`, whose file names aren't versioned. COOP/COEP headers aren't needed (no `SharedArrayBuffer`). To embed the app in an iframe, use `<iframe allow="camera">`.
