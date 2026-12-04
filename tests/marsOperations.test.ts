@@ -72,9 +72,9 @@ describe('entry-owned Mars operations', () => {
     expect(ordinary.solarAngle).toBeGreaterThan(0);
   });
 
-  it('keeps the original default/Low batches and fits the unchanged experimental High caps', () => {
+  it('keeps the original mesh batches with Jezero’s ceramic guide marks', () => {
     for (const [quality, operations, meshes, triangles] of [
-      ['low', true, 16, 6646], ['high', false, 18, 16898], ['high', true, 21, 16934],
+      ['low', true, 16, 6678], ['high', false, 18, 16930], ['high', true, 21, 16966],
     ] as const) {
       const view = make(quality, operations);
       try { expect(view.stats()).toEqual({ meshes, triangles }); }

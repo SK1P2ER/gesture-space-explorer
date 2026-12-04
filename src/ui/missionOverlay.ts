@@ -40,7 +40,6 @@ const PRESET_LABEL: Record<TimePreset, StringKey> = { day: 'preset.day', golden:
 const LANDMARK_NAME: Record<LandmarkId, StringKey> = { habitat: 'landmark.habitat', pad: 'landmark.pad', dish: 'landmark.dish' };
 const LANDMARK_INFO: Record<LandmarkId, StringKey> = { habitat: 'landmark.habitatInfo', pad: 'landmark.padInfo', dish: 'landmark.dishInfo' };
 /** Phones (portrait and short landscape, the card's own breakpoints): the Landmarks list starts folded. */
-const COMPACT = '(max-width: 640px), (orientation: landscape) and (max-height: 500px)';
 
 type LookInput = 'touch' | 'mouse' | 'keyboard' | 'hand';
 const LOOK_HINT_SEEN = 'gse.exploreLookHintSeen';
@@ -343,7 +342,7 @@ export class MissionOverlay {
   }
 
   /**
-   * The Landmarks disclosure (Jezero): a toggle (folded on phones), the three landmarks as pressed-state buttons, the
+   * The Landmarks disclosure (Jezero): a toggle (folded on entry), the three landmarks as pressed-state buttons, the
    * framed one's name and line, and Back to overview (camera only; Return to orbit stays the way out). Esc inside the
    * open list folds it and stays in Explore.
    */
@@ -386,7 +385,7 @@ export class MissionOverlay {
       panel.hidden = !open;
       section.classList.toggle('is-open', open);
     };
-    setOpen(this.landmarksOpen ?? !(typeof matchMedia === 'function' && matchMedia(COMPACT).matches));
+    setOpen(this.landmarksOpen ?? false);
     toggle.addEventListener('click', () => {
       setOpen(!this.landmarksOpen);
       if (this.landmarksOpen) this.reveal(section); // short landscape scrolls the card

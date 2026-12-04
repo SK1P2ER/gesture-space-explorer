@@ -224,6 +224,9 @@ const STRINGS = {
   skyItem: { en: '{name} {deg}° up', my: '{name} {deg}° အမြင့်', ja: '{name}（高度{deg}°）' },
   goldenHour: { en: 'View near sunset', my: 'နေဝင်ခါနီး မြင်ကွင်း', ja: '日没前の眺め' },
   noSunset: { en: 'The Sun doesn’t set here in the next few days', my: 'နောက်ရက်အနည်းငယ်အတွင်း ဒီမှာ နေမဝင်ပါ', ja: 'ここでは数日間、日が沈みません' },
+  lunarStationView: { en: 'Visit the lunar observation deck', my: 'လကမ္ဘာ ရှုခင်းကြည့်စင်ကို သွားရန်', ja: '月の展望デッキへ' },
+  iceStationView: { en: 'View the drill site', my: 'တူးဖော်ရေးနေရာ ကြည့်ရန်', ja: '掘削区画を見る' },
+  shoreStationView: { en: 'View the shore terminal', my: 'ကမ်းစပ် terminal ကြည့်ရန်', ja: '沿岸ターミナルを見る' },
   horizonView: { en: 'Horizon view', my: 'မိုးကုပ်စက်ဝိုင်း မြင်ကွင်း', ja: '地平線ビュー' },
   leaveHorizon: { en: 'Back up', my: 'အပေါ်ပြန်တက်ရန်', ja: '上空に戻る' },
   returnOrbit: { en: "Return to orbit", my: "ပတ်လမ်းသို့ ပြန်ရန်", ja: "軌道に戻る" },
@@ -260,7 +263,7 @@ const STRINGS = {
   // Short landscape: the time row's visible word when Restore takes the long label's room (the long one still names the group).
   localTimeShort: { en: 'Local', my: 'ဒေသ', ja: '現地' },
   // Jezero Explore: the Landmarks list (src/ui/missionOverlay.ts). Burmese and Japanese are drafts (docs/i18n-review-my.md).
-  'landmark.title': { en: 'Landmarks', my: 'ထင်ရှားသောနေရာများ', ja: 'ランドマーク' },
+  'landmark.title': { en: 'Field Guide', my: 'စခန်းလမ်းညွှန်', ja: '基地ガイド' },
   'landmark.habitat': { en: 'Habitat Dome', my: 'နေထိုင်ရာ အမိုးခုံး', ja: '居住ドーム' },
   'landmark.pad': { en: 'Landing Pad', my: 'ဆင်းသက်စင်', ja: '着陸パッド' },
   'landmark.dish': { en: 'Communications Dish', my: 'ဆက်သွယ်ရေး အင်တာနာ', ja: '通信アンテナ' },
