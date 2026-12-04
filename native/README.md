@@ -14,10 +14,13 @@ $env:WASM_CXX = '<llvm>\bin\clang++.exe'
 node scripts/build-native.mjs
 ```
 
-LLVM-MinGW is suitable for native Windows C++, but lacks the Wasm backend.
-The local build script also detects the user installation under
-`~/.codex/toolchains/llvm-wasm-23.1.4`. Toolchain source:
-https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.4
+Without `WASM_CXX`, the script runs `clang++` from PATH. LLVM-MinGW is
+suitable for native Windows C++, but lacks the Wasm backend; the `clang++` in
+emsdk's `upstream/bin` has it. The committed module was built with LLVM 23.1.4
+(https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.4); another
+LLVM version emits different code, so check it with
+`npx vitest run tests/nativeNormalMap.test.ts`, which compares it with the
+JavaScript path.
 
 The freestanding module has no JavaScript or WASI imports, no threads, and no
 SharedArrayBuffer requirement. Each call copies its output so subsequent calls

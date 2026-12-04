@@ -11,7 +11,7 @@ import './settings.css';
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 
 /** Panels that cover the scene: the camera centers the focused body in what they leave free. */
-const COVERING = ['#info', '#base-panel', '#build-panel', '#mission-hud', '#weight-panel', '#timebar', '#cinematic-panel', '#footer-menu', '#mission-overlay.is-landing .mission-actions',
+const COVERING = ['#info', '#base-panel', '#build-panel', '#mission-hud', '#weight-panel', '#timebar', '#cinematic-panel', '#shell-panel', '#footer-menu', '#mission-overlay.is-landing .mission-actions',
   // SPCE-LINE arrival card (Tanegashima → Jezero only): Mars is framed in the space it leaves free. Hidden: no rect.
   '#journey-arrival'];
 /** Open reading panels and overlays own the UI until dismissed, even without input. */

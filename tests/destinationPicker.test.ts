@@ -453,6 +453,18 @@ describe('pointer boundary stability', () => {
 
 describe('confirmation: 👍 hold, once, released before the next, cancelled by tracking loss', () => {
   const selected = { ...FREE, selected: 'jezero' };
+  it('finishes a thumb hold for the same destination across a viewport resize', () => {
+    const p = new DestinationPicker();
+    run(p, series(0, 250, 50, thumb), selected);
+    expect(p.confirmProgress).toBe(0.5);
+    const rotated = { width: VIEW.height, height: VIEW.width };
+    p.setViewport(rotated.width, rotated.height);
+    expect(p.confirmProgress).toBe(0.5);
+    for (const t of [300, 350, 400, 450, 500, 550]) {
+      expect(p.observe(thumb(t), TARGETS, rotated, selected)).toEqual(t === 500 ? { confirm: true } : {});
+    }
+  });
+
   it('a 👍 held 500 ms of observed time confirms once; holding on does not confirm again', () => {
     const p = new DestinationPicker();
     const out = run(p, series(0, 2000, 50, thumb), selected);

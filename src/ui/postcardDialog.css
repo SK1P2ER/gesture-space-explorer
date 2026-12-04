@@ -1,0 +1,28 @@
+.postcard-dialog {
+  box-sizing: border-box;
+  width: min(680px, calc(100% - 32px - var(--sal, 0px) - var(--sar, 0px)));
+  max-width: none;
+  max-height: calc(100dvh - 32px - var(--sat, 0px) - var(--sab, 0px));
+  padding: clamp(12px, 3vw, 20px);
+  border: 1px solid #7591ae70;
+  border-radius: 16px;
+  background: #111b2a;
+  color: #ecf5ff;
+  overscroll-behavior: contain;
+}
+.postcard-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.postcard-dialog h2 { margin: 0; font-size: 1.15rem; line-height: 1.45; }
+.postcard-dialog p { margin: 8px 0; line-height: 1.6; }
+.postcard-preview {
+  display: block; width: 100%; height: auto; border-radius: 8px;
+  max-height: calc(100dvh - 190px - var(--sat, 0px) - var(--sab, 0px)); object-fit: contain;
+}
+.postcard-dialog :is(.postcard-preview, .postcard-download, p)[hidden] { display: none; }
+.postcard-dialog :is(.postcard-close, .postcard-download) {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-width: 44px; min-height: 44px; padding: 6px 12px; border: 1px solid #7591ae;
+  border-radius: 9px; color: #ecf5ff; background: #20334b; text-decoration: none;
+  font: inherit; font-size: .85rem; line-height: 1.5; cursor: pointer;
+}
+.postcard-dialog .postcard-download { width: 100%; margin-top: 12px; color: #142439; background: #9fe3f5; border-color: #9fe3f5; font-weight: 700; }
+.postcard-dialog :is(button, a):focus-visible { outline: 2px solid #d2f1ff; outline-offset: 2px; }
