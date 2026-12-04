@@ -19,8 +19,8 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-# Jolt defaults to the static MSVC runtime, but this project's targets use
-# CMake's default DLL runtime, and MSVC cannot link the two together.
+# Jolt otherwise forces the static MSVC runtime on its own targets. Off, it
+# inherits CMAKE_MSVC_RUNTIME_LIBRARY like the rest of the build.
 set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
 set(CPP_EXCEPTIONS_ENABLED ON CACHE BOOL "" FORCE)
 set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
