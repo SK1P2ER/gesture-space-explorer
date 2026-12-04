@@ -1886,8 +1886,11 @@ test('regular Tanegashima URL (no flag): vehicle marker yields on overlap, retur
     await page.waitForFunction(() => !document.querySelector('#destination-picker .picker-confirm')?.disabled);
     await page.locator('#destination-picker .picker-confirm').focus();
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
-    await page.locator('#destination-picker .picker-back').focus();
+    await page.waitForFunction(() => document.activeElement?.matches('.picker-card[data-screen="confirm"] .picker-back'));
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.locator('.picker-card[data-screen="confirm"][data-phone="landscape"]').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.matches('.picker-back')), true,
+      'rotating the confirmation card keeps keyboard focus on Change destination');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__app.flow.screen === 'select');
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-base') === 'jezero', null, { timeout: 5000 });

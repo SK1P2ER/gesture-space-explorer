@@ -492,16 +492,20 @@ if (flow) modes.onChange((to) => {
   flow.sync(flowMission());
   flowChanged();
 });
+/** Opening the picker must set aside a requested ground view even while its scene is loading. */
+function pickerGroundRequested() {
+  return localSpaceport.requested && localSpaceport.status !== 'failed';
+}
 /** Screen 1's way in, outside the ground view (a base view, free mode). */
 function pickerCanOpenHere() {
-  if (!picker || !flow || checkpointPending || guided?.session.active || spaceport.active || localSpaceport.active || mission.horizon || build.active || cinematic.active) return false;
+  if (!picker || !flow || checkpointPending || guided?.session.active || spaceport.active || pickerGroundRequested() || mission.horizon || build.active || cinematic.active) return false;
   return modes.mode === 'baseView' && !!mission.base;
 }
 /** Screen 1 → 2: from the base view, or from the ground view (set aside; Back restores it). Guided: the ground view only. */
 function pickerOpen() {
   if (!flow || guided?.session.active) { pickerOpenFromGround(); return; }
-  if (localSpaceport.active) {
-    if (pickerCanOpenFromGround() && flow.open(flowMission(), true)) { pickerFromGround = true; localSpaceport.map(); }
+  if (pickerCanOpenFromGround()) {
+    if (flow.open(flowMission(), true)) { pickerFromGround = true; localSpaceport.map(); }
   } else if (pickerCanOpenHere()) flow.open(flowMission());
   flowRefusedAt = -Infinity;
   flowChanged();
@@ -509,8 +513,8 @@ function pickerOpen() {
 /** Screen 1's shortcut → screen 3, for a destination confirmed in this session. It never launches. */
 function pickerShowJourney() {
   if (!flow || guided?.session.active) return;
-  if (localSpaceport.active) {
-    if (pickerCanOpenFromGround() && flow.showJourney(flowMission(), true)) { pickerFromGround = true; localSpaceport.map(); }
+  if (pickerCanOpenFromGround()) {
+    if (flow.showJourney(flowMission(), true)) { pickerFromGround = true; localSpaceport.map(); }
   } else if (pickerCanOpenHere()) flow.showJourney(flowMission());
   flowChanged();
 }
@@ -556,7 +560,7 @@ function flowEntryIntercept(intent: Intent): boolean {
   // Where the flow cannot open (the horizon view, the cinematic, the spaceport preview: all still the base view), a
   // launch or destination request does not reach the mission either: leave that view first. (Build is a mode of its
   // own whose ← → and Enter are the palette's; it accepts no launch or destination intent.)
-  const canOpen = pickerCanOpenHere() || (localSpaceport.active && pickerCanOpenFromGround());
+  const canOpen = pickerCanOpenHere() || pickerCanOpenFromGround();
   let preview: string | null = null, step: 1 | -1 | 0 = 0, launch = false;
   switch (intent.type) {
     case 'chooseDestination': if (intent.baseId === mission.base.base.id) return false; preview = intent.baseId; break;
@@ -583,7 +587,7 @@ function flowEntryIntercept(intent: Intent): boolean {
 }
 /** In the Tanegashima ground view, where the picker could take over (the same conditions, but on the ground). */
 function pickerCanOpenFromGround() {
-  if (!picker || checkpointPending || spaceport.active || !localSpaceport.active || mission.horizon || build.active || cinematic.active) return false;
+  if (!picker || checkpointPending || spaceport.active || !pickerGroundRequested() || mission.horizon || build.active || cinematic.active) return false;
   if (modes.mode !== 'baseView' || mission.base?.base.id !== 'cape') return false;
   return guided?.session.active ? pickerGuided() : true;
 }
