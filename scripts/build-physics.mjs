@@ -11,7 +11,9 @@ if (mode !== 'wasm' && mode !== 'native') {
 }
 
 const workspaceId = createHash('sha256').update(root).digest('hex').slice(0, 12);
-const buildDir = join(tmpdir(), `gse-physics-${workspaceId}-${mode}`);
+const buildDir = process.env.GSE_PHYSICS_BUILD_DIR
+  ? resolve(process.env.GSE_PHYSICS_BUILD_DIR)
+  : join(tmpdir(), `gse-physics-${workspaceId}-${mode}`);
 const configure = [
   '-S', resolve(root, 'physics/wasm'),
   '-B', buildDir,
