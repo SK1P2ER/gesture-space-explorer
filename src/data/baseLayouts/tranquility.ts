@@ -27,3 +27,12 @@ export const TRANQUILITY_OBSERVATION_POSE = {
   distance: 0.92,
   height: 0.14,
 } as const;
+
+/** Look down on the centre of the existing landing pad, clear of the station modules. */
+export const TRANQUILITY_PAD_POSE = {
+  centre: [0, 0.02, 0],
+  yaw: 1.65,
+  pitch: Math.atan2(0.02 - 0.56, 1.45),
+  distance: 1.45,
+  height: 0.56,
+} as const;

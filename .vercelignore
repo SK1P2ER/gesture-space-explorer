@@ -7,6 +7,9 @@
 # Built and installed on Vercel
 node_modules
 dist
+public/spaceport/draco/draco_decoder.js
+public/spaceport/draco/draco_decoder.wasm
+public/spaceport/draco/draco_wasm_wrapper.js
 # Not needed for the build
 .git
 .github

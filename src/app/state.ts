@@ -4,7 +4,8 @@ import type { Passport } from '../sim/passport';
 import type { Body, Lang } from '../data/bodies';
 import { autoStartTier, currentDevice, initialQualitySetting, type Quality, type QualitySetting } from '../quality';
 import type { TrackingStatus } from '../ui/hud';
-import { KEYS, readFlag, readPassport, readSensitivity, readWeight, readLanguage, storage } from './settings';
+import type { LandmarkId } from './jezeroLandmarks';
+import { KEYS, readFlag, readJezeroCompletedAt, readJezeroVisits, readPassport, readSensitivity, readWeight, readLanguage, storage } from './settings';
 
 /** Everything the app shows that isn't the scene or the clock. Changed only by intent handling. */
 export interface AppState {
@@ -24,6 +25,8 @@ export interface AppState {
   /** Bases visited (first-visit dates). */
   passport: Passport;
   passportOpen: boolean;
+  jezeroVisits: readonly LandmarkId[];
+  jezeroCompletedAt: number | null;
   /** Landing: how far the hand moves to steer. */
   steerSensitivity: SteerSensitivity;
   /** Desktop: the keyboard shortcuts line, behind the ? button. */
@@ -58,6 +61,8 @@ export function createState(): AppState {
     autoLand: readFlag(KEYS.autoLand, false),
     passport: readPassport(),
     passportOpen: false,
+    jezeroVisits: readJezeroVisits(),
+    jezeroCompletedAt: readJezeroCompletedAt(),
     steerSensitivity: readSensitivity(),
     helpOpen: readFlag(KEYS.help, false),
     previewHidden: readFlag(KEYS.previewHidden, false),

@@ -4,7 +4,7 @@ import { STRING_KEYS, t } from '../src/ui/i18n';
 import { canRestartTracking, type TrackingStatus } from '../src/ui/hud';
 
 describe('🖐 Turn on hand control', () => {
-  it.each(['err.disconnected', 'err.tracker', 'err.tracking-stopped', 'err.denied', 'err.not-found', 'err.unknown'] as const)(
+  it.each(['err.disconnected', 'err.tracker', 'err.camera-timeout', 'err.tracking-stopped', 'err.denied', 'err.not-found', 'err.unknown'] as const)(
     'is offered after %s', (reason) => {
       expect(canRestartTracking({ kind: 'keyboard', reason })).toBe(true);
     });

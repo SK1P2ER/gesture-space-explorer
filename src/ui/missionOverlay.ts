@@ -1,3 +1,4 @@
+import { MOON_OBSERVATION_IDS, MOON_OBSERVATION_NAME, type MoonObservationId } from '../app/moonObservations';
 import type { Lang } from '../data/bodies';
 import type { SteerSensitivity } from '../gestures/steer';
 import type { SkyReport } from '../app/baseSky';
@@ -22,17 +23,24 @@ export interface OverlayView {
   /** Where the rocket is going, during Travel. */
   flyingTo: string | null;
   /** Docking: height left (1 at the start, 0 on the pad) and whether auto-land is on. */
-  docking: { altitude: number; auto: boolean; sensitivity: SteerSensitivity; telemetry?:ReturnType<typeof landingTelemetry> } | null;
+  docking: { altitude: number; auto: boolean; sensitivity: SteerSensitivity; telemetry?:ReturnType<typeof landingTelemetry>; jezeroReturn?: boolean } | null;
   /** The horizon view: the sky's numbers, and the way back up. */
   horizon: SkyReport | null;
   /** Exploring a base on foot (the horizon view): its name and world, how many looks so far, and whether a hand drives. */
-  explore?: { base: string; body: string; looks: number; hand: boolean; time?: ExploreTime | null; landmarks?: ExploreLandmarks | null } | null;
+  explore?: { base: string; body: string; looks: number; hand: boolean; time?: ExploreTime | null; landmarks?: ExploreLandmarks | null;
+    moonObservation?: MoonObservationId | null; lunarReturn?: boolean; passportReturn?: boolean } | null;
 }
 
 /** The Explore Landmarks list's state (Jezero): the framed landmark, and whether Back to overview has a pose to return to. */
-export interface ExploreLandmarks { selected: LandmarkId | null; canReturn: boolean }
+export interface ExploreLandmarks { selected: LandmarkId | null; canReturn: boolean; complete: boolean; returnAvailable: boolean }
 
 /** The Explore time group's state (Jezero): the active preset, Restore's original time, Golden Hour available. */
+const RETURN_LANDING_TEXT = {
+  approach: { en: 'Tanegashima approach', my: 'Tanegashima သို့ ချဉ်းကပ်နေသည်', ja: '種子島へ進入中' },
+  descent: { en: 'Final descent', my: 'ဆင်းသက်စင်သို့ နိမ့်ဆင်းနေသည်', ja: '最終降下' },
+  touchdown: { en: 'Touchdown', my: 'ဆင်းသက်ပြီး', ja: '着陸完了' },
+} as const;
+
 export interface ExploreTime { preset: TimePreset | null; restore: number | null; golden: boolean }
 
 const PRESET_ICON: Record<TimePreset, string> = { day: '☀️', golden: '🌅', night: '🌙' };
@@ -40,6 +48,7 @@ const PRESET_LABEL: Record<TimePreset, StringKey> = { day: 'preset.day', golden:
 const LANDMARK_NAME: Record<LandmarkId, StringKey> = { habitat: 'landmark.habitat', pad: 'landmark.pad', dish: 'landmark.dish' };
 const LANDMARK_INFO: Record<LandmarkId, StringKey> = { habitat: 'landmark.habitatInfo', pad: 'landmark.padInfo', dish: 'landmark.dishInfo' };
 /** Phones (portrait and short landscape, the card's own breakpoints): the Landmarks list starts folded. */
+const MOON_VIEW_INFO = { earth: 'moon.earthInfo', pad: 'moon.padInfo' } as const;
 
 type LookInput = 'touch' | 'mouse' | 'keyboard' | 'hand';
 const LOOK_HINT_SEEN = 'gse.exploreLookHintSeen';
@@ -60,15 +69,22 @@ export class MissionOverlay {
   private lastSensitivity: SteerSensitivity | null = null;
   private telemetry: HTMLElement | null = null;
   private alignment: HTMLElement | null = null;
+  private landingHeading: HTMLElement | null = null;
 
   /** The explore view, built once per entry and language and updated in place (focus and the open sky list stay). */
-  private explore: { lang: Lang; base: string; body: string; facts: HTMLElement; hint: HTMLElement; live: HTMLElement; looks: number; hintUntil: number; hintKind: LookInput | null; landmarks: boolean } | null = null;
+  private explore: { lang: Lang; base: string; body: string; facts: HTMLElement; hint: HTMLElement; live: HTMLElement; looks: number; hintUntil: number; hintKind: LookInput | null; landmarks: boolean; lunarReturn: boolean; passportReturn: boolean } | null = null;
   private measuredAt = 0;
+  private moonUi: { buttons: HTMLButtonElement[]; detail: HTMLElement; postcard: HTMLButtonElement; selected?: MoonObservationId | null } | null = null;
+  onMoonPostcard: (() => void) | null = null;
+  onPlanLunarReturn: ((button: HTMLButtonElement) => void) | null = null;
+  onPlanJezeroReturn: ((button: HTMLButtonElement) => void) | null = null;
+  onReturnToPassport: (() => void) | null = null;
   /** The time group's live parts (built with the explore card). */
   private timeUi: { clock: HTMLElement; current: HTMLElement; buttons: Map<TimePreset, HTMLButtonElement>; restore: HTMLButtonElement; live: HTMLElement; key: string } | null = null;
   /** The Landmarks list's live parts (Jezero; built with the explore card). `selected` undefined: not rendered yet. */
   private landmarkUi: { toggle: HTMLButtonElement; panel: HTMLElement; current: HTMLElement; buttons: Map<LandmarkId, HTMLButtonElement>;
     detail: HTMLElement; name: HTMLElement; info: HTMLElement; back: HTMLButtonElement; live: HTMLElement; key: string;
+    progress: HTMLElement; planReturn: HTMLButtonElement; complete: boolean;
     selected: LandmarkId | null | undefined; lastSelected: LandmarkId | null; overviewAsked: boolean } | null = null;
   /** The Landmarks list open for this visit (null: the viewport's default); a language rebuild keeps it. */
   private landmarksOpen: boolean | null = null;
@@ -109,14 +125,14 @@ export class MissionOverlay {
   render(v: OverlayView, lang: Lang, guided = false) {
     if (v.count === null && v.horizon && v.explore) { this.renderExplore(v.horizon, v.explore, lang); return; }
     if (this.explore) {
-      this.explore = null; this.timeUi = null; this.landmarkUi = null; this.landmarksOpen = null; this.last = ''; this.root.classList.remove('explore', 'has-restore'); this.root.removeAttribute('aria-labelledby'); delete this.root.dataset.hint;
+      this.explore = null; this.timeUi = null; this.landmarkUi = null; this.moonUi = null; this.landmarksOpen = null; this.last = ''; this.root.classList.remove('explore', 'has-restore'); this.root.removeAttribute('aria-labelledby'); delete this.root.dataset.hint;
       document.documentElement.style.removeProperty('--explore-bottom');
       // Focus does not stay on a control of the closed card (it would keep the scene's keys, O and Esc, from working).
       if (document.activeElement instanceof HTMLElement && this.root.contains(document.activeElement)) document.activeElement.blur();
     }
     // Altitude, Auto-land and sensitivity update the existing controls. A moving
     // meter must never replace the button being tapped or holding keyboard focus.
-    const key = JSON.stringify([{ ...v, docking: v.docking !== null, horizon: v.horizon && skyFacts(v.horizon, lang).map((e) => e.textContent).join('|') }, lang, guided]);
+    const key = JSON.stringify([{ ...v, docking: v.docking ? (v.docking.jezeroReturn ? 'return' : 'regular') : null, horizon: v.horizon && skyFacts(v.horizon, lang).map((e) => e.textContent).join('|') }, lang, guided]);
     if (key === this.last) { this.updateDocking(v.docking, lang); return; }
     this.last = key;
     this.root.hidden = v.count === null && v.flyingTo === null && v.docking === null && v.horizon === null;
@@ -126,7 +142,7 @@ export class MissionOverlay {
     this.root.classList.toggle('horizon', v.count === null && v.horizon !== null);
     this.root.setAttribute('aria-live', v.count !== null ? 'assertive' : v.docking !== null ? 'off' : 'polite');
     this.meter = this.altitudeValue = this.autoButton = this.sensitivityButton = null;
-    this.telemetry = this.alignment = null;
+    this.telemetry = this.alignment = this.landingHeading = null;
     this.lastAltitude = -1;
     this.lastAuto = this.lastSensitivity = null;
     if (this.root.hidden) return;
@@ -154,7 +170,7 @@ export class MissionOverlay {
       const deck = el('div', '', 'mission-actions mission-card');
       deck.setAttribute('role', 'region');
       deck.setAttribute('aria-label', dt('landing', lang));
-      const heading = el('h2', dt('landing', lang), 'mission-title landing-heading');
+      const heading = this.landingHeading = el('h2', dt('landing', lang), 'mission-title landing-heading');
       const label = el('div', '', 'altitude-label');
       this.altitudeValue = el('span', '', 'altitude-value');
       this.altitudeValue.setAttribute('aria-hidden', 'true');
@@ -201,6 +217,13 @@ export class MissionOverlay {
 
   private updateDocking(view: OverlayView['docking'], lang: Lang) {
     if (!view || !this.meter || !this.autoButton || !this.sensitivityButton) return;
+    if (view.jezeroReturn && this.landingHeading) {
+      const stage = view.telemetry?.alignment === 'touchdown' ? 'touchdown' : view.altitude > 0.58 ? 'approach' : 'descent';
+      if (this.landingHeading.dataset.landingStage !== stage) {
+        this.landingHeading.dataset.landingStage = stage;
+        this.landingHeading.textContent = RETURN_LANDING_TEXT[stage][lang];
+      }
+    }
     if(view.telemetry&&this.telemetry&&this.alignment) {
       const labels={en:['Descent','Pad offset','pad radii/s','pad radii'],my:['ဆင်းနှုန်း','စင်အလယ်မှ အကွာအဝေး','စင်အချင်းဝက်/စက္ကန့်','စင်အချင်းဝက်'],ja:['降下速度','パッド中心からの距離','パッド半径/秒','パッド半径']}[lang];
       const info=`${labels[0]} ${view.telemetry.descent.toFixed(2)} ${labels[2]} · ${labels[1]} ${view.telemetry.offset.toFixed(2)} ${labels[3]}`;
@@ -235,7 +258,7 @@ export class MissionOverlay {
    */
   private renderExplore(sky: SkyReport, x: NonNullable<OverlayView['explore']>, lang: Lang, now = performance.now()) {
     let e = this.explore;
-    if (!e || e.lang !== lang || e.base !== x.base || e.body !== x.body || e.landmarks !== !!x.landmarks) {
+    if (!e || e.lang !== lang || e.base !== x.base || e.body !== x.body || e.landmarks !== !!x.landmarks || e.lunarReturn !== !!x.lunarReturn || e.passportReturn !== !!x.passportReturn) {
       const entering = !e;
       const keepOpen = this.root.querySelector<HTMLDetailsElement>('.explore-sky')?.open ?? false;
       const active = document.activeElement;
@@ -301,7 +324,47 @@ export class MissionOverlay {
       const live = mk('p', 'explore-sr'); live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
       const landmarks = x.landmarks ? this.buildLandmarks(lang, mk) : null;
       if (!landmarks) this.landmarkUi = null;
-      this.root.replaceChildren(bar, hint, time, ...(landmarks ? [landmarks] : []), details, live);
+      const moon = x.moonObservation !== undefined ? mk('section', 'moon-observations') : null;
+      this.moonUi = null;
+      if (moon) {
+        moon.setAttribute('role', 'group');
+        moon.setAttribute('aria-label', t('moon.views', lang));
+        const row = mk('div', 'moon-observation-row');
+        const buttons = MOON_OBSERVATION_IDS.map((id) => {
+          const button = mk('button', 'explore-landmark', t(MOON_OBSERVATION_NAME[id], lang));
+          button.type = 'button';
+          button.id = `moon-observation-${id}`;
+          button.addEventListener('click', () => this.emit({ type: 'frameMoonObservation', id }));
+          return button;
+        });
+        const detail = mk('p', 'landmark-detail');
+        detail.setAttribute('role', 'status');
+        const postcard = mk('button', 'explore-landmark moon-postcard-action', t('moon.postcardAction', lang));
+        postcard.type = 'button';
+        postcard.id = 'moon-postcard-create';
+        postcard.hidden = true;
+        postcard.addEventListener('click', () => this.onMoonPostcard?.());
+        row.append(...buttons, postcard);
+        moon.append(row, detail);
+        this.moonUi = { buttons, detail, postcard };
+      }
+      const moonActions = mk('div', 'moon-explore-actions');
+      if (x.passportReturn) {
+        const backToPassport = mk('button', 'landmark-next', t('moon.backToPassport', lang));
+        backToPassport.id = 'moon-explore-back-to-passport';
+        backToPassport.type = 'button';
+        backToPassport.addEventListener('click', () => this.onReturnToPassport?.());
+        moonActions.append(backToPassport);
+      }
+      if (x.lunarReturn) {
+        const returnJourney = mk('button', 'landmark-next moon-explore-return', t('landmark.planReturn', lang));
+        returnJourney.id = 'moon-explore-plan-return';
+        returnJourney.type = 'button';
+        returnJourney.addEventListener('click', () => this.onPlanLunarReturn?.(returnJourney));
+        moonActions.append(returnJourney);
+      }
+      this.root.replaceChildren(bar, hint, time, ...(landmarks ? [landmarks] : []), ...(moon ? [moon] : []),
+        ...(moonActions.childElementCount ? [moonActions] : []), details, live);
       this.timeUi = { clock, current, buttons, restore, live: timeLive, key: '' };
       this.root.setAttribute('aria-labelledby', title.id);
       this.root.setAttribute('aria-live', 'off');
@@ -311,7 +374,7 @@ export class MissionOverlay {
       this.meter = this.altitudeValue = this.autoButton = this.sensitivityButton = this.telemetry = this.alignment = null;
       const show = entering ? !hintSeen() : e!.hintUntil > now;
       e = this.explore = { lang, base: x.base, body: x.body, facts, hint, live, looks: entering ? x.looks : e!.looks,
-        hintUntil: show ? (entering ? now + LOOK_HINT_MS : e!.hintUntil) : 0, hintKind: null, landmarks: !!x.landmarks };
+        hintUntil: show ? (entering ? now + LOOK_HINT_MS : e!.hintUntil) : 0, hintKind: null, landmarks: !!x.landmarks, lunarReturn: !!x.lunarReturn, passportReturn: !!x.passportReturn };
       if (show && entering) markHintSeen(); // once a session: re-entry does not show it again
       if (hadFocus) document.getElementById(hadFocus)?.focus({ preventScroll: true }); // a language change keeps focus
     }
@@ -320,6 +383,15 @@ export class MissionOverlay {
     if (e.facts.dataset.key !== factsKey) { e.facts.replaceChildren(...rows); e.facts.dataset.key = factsKey; }
     this.renderTime(sky, x.time ?? null, lang);
     if (x.landmarks) this.renderLandmarks(x.landmarks, lang);
+    const moon = this.moonUi;
+    if (moon && moon.selected !== x.moonObservation) {
+      moon.selected = x.moonObservation;
+      moon.buttons.forEach((button, index) => button.setAttribute('aria-pressed', String(MOON_OBSERVATION_IDS[index] === moon.selected)));
+      moon.detail.textContent = moon.selected ? t(MOON_VIEW_INFO[moon.selected], lang) : '';
+      moon.detail.hidden = !moon.selected;
+      moon.postcard.hidden = !moon.selected || !this.onMoonPostcard;
+      if (moon.selected) e.hintUntil = 0;
+    }
     // Gone after the first look (a drag, wheel, key or hand move the view took) or its time.
     if (x.looks !== e.looks) { e.looks = x.looks; e.hintUntil = 0; }
     const kind: LookInput = x.hand ? 'hand' : this.lastInput;
@@ -354,7 +426,9 @@ export class MissionOverlay {
     toggle.setAttribute('aria-controls', 'explore-landmark-list');
     const label = mk('span', 'landmarks-label', t('landmark.title', lang)); label.id = 'explore-landmarks-label';
     const current = mk('span', 'landmarks-current');
-    const words = mk('span', 'landmarks-text'); words.append(label, current);
+    const progress = mk('span', 'landmarks-progress', t('landmark.complete', lang));
+    progress.id = 'explore-landmark-progress'; progress.hidden = true;
+    const words = mk('span', 'landmarks-text'); words.append(label, current, progress);
     toggle.append(words);
     const back = mk('button', 'landmark-overview'); back.type = 'button'; back.id = 'landmark-overview'; back.dataset.ui = 'landmark-overview'; back.hidden = true;
     // A drawn "whole view" frame (four corners), not a character: back to the wide Explore view, not to orbit.
@@ -377,8 +451,12 @@ export class MissionOverlay {
     const name = mk('strong', 'landmark-name'); const info = mk('span', 'landmark-info');
     detail.append(name, info);
     panel.append(list, detail);
+    const planReturn = mk('button', 'chip jezero-explore-return', t('landmark.planReturn', lang));
+    planReturn.type = 'button'; planReturn.id = 'explore-plan-tanegashima-return'; planReturn.hidden = true;
+    planReturn.setAttribute('aria-describedby', progress.id);
+    planReturn.addEventListener('click', () => this.onPlanJezeroReturn?.(planReturn));
     const live = mk('p', 'explore-sr'); live.id = 'landmark-live'; live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
-    section.append(row, panel, live);
+    section.append(row, panel, planReturn, live);
     const setOpen = (open: boolean) => {
       this.landmarksOpen = open;
       toggle.setAttribute('aria-expanded', String(open));
@@ -398,7 +476,7 @@ export class MissionOverlay {
       ev.preventDefault(); ev.stopPropagation();
       setOpen(false); toggle.focus();
     });
-    this.landmarkUi = { toggle, panel, current, buttons, detail, name, info, back, live, key: '',
+    this.landmarkUi = { toggle, panel, current, buttons, detail, name, info, back, live, key: '', progress, planReturn, complete: false,
       selected: undefined, lastSelected: prev?.lastSelected ?? null, overviewAsked: false };
     return section;
   }
@@ -432,12 +510,16 @@ export class MissionOverlay {
   private renderLandmarks(lm: ExploreLandmarks, lang: Lang) {
     const u = this.landmarkUi;
     if (!u) return;
-    const key = JSON.stringify([lm.selected, lm.canReturn, lang]);
+    const key = JSON.stringify([lm.selected, lm.canReturn, lm.complete, lm.returnAvailable, lang]);
     if (key === u.key) return;
     u.key = key;
     const first = u.selected === undefined; // just built (entry or a language change): nothing to announce
     const before = u.selected ?? null;
     const sel = lm.selected;
+    const justCompleted = !first && lm.complete && !u.complete;
+    u.complete = lm.complete;
+    u.progress.hidden = !lm.complete;
+    u.planReturn.hidden = !lm.complete || !lm.returnAvailable;
     for (const [id, b] of u.buttons) b.setAttribute('aria-pressed', String(id === sel));
     u.detail.hidden = sel === null;
     u.name.textContent = sel ? t(LANDMARK_NAME[sel], lang) : '';
@@ -452,9 +534,10 @@ export class MissionOverlay {
       }
       u.back.hidden = !lm.canReturn;
     }
-    if (!first && sel !== before) {
-      const text = sel ? `${tf('landmark.viewing', lang, { name: t(LANDMARK_NAME[sel], lang) })} · ${t(LANDMARK_INFO[sel], lang)}`
+    if (!first && (sel !== before || justCompleted)) {
+      const selection = sel !== before && sel ? `${tf('landmark.viewing', lang, { name: t(LANDMARK_NAME[sel], lang) })} · ${t(LANDMARK_INFO[sel], lang)}`
         : u.overviewAsked ? t('landmark.overviewShown', lang) : '';
+      const text = [selection, justCompleted ? t('landmark.complete', lang) : ''].filter(Boolean).join(' · ');
       if (text) { u.live.textContent = ''; requestAnimationFrame(() => { u.live.textContent = text; }); }
       // Short landscape scrolls the card: the Landmarks row (Back to overview), the list and the line come into its
       // view, from the top when they do not all fit.

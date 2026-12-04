@@ -704,7 +704,7 @@ export class SpaceportView {
       this.dialog.dataset.camera = activeView;
       this.lastView = activeView;
     }
-    const showBoarding = this.viewer.boardingAvailable && (activeView === 'terminal' || activeView === 'boarding');
+    const showBoarding = !this.launch && this.viewer.boardingAvailable;
     if (showBoarding && this.boarding.parentElement !== this.landmarks) {
       this.boarding.hidden = false;
       this.landmarks.prepend(this.boarding);

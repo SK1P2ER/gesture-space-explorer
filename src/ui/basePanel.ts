@@ -37,15 +37,15 @@ export class BasePanel {
   }
 
   /** @param destination where the rocket will go, if chosen */
-  render(base: Base | null, lang: Lang, destination: string | null, sky: SkyReport | null = null, canBuild = false, cameraControls?: HTMLElement) {
+  render(base: Base | null, lang: Lang, destination: string | null, sky: SkyReport | null = null, canBuild = false, cameraControls?: HTMLElement, initialTab: 'overview' | 'travel' = 'overview') {
     // Only a different base, language or set of controls rebuilds the panel. The sky (by the local
     // minute) and the chosen destination update in place, so focus, scroll and taps survive them.
     const k = `${base?.id}|${lang}|${canBuild}|${!!cameraControls}`;
     if (k !== this.last) {
       if (base?.id !== this.baseId) {
         this.baseId = base?.id ?? null;
-        this.tab = 'overview';
-        this.collapsed = !!this.compact?.matches;
+        this.tab = initialTab;
+        this.collapsed = initialTab === 'overview' && !!this.compact?.matches;
       }
       this.last = k;
       this.lastSky = '\u0000';
@@ -201,7 +201,7 @@ export class BasePanel {
   }
 
   private horizonButton(lang: Lang, baseId: string) {
-    const key = baseId === 'tranquility' ? 'lunarStationView' : baseId === 'conamara' ? 'iceStationView' :
+    const key = baseId === 'tranquility' ? 'journey.exploreMoon' : baseId === 'conamara' ? 'iceStationView' :
       baseId === 'kraken' ? 'shoreStationView' : 'horizonView';
     const b = el('button', `🌄 ${t(key, lang)}`, 'chip horizon') as HTMLButtonElement;
     b.type = 'button';

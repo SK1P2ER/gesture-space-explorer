@@ -1,10 +1,10 @@
 {
   "name": "gesture-space-explorer",
-  "version": "2.4.0",
+  "version": "2.6.0",
   "license": "MIT",
   "scripts": {
-    "postinstall": "node scripts/copy-mediapipe-assets.mjs",
-    "prebuild": "node scripts/copy-mediapipe-assets.mjs && node scripts/validate-spaceport.mjs",
+    "postinstall": "node scripts/copy-mediapipe-assets.mjs && node scripts/copy-draco-assets.mjs",
+    "prebuild": "node scripts/copy-mediapipe-assets.mjs && node scripts/copy-draco-assets.mjs && node scripts/validate-spaceport.mjs",
     "assets:validate": "node scripts/validate-spaceport.mjs",
     "assets:validate:source": "node scripts/validate-spaceport.mjs --source",
     "dev": "vite",
@@ -30,6 +30,7 @@
   "private": true,
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.1.1",
+    "lean-qr": "2.7.4",
     "lil-gui": "^0.21.0",
     "three": "^0.186.1"
   },
