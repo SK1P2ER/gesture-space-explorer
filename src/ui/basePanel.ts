@@ -172,6 +172,11 @@ export class BasePanel {
 
   /** Fold the sheet to its title (narrow screens only; its handle opens it again). Used when the 3D picker takes over. */
   collapse() { this.setCollapsed(true); }
+
+  showOverview() {
+    this.showTab('overview', true);
+    this.root.scrollTop = 0;
+  }
   /** While the 3D picker owns destination input, choosing a destination does not reopen the sheet. */
   holdFolded = false;
   /** The destination screen flow's words for the Travel tab's button (it opens the flow; it never launches). Null: Launch. */

@@ -249,6 +249,24 @@ describe('screen change (the destination flow): a held 👍 owes a release, what
   });
 });
 
+describe('the hit targets moved (a real resize or orientation change)', () => {
+  it('starts a new pointing dwell even when the pointer is still over the same destination after resize', () => {
+    const p = new DestinationPicker();
+    run(p, series(0, 300, 50, (t) => point(t, 160, 300)), FREE);
+    expect(p.focusProgress).toBeGreaterThan(0.5);
+
+    const rotated = { width: VIEW.height, height: VIEW.width };
+    p.setViewport(rotated.width, rotated.height);
+    expect([p.hover, p.focusProgress]).toEqual([null, 0]);
+
+    const observe = (t: number) => p.observe({
+      ...point(t, 160, 300), pointer: { x: 160 / rotated.width, y: 300 / rotated.height },
+    }, TARGETS, rotated, FREE);
+    for (let t = 350; t < 350 + PICKER.selectMs; t += 50) expect(observe(t)).toEqual({});
+    expect(observe(350 + PICKER.selectMs)).toEqual({ select: 'jezero' });
+  });
+});
+
 describe('destination change mid-hold: a 👍 begun for one destination never confirms another', () => {
   // ctx.selected is what every route (tap, key, list, 👆) leaves selected; the picker reads it on every detection.
   const on = (id: string | null) => ({ ...FREE, selected: id });
