@@ -306,6 +306,10 @@ const journeyView = new JourneyStatusView(() => {
   if (journeyTracker.phase === 'arrived' && journeyTracker.route === RETURN_ROUTE && mission.lastJezeroTrip) {
     void jezeroPostcard.open(mission.lastJezeroTrip, state.lang);
   }
+}, () => {
+  if (journeyTracker.phase === 'arrived' && journeyTracker.route === MOON_ROUTE && mission.guidedLunarJourney) {
+    void planJourney(MOON_RETURN_ROUTE, journeyView.planMoonReturn);
+  }
 });
 const returnJourneyButton = document.createElement('button');
 returnJourneyButton.type = 'button';
@@ -378,6 +382,7 @@ function updateJourney(now: number) {
     jezero: phase === 'arrived' && route === RETURN_ROUTE ? mission.lastJezeroTrip : null,
     moon: phase === 'arrived' && route === MOON_RETURN_ROUTE ? mission.lastLunarTrip : null,
     arrivalCovered: pickerOwns(),
+    canPlanMoonReturn: phase === 'arrived' && route === MOON_ROUTE && mission.guidedLunarJourney && canPlanJourney(MOON_RETURN_ROUTE),
   });
 }
 /** Set while the saved-mission offer is unanswered: true refuses an intent that would start, redirect or replace a journey. */

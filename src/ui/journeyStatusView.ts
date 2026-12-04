@@ -13,6 +13,7 @@ interface ArrivalDetails {
   jezero?: JezeroTripSummary | null;
   moon?: LunarTripSummary | null;
   arrivalCovered?: boolean;
+  canPlanMoonReturn?: boolean;
 }
 
 const baseName = (id: string, lang: Lang) => BASES.find((b) => b.id === id)!.name[lang];
@@ -57,6 +58,7 @@ export class JourneyStatusView {
   private readonly cardHeading = document.createElement('h2');
   private readonly cardPlanet = document.createElement('p');
   readonly explore = document.createElement('button');
+  readonly planMoonReturn = document.createElement('button');
   readonly recap = document.createElement('div');
   readonly passport = document.createElement('button');
   readonly postcard = document.createElement('button');
@@ -66,11 +68,12 @@ export class JourneyStatusView {
   private route: JourneyRoute = JOURNEY_ROUTE;
   private summary: JezeroTripSummary | LunarTripSummary | null = null;
   private arrivalCovered = false;
+  private moonReturnAvailable = false;
   private resize: ResizeObserver | null = null;
   /** performance.now() when the current phase was first shown (visual transitions only). */
   shownAt = 0;
 
-  constructor(onExplore: () => void, onRetry: () => void, private readonly onPassport?: () => void, private readonly onPostcard?: () => void) {
+  constructor(onExplore: () => void, onRetry: () => void, private readonly onPassport?: () => void, private readonly onPostcard?: () => void, onMoonReturn?: () => void) {
     this.pill.id = 'journey-status'; this.pill.dataset.ui = 'journey-status'; this.pill.hidden = true; this.pill.tabIndex = -1;
     this.pillText.className = 'journey-text';
     this.pillRoute.className = 'journey-route'; this.pillRoute.dataset.ui = 'journey-route';
@@ -85,12 +88,16 @@ export class JourneyStatusView {
     this.cardStatus.className = 'journey-arrived';
     this.explore.type = 'button'; this.explore.id = 'journey-explore'; this.explore.className = 'journey-explore';
     this.explore.addEventListener('click', () => onExplore());
+    this.planMoonReturn.id = 'journey-plan-moon-return';
+    this.planMoonReturn.type = 'button';
+    this.planMoonReturn.className = 'chip';
+    this.planMoonReturn.addEventListener('click', () => onMoonReturn?.());
     this.recap.id = 'journey-recap';
     this.passport.type = 'button'; this.passport.id = 'journey-view-passport'; this.passport.className = 'chip';
     this.postcard.type = 'button'; this.postcard.id = 'journey-open-postcard'; this.postcard.className = 'chip';
     this.passport.addEventListener('click', () => this.onPassport?.());
     this.postcard.addEventListener('click', () => this.onPostcard?.());
-    this.card.append(this.cardStatus, this.cardHeading, this.cardPlanet, this.explore, this.recap, this.passport, this.postcard);
+    this.card.append(this.cardStatus, this.cardHeading, this.cardPlanet, this.explore, this.planMoonReturn, this.recap, this.passport, this.postcard);
     this.live.id = 'journey-live'; this.live.className = 'journey-sr'; this.live.setAttribute('role', 'status'); this.live.setAttribute('aria-live', 'polite');
     document.body.append(this.pill, this.card, this.live);
     if (typeof ResizeObserver !== 'undefined') {
@@ -123,14 +130,14 @@ export class JourneyStatusView {
    * @param focusFree may the arrival take focus (no dialog, menu or panel open)?
    */
   render(phase: JourneyPhase | null, lang: Lang, host: HTMLElement | null, focusFree: boolean, now = performance.now(),
-    activeRoute: JourneyRoute = JOURNEY_ROUTE, { jezero = null, moon = null, arrivalCovered = false }: ArrivalDetails = {}) {
+    activeRoute: JourneyRoute = JOURNEY_ROUTE, { jezero = null, moon = null, arrivalCovered = false, canPlanMoonReturn = false }: ArrivalDetails = {}) {
     const pillHost = host ?? document.body;
     if (this.pill.parentElement !== pillHost) {
       pillHost.append(this.pill);
       if (host) for (const k of ['left', 'top', 'maxWidth'] as const) this.pill.style[k] = ''; // the dialog's own placement
     }
     const summary = jezero ?? moon;
-    const changed = phase !== this.shown || lang !== this.lang || activeRoute !== this.route || summary !== this.summary || arrivalCovered !== this.arrivalCovered;
+    const changed = phase !== this.shown || lang !== this.lang || activeRoute !== this.route || canPlanMoonReturn !== this.moonReturnAvailable || summary !== this.summary || arrivalCovered !== this.arrivalCovered;
     if (!changed) { if (now - this.placedAt > 200) this.place(now); return; }
     const phaseChanged = phase !== this.shown || activeRoute !== this.route;
     this.shown = phase; this.lang = lang; this.route = activeRoute; this.summary = summary; this.arrivalCovered = arrivalCovered;
@@ -156,6 +163,10 @@ export class JourneyStatusView {
     this.explore.textContent = tf('journey.explore', lang, { name: to === 'cape' ? DEPARTURE_PLACE[lang] : baseName(to, lang) });
     if (jezero) renderJezeroTrip(this.recap, jezero, lang);
     else if (moon) renderLunarTrip(this.recap, moon, lang);
+    this.moonReturnAvailable = canPlanMoonReturn;
+    this.planMoonReturn.hidden = !canPlanMoonReturn;
+    this.planMoonReturn.textContent = t('journey.moonSkipDeck', lang);
+    if (canPlanMoonReturn) this.explore.textContent = t('journey.exploreMoon', lang);
     this.recap.hidden = !summary;
     this.passport.hidden = !summary || !this.onPassport;
     this.postcard.hidden = !jezero || !this.onPostcard;
