@@ -201,7 +201,7 @@ export class JourneyStatusView {
       return top;
     };
     const done = (top: number) => { el.style.top = `${Math.round(top)}px`; this.measure(); };
-    const inset = (side: 'sal' | 'sar') => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--${side}`)) || 0;
+    const inset = (side: 'sal' | 'sar' | 'sat') => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--${side}`)) || 0;
     if (el === this.pill && this.shown === 'failed' && journeyLayout(W, H) === 'phone') {
       const left = 16 + inset('sal'), width = W - left - 16 - inset('sar');
       const box = across(left, width);

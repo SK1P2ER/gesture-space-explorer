@@ -355,7 +355,6 @@ const STRINGS = {
   'journey.previousTrips': { en: 'Previous journeys', my: 'ယခင်ခရီးများ', ja: '過去の旅' },
   'journey.tripLandmarks': { en: '{n} of {total} landmarks explored on this trip', my: 'ဒီခရီးမှာ နေရာ {total} ခုအနက် {n} ခု ကြည့်ခဲ့သည်', ja: 'この旅で{total}か所中{n}か所を探索' },
   'postcard.title': { en: 'Jezero postcard', my: 'Jezero အမှတ်တရ ပုံကတ်', ja: 'ジェゼロのポストカード' },
-  'postcard.action': { en: 'Trip postcard', my: 'အမှတ်တရ ပုံကတ်', ja: '旅のポストカード' },
   'postcard.download': { en: 'Download PNG', my: 'PNG သိမ်းရန်', ja: 'PNGをダウンロード' },
   'postcard.loading': { en: 'Preparing the postcard…', my: 'ပုံကတ် ပြင်ဆင်နေသည်…', ja: 'ポストカードを準備中…' },
   'postcard.error': { en: 'Could not prepare the postcard. Close it and try again.', my: 'ပုံကတ် ပြင်ဆင်မရပါ။ ပိတ်ပြီး ပြန်ဖွင့်ကြည့်ပါ။', ja: 'ポストカードを作れませんでした。閉じてから再試行してください。' },

@@ -1562,6 +1562,8 @@ renderer.setAnimationLoop((now) => {
     // Exploring on foot (the horizon view): the place's name, the looks taken (the hint goes after the first), a hand driving.
     explore: mission.horizon && hereSky && mission.base ? { base: mission.base.base.name[state.lang],
       body: BODIES.find((b) => b.id === mission.base!.base.body)!.name[state.lang], looks: mission.horizonLooks, hand: state.status.kind === 'tracking',
+      moonObservation: mission.base.base.id === 'tranquility' ? mission.moonObservation : undefined,
+      passportReturn: moonPassportOrigin !== null,
       // Jezero's time group: the active preset, Restore's original, whether a sunset is ahead (Golden Hour).
       time: mission.base.base.id === 'jezero' ? { preset: sunsetPreview.activePreset(clock.time), restore: sunsetPreview.state?.original ?? null,
         golden: goldenAvailable(mission.base, sunsetPreview.state?.original ?? clock.time) } : null,
