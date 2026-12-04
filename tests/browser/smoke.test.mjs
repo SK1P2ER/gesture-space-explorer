@@ -106,7 +106,7 @@ test('starts in keyboard mode without a camera, with its version and no errors',
   assert.deepEqual(requested.filter((path) => /\/shell[.-]/.test(path)), []);
 });
 
-test('opening the destination picker during the ground download keeps it visible until Back', async () => {
+test('the picker stays open through phone rotation and ground download completion until Back', async () => {
   const model = '**/spaceport/tanegashima-m03.glb';
   const download = Promise.withResolvers();
   try {
@@ -120,10 +120,13 @@ test('opening the destination picker during the ground download keeps it visible
     await page.locator('#picker-open').click();
     const select = page.locator('#destination-picker .picker-card[data-screen="select"]');
     await select.waitFor();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForFunction(() => matchMedia('(orientation: landscape)').matches);
     download.resolve();
     await page.locator('#scene[data-site-detail="ready"]').waitFor({ state: 'attached' });
     assert.equal(await select.isVisible(), true, 'finishing the ground download must leave the open picker visible');
-    await select.locator('.picker-back').click();
+    assert.equal(await page.locator('#mission-overlay').isVisible(), false, 'rotation and download completion must not launch');
+    await select.locator('.picker-back').tap();
     await page.locator('#spaceport-ground-canvas').waitFor();
     assert.equal(await select.isVisible(), false);
   } finally {
