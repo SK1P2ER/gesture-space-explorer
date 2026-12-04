@@ -53,15 +53,6 @@ export interface PointerSample {
 /** A press and release close together in place and time: a click or tap, not a drag. */
 export const isClick = (down: PointerSample, up: PointerSample) => Math.hypot(up.x - down.x, up.y - down.y) < 6 && up.t - down.t < 500;
 
-/** Pinch distance: spreading fingers zooms in, closing them zooms out. */
-export function pinchFactor(previousDistance: number, currentDistance: number): number {
-  if (previousDistance === 0) return 0;
-  if (currentDistance === 0) return Infinity;
-  if (previousDistance < 0) return previousDistance / 100;
-  if (currentDistance < 0) return -1;
-  return currentDistance / previousDistance;
-}
-
 /**
  * Keyboard + mouse/touch drag/wheel/pinch → Intents; a click or tap on a body selects it.
  * @param pick the body at a point on the target (client pixels), if any
@@ -88,6 +79,7 @@ export function attachKeyboardAndMouse(
   let lastY = 0;
   let down: PointerSample | null = null;
   let grabbing = false;
+  let pointerId: number | null = null;
   const touches = new Map<number, { x: number; y: number }>();
   let pinchDistance = 0;
   let pinchActive = false;
@@ -98,21 +90,19 @@ export function attachKeyboardAndMouse(
   };
 
   const onDown = (e: PointerEvent) => {
-    if (e.pointerType === 'touch') {
+    if (e.pointerType === 'touch' && !grabbing && (pointerId === null || touches.size > 0)) {
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      target.setPointerCapture(e.pointerId);
-      if (touches.size >= 2) {
+      if (touches.size > 1) {
+        target.setPointerCapture(e.pointerId);
         pinchActive = true;
         dragging = false;
         down = null;
         pinchDistance = touchDistance();
-      } else if (!pinchActive) {
-        down = { x: e.clientX, y: e.clientY, t: e.timeStamp };
-        lastX = e.clientX;
-        lastY = e.clientY;
+        return;
       }
-      return;
     }
+    if (pointerId !== null) return;
+    pointerId = e.pointerId;
     if (grab?.down(e.clientX, e.clientY)) {
       grabbing = true;
       target.setPointerCapture(e.pointerId);
@@ -125,26 +115,18 @@ export function attachKeyboardAndMouse(
     target.setPointerCapture(e.pointerId);
   };
   const onMove = (e: PointerEvent) => {
-    if (e.pointerType === 'touch') {
-      if (!touches.has(e.pointerId)) return;
-      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (touches.size === 1 && !pinchActive) {
-        const scale = (2 * Math.PI) / target.clientWidth;
-        bus.emit({ type: 'rotate', dx: -(e.clientX - lastX) * scale, dy: -(e.clientY - lastY) * scale });
-        lastX = e.clientX;
-        lastY = e.clientY;
-        return;
+    const trackedTouch = touches.has(e.pointerId);
+    if (trackedTouch) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinchActive && trackedTouch) {
+      const nextDistance = touchDistance();
+      if (pinchDistance > 0 && nextDistance > 0 && nextDistance !== pinchDistance) {
+        // Scene zoom multiplies camera distance, so spreading fingers brings the camera closer.
+        bus.emit({ type: 'zoom', factor: pinchDistance / nextDistance, source: 'pinch' });
       }
-      if (touches.size >= 2) {
-        const nextDistance = touchDistance();
-        if (pinchDistance > 0 && nextDistance > 0) {
-          bus.emit({ type: 'zoom', factor: pinchFactor(nextDistance, pinchDistance) });
-        }
-        pinchDistance = nextDistance;
-        dragging = false;
-      }
+      pinchDistance = nextDistance;
       return;
     }
+    if (pinchActive || e.pointerId !== pointerId) return;
     if (grabbing) return grab!.move(e.clientX, e.clientY);
     if (!dragging) return;
     const scale = (2 * Math.PI) / target.clientWidth;
@@ -153,20 +135,16 @@ export function attachKeyboardAndMouse(
     lastY = e.clientY;
   };
   const onUp = (e: PointerEvent) => {
-    if (e.pointerType === 'touch') {
-      touches.delete(e.pointerId);
+    if (touches.delete(e.pointerId) && pinchActive) {
       pinchDistance = touchDistance();
       if (touches.size === 0) {
-        if (!pinchActive && e.type === 'pointerup' && down && isClick(down, { x: e.clientX, y: e.clientY, t: e.timeStamp })) {
-          const bodyId = pick(e.clientX, e.clientY);
-          if (bodyId) bus.emit({ type: 'select', bodyId });
-        }
         pinchActive = false;
-        dragging = false;
-        down = null;
+        pointerId = null;
       }
       return;
     }
+    if (e.pointerId !== pointerId) return;
+    pointerId = null;
     if (grabbing) {
       grabbing = false;
       grab!.up();
@@ -193,6 +171,7 @@ export function attachKeyboardAndMouse(
   target.addEventListener('pointermove', onMove);
   target.addEventListener('pointerup', onUp);
   target.addEventListener('pointercancel', onUp);
+  target.addEventListener('lostpointercapture', onUp);
   target.addEventListener('wheel', onWheel, { passive: false });
   return () => {
     window.removeEventListener('keydown', onKey);
@@ -200,6 +179,7 @@ export function attachKeyboardAndMouse(
     target.removeEventListener('pointermove', onMove);
     target.removeEventListener('pointerup', onUp);
     target.removeEventListener('pointercancel', onUp);
+    target.removeEventListener('lostpointercapture', onUp);
     target.removeEventListener('wheel', onWheel);
   };
 }
