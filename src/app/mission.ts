@@ -136,7 +136,7 @@ interface Trip {
   lander: boolean;
   /** Seconds into the look-back at the separating booster (null: none, or over). */
   lookBack: number | null;
-  /** Stable bypass side, so a changing pad normal cannot flip the route mid-trip. */
+  /** Preferred bypass side, reused while it still clears the bodies. */
   side?: V3;
   /** The camera when the rocket lifted off, to ease from it into the chase view. */
   camStart: { position: THREE.Vector3; quaternion: THREE.Quaternion };
@@ -585,7 +585,7 @@ export class Mission {
       radius: node.mesh.getWorldScale(new THREE.Vector3()).x + padding,
     }));
     const arc = arcBetween(v3(start), v3(startN), v3(end), v3(b.normal), bodies, trip.side);
-    if (!trip.side && arc.lift && Math.hypot(...arc.lift) > 0) trip.side = v3(vec(arc.lift).normalize());
+    if (arc.lift && Math.hypot(...arc.lift) > 0) trip.side = v3(vec(arc.lift).normalize());
     return arc;
   }
 
