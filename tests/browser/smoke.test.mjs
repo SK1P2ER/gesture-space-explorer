@@ -167,7 +167,13 @@ test('Passport reopens Jezero and Moon records from the previous production buil
   const jezeroEntry = page.locator('#passport-panel details[data-trip-id="saved-jezero"]');
   const moonEntry = page.locator('#passport-panel details[data-trip-id="saved-moon"]');
   await moonEntry.locator('summary').click();
-  await moonEntry.getByRole('button', { name: 'Earth View', exact: true }).waitFor();
+  await moonEntry.getByRole('button', { name: 'Earth View', exact: true }).click();
+  await page.locator('#moon-observation-earth[aria-pressed="true"]').waitFor();
+  await page.locator('#moon-postcard-create').click();
+  await page.locator('#moon-postcard-download[href^="blob:"]').waitFor();
+  await page.locator('#moon-postcard .postcard-close').click();
+  await page.locator('#moon-explore-back-to-passport').click();
+  assert.equal(await moonEntry.getAttribute('open'), '');
   assert.equal(await jezeroEntry.count(), 1, 'the legacy latest trip and its archive entry share one Passport record');
   await jezeroEntry.locator('summary').click();
   await jezeroEntry.locator('.passport-trip-postcard').click();
