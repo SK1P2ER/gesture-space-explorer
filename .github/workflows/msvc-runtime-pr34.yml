@@ -1,0 +1,57 @@
+name: PR 34 MSVC native A-B
+on:
+  push:
+    branches: [qa/msvc-runtime-pr34]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: main
+            ref: af5cde23305e80d5b0df6e3fb6064d67d6ca940b
+          - name: PR-34
+            ref: e0f973e2fa4be2b5abfd406d7caf93ff0006cc24
+    name: MSVC native ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Compile and run the native smoke test
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'MSVC not found' }
+          $env:TEMP = Join-Path $env:RUNNER_TEMP 'gse-clean'
+          $env:TMP = $env:TEMP
+          New-Item -ItemType Directory -Path $env:TEMP | Out-Null
+          $batch = Join-Path $env:RUNNER_TEMP 'native-smoke.cmd'
+          @"
+          @echo off
+          call "$vs\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          where cl
+          if errorlevel 1 exit /b 1
+          cmake --version
+          ninja --version
+          node --version
+          call npm run physics:native:test
+          exit /b %errorlevel%
+          "@ | Set-Content -LiteralPath $batch -Encoding ascii
+          & cmd.exe /d /c $batch
+          $buildExit = $LASTEXITCODE
+          $ninjaFile = Get-ChildItem -Path $env:TEMP -Filter build.ninja -Recurse | Select-Object -First 1
+          if ($ninjaFile) {
+            Select-String -LiteralPath $ninjaFile.FullName -Pattern 'native_smoke.cpp.obj|gse_physics.cpp.obj|AABBTreeBuilder.cpp.obj' -Context 0,3 | Select-Object -First 3
+          }
+          exit $buildExit
