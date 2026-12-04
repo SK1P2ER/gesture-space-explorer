@@ -33,7 +33,8 @@ export class ResumeMission {
     const base = baseById(baseId).name[lang];
     if (phase === 'travel' && trip) return tf('resume.travel', lang, { destination: baseById(trip.toId).name[lang] });
     if (phase === 'docking') return tf('resume.docking', lang, { base });
-    const place = tf(outpostExplore ? 'resume.surface' : view === 'spaceport' ? 'resume.ground' : 'resume.base', lang, { base });
+    const onSurface = outpostExplore || this.snapshot.lunarExplore || this.snapshot.lastLandmarkId !== undefined;
+    const place = tf(onSurface ? 'resume.surface' : view === 'spaceport' ? 'resume.ground' : 'resume.base', lang, { base });
     return destinationId ? `${place} ${tf('resume.selectedDestination', lang, { destination: baseById(destinationId).name[lang] })}` : place;
   }
   render(lang: Lang) {

@@ -424,11 +424,15 @@ test('saved mission names the landing, surface or planned destination', async ()
     { lang: 'ja', checkpoint: { ...base, baseId: 'tranquility', phase: 'docking', dock },
       summary: '静かの基地に着陸中です。' },
     { lang: 'my', checkpoint: { ...base, baseId: 'kraken', outpostExplore: true },
-      summary: 'Kraken ကမ်းခြေ ရဲ့ မျက်နှာပြင်ကို လေ့လာနေပါတယ်။' },
+      summary: 'Kraken ကမ်းခြေ ရဲ့ မျက်နှာပြင်ကို လေ့လာနေပါတယ်။', surface: true },
+    { lang: 'ja', checkpoint: { ...base, baseId: 'tranquility', lunarExplore: true },
+      summary: '静かの基地の地表を探索中です。', surface: true },
+    { lang: 'en', checkpoint: { ...base, baseId: 'jezero', lastLandmarkId: null },
+      summary: 'Exploring the surface at Jezero Dome.', surface: true },
     { lang: 'en', checkpoint: { ...base, view: 'spaceport', destinationId: 'tranquility' },
       summary: 'On the ground at Tanegashima Spaceport. Selected destination: Tranquility Base.' },
   ];
-  for (const { lang, checkpoint, summary } of cases) {
+  for (const { lang, checkpoint, summary, surface } of cases) {
     // Seed supported saved states so the copy can be tested without waiting for approach or landing.
     await page.evaluate(value => localStorage.setItem('gse.mission.v1', JSON.stringify(value)), checkpoint);
     await page.goto(`${baseURL}/?lang=${lang}`, { waitUntil: 'domcontentloaded' });
@@ -443,6 +447,11 @@ test('saved mission names the landing, surface or planned destination', async ()
     });
     const bounds = await continueMission.boundingBox();
     assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 390, 'Continue must fit in landscape');
+    if (surface) {
+      await continueMission.click();
+      await page.waitForURL(url => url.searchParams.get('view') === 'horizon' && url.searchParams.get('base') === checkpoint.baseId);
+      await page.locator('body.horizon').waitFor();
+    }
   }
 });
 
