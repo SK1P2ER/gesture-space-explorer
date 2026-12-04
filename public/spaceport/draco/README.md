@@ -4,6 +4,12 @@ Draco is an open-source library for compressing and decompressing 3D geometric m
 
 [Website](https://google.github.io/draco/) | [GitHub](https://github.com/google/draco)
 
+## Decoder source in this project
+
+`npm ci` and `npm run build` copy the glTF decoder files below from the
+Three.js version in the npm lockfile. The spaceport loads them from
+`/spaceport/draco/` for both Ground and Launch Preview.
+
 ## Contents
 
 This folder contains three utilities:

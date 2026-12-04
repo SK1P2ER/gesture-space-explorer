@@ -3,8 +3,8 @@
   "version": "2.6.0",
   "license": "MIT",
   "scripts": {
-    "postinstall": "node scripts/copy-mediapipe-assets.mjs",
-    "prebuild": "node scripts/copy-mediapipe-assets.mjs && node scripts/validate-spaceport.mjs",
+    "postinstall": "node scripts/copy-mediapipe-assets.mjs && node scripts/copy-draco-assets.mjs",
+    "prebuild": "node scripts/copy-mediapipe-assets.mjs && node scripts/copy-draco-assets.mjs && node scripts/validate-spaceport.mjs",
     "assets:validate": "node scripts/validate-spaceport.mjs",
     "assets:validate:source": "node scripts/validate-spaceport.mjs --source",
     "dev": "vite",
