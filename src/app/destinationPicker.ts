@@ -211,7 +211,13 @@ export class DestinationPicker {
    * The destination flow changed screen: the focus restarts, and a 👍 held across the change owes a release before it
    * can complete the next screen's action. Not tied to any animation or timer: a tap or reduced motion change nothing.
    */
-  screenChanged() { this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.requireRelease(); }
+  screenChanged(afterPractice = false) {
+    this.clearFocus();
+    this.pointerSample = null;
+    this.lastT = null;
+    if (afterPractice) this.hold.requireObservedRelease();
+    else this.hold.requireRelease();
+  }
 
   /** Forget everything, including a 👍 still owed a release (a new page state that owes nothing). */
   reset() { this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.reset(); this.lastSelected = undefined; this.lastHandThumb = false; }
