@@ -121,7 +121,7 @@ export class BaseLighting {
   private envFiltered: THREE.WebGLRenderTarget | null = null;
   private disposed = false;
 
-  constructor(readonly group: THREE.Group, readonly opts: LightingOptions, private readonly extent: number) {
+  constructor(readonly group: THREE.Group, readonly opts: LightingOptions, private readonly extent: number, private readonly airless = false, titan = false) {
     for (const l of [this.sun, this.fill]) {
       l.layers.set(BASE_LAYER); // lights only the base's pass
       group.add(l);
@@ -133,10 +133,12 @@ export class BaseLighting {
       this.sun.shadow.mapSize.set(opts.shadowSize, opts.shadowSize);
       this.sun.shadow.bias = -0.0004;
       this.sun.shadow.normalBias = 0.02;
+    }
+    if (opts.shadows && !airless) {
       const envTarget = new THREE.WebGLCubeRenderTarget(opts.envSize, { type: THREE.HalfFloatType });
       this.envTarget = envTarget;
       this.envCamera = new THREE.CubeCamera(0.1, 10, envTarget);
-      this.envDome = new THREE.Mesh(new THREE.SphereGeometry(5, 24, 12), makeSkyMaterial(true));
+      this.envDome = new THREE.Mesh(new THREE.SphereGeometry(5, 24, 12), makeSkyMaterial(true, titan));
       this.envScene.add(this.envDome);
     }
   }
@@ -150,16 +152,23 @@ export class BaseLighting {
     const g = this.group;
     g.updateWorldMatrix(true, false);
     const up = sun.y > -0.02;
-    const golden = goldenness(elevation, night);
+    const golden = this.airless ? 0 : goldenness(elevation, night);
     this.sun.intensity = up ? sunIntensity(rAU, dust) * THREE.MathUtils.smoothstep(elevation, -1, 3) * (1 + 0.2 * golden) : 0;
-    this.sun.color.lerpColors(SUN_DAY, SUN_LOW, golden);
+    if (this.airless) this.sun.color.setHex(0xffffff);
+    else this.sun.color.lerpColors(SUN_DAY, SUN_LOW, golden);
     // A night-first entry has no cached map yet. Do not bind a shadow sampler
     // until sunlight makes the normal cache-update path initialize that map.
     this.sun.castShadow = this.opts.shadows && this.sun.intensity > 0;
-    this.fill.intensity = fillIntensity(dust, night, elevation);
-    // Day's dusty fill → warm in the golden hour → cool skyglow at night.
-    this.fill.color.lerpColors(FILL_SKY_DAY, FILL_SKY_GOLDEN, golden).lerp(FILL_SKY_NIGHT, night);
-    this.fill.groundColor.lerpColors(FILL_GROUND_DAY, FILL_GROUND_GOLDEN, golden).lerp(FILL_GROUND_NIGHT, night);
+    if (this.airless) {
+      this.fill.intensity = 0.28;
+      this.fill.color.setHex(0xb3c4da);
+      this.fill.groundColor.setHex(0x5c6472);
+    } else {
+      // Day's dusty fill → warm in the golden hour → cool skyglow at night.
+      this.fill.intensity = fillIntensity(dust, night, elevation);
+      this.fill.color.lerpColors(FILL_SKY_DAY, FILL_SKY_GOLDEN, golden).lerp(FILL_SKY_NIGHT, night);
+      this.fill.groundColor.lerpColors(FILL_GROUND_DAY, FILL_GROUND_GOLDEN, golden).lerp(FILL_GROUND_NIGHT, night);
+    }
     const scale = g.getWorldScale(this.scaleV).x;
     let redraw = false;
     if (this.opts.shadows && this.sun.intensity > 0) {

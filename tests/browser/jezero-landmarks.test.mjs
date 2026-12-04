@@ -74,6 +74,7 @@ test('Jezero landmark progress and selected Explore view survive Continue', asyn
   const { context, page, errors } = await open('base=jezero&lang=en');
   try {
     await direct(page);
+    await openList(page);
     for (const id of IDS) await page.locator(`#landmark-${id}`).click();
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('gse.mission.v1'))?.lastLandmarkId === 'dish');
     const progress = () => page.evaluate(() => ({
@@ -93,7 +94,8 @@ test('Jezero landmark progress and selected Explore view survive Continue', asyn
     await context.close();
   }
 });
-/** Open the Landmarks list if it is folded (phones start folded). */
+
+/** Open the Field Guide, which starts folded on entry. */
 async function openList(page, tap = false) {
   if (await listOpen(page)) return;
   await (tap ? page.locator('#explore-landmarks').tap() : page.locator('#explore-landmarks').click());
@@ -154,6 +156,7 @@ test('(a) switching landmarks keeps the ORIGINAL return pose; Back to overview r
   const { page, context, errors } = await open('base=jezero&lang=en');
   try {
     await direct(page);
+    assert.equal(await listOpen(page), false, 'desktop: the Field Guide starts folded');
     // A look of the person's own first (turned, tilted, stepped closer), so the original is not just the default.
     await page.evaluate(() => { window.__app.bus.emit({ type: 'rotate', dx: 0.6, dy: -0.12 }); window.__app.bus.emit({ type: 'zoom', factor: 0.8 }); });
     const original = await settle(page);

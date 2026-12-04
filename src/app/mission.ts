@@ -5,6 +5,8 @@ import type { Intent } from '../intents';
 import { nextInSystem } from '../navigation';
 import type { CameraRig } from '../scene/cameraRig';
 import type { BodyNode } from '../planets/planet';
+import { OUTER_STATION_POSES, isOuterStation } from '../data/baseLayouts/outerStations';
+import { TRANQUILITY_OBSERVATION_POSE } from '../data/baseLayouts/tranquility';
 import { LAYOUTS } from '../scene/baseKit/showcases';
 import { setBaseLayer } from '../scene/baseKit/baseLighting';
 import { padFrame, type BaseNode } from '../scene/bases';
@@ -346,6 +348,7 @@ export class Mission {
     } else if (modes.mode === 'baseView' && this.base.base.id === 'jezero' && this.horizon) {
       snapshot.lastLandmarkId = this.pendingLandmark ?? this.landmarkId;
     }
+    if(modes.mode==='baseView'&&this.horizon&&isOuterStation(this.base.base.id))snapshot.outpostExplore=true;
     return snapshot;
   }
 
@@ -380,6 +383,8 @@ export class Mission {
       modes.go('docking');this.startDock(snapshot.dock.misses, snapshot.dock.fromId);
       const saved=snapshot.dock,dock=this.dock!;
       dock.state={...saved.state};dock.auto=saved.auto;dock.misses=saved.misses;dock.settle=saved.settle;dock.legT=saved.legT;
+    } else if (snapshot.phase === 'base' && snapshot.outpostExplore && isOuterStation(snapshot.baseId)) {
+      this.toggleHorizon();
     }
   }
 
@@ -395,7 +400,11 @@ export class Mission {
   toggleHorizon() {
     if (this.horizon) return this.exitHorizon();
     if (!this.base || !LAYOUTS[this.base.base.id] || this.d.modes.mode !== 'baseView') return;
-    this.horizon = { yaw: Math.PI / 2 - 0.25, pitch: 0.04, distance: 2.1, centre: new THREE.Vector3(), height: 0.055 }; // south of the base, clear of the panels
+    const id = this.base.base.id;
+    const pose = id === 'tranquility' ? TRANQUILITY_OBSERVATION_POSE :
+      isOuterStation(id) ? OUTER_STATION_POSES[id] :
+        { yaw: Math.PI / 2 - 0.25, pitch: 0.04, distance: 2.1, centre: [0, 0, 0] as const, height: 0.055 };
+    this.horizon = { ...pose, centre: new THREE.Vector3(...pose.centre) };
     this.landmarkId = this.landmarkReturn = this.landmarkFrame = null; // every Explore session starts without a landmark
     // Start from where the camera is now, in the base's frame, and glide down from there.
     const g = this.base.group;
@@ -416,7 +425,7 @@ export class Mission {
    * local sunset, and the horizon view opens looking across the light: long shadows, warm walls.
    */
   goToGoldenHour() {
-    if (!this.base || !LAYOUTS[this.base.base.id]) return;
+    if (this.base?.base.id !== 'jezero') return;
     const golden = this.d.goldenHour(this.base);
     if (!golden) return this.d.flash(t('noSunset', this.d.state.lang));
     this.d.clock.jumpTo(golden.ms);

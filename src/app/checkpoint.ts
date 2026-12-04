@@ -1,4 +1,5 @@
 import {BASES} from '../data/bases';
+import {isOuterStation} from '../data/baseLayouts/outerStations';
 import {MIN_TIME,MAX_TIME} from '../sim/clock';
 import type {DockingState} from '../sim/docking';
 import type {Lang} from '../data/bodies';
@@ -13,6 +14,7 @@ export interface MissionCheckpoint {
   jezeroTrip?:JezeroTrip;
   /** A landmark or the wide view when exploring Jezero. Older checkpoints omit it. */
   lastLandmarkId?: LandmarkId | null;
+  outpostExplore?:boolean;
   trip?:{fromId:string;toId:string;elapsed:number;seconds:number;km:number;fuel:number;lander:boolean};
   dock?:{state:DockingState;auto:boolean;misses:number;settle:number;legT:number;fromId?:string};
 }
@@ -29,6 +31,7 @@ export function parseCheckpoint(raw:string|null):MissionCheckpoint|null {
       const trip=parseJezeroTrip(s.jezeroTrip);
       if(trip)s.jezeroTrip=trip;else delete s.jezeroTrip;
     }
+    if(s.outpostExplore!==undefined&&(typeof s.outpostExplore!=='boolean'||s.phase!=='base'||!isOuterStation(s.baseId)))return null;
     if(s.phase==='travel') {
       const t=s.trip;
       if(!t||!validBase(t.fromId)||!validBase(t.toId)||t.fromId===t.toId||s.baseId!==t.fromId||s.destinationId!==t.toId||!finite(t.seconds,1,600)||!finite(t.elapsed,0,t.seconds)||!finite(t.km,0,1e12)||!finite(t.fuel,0,1)||typeof t.lander!=='boolean')return null;
