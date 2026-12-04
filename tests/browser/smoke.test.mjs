@@ -403,6 +403,13 @@ test('Tanegashima → Tranquility: Picker, flight resume, landing and Return to 
 test('saved mission names the landing, surface or planned destination', async () => {
   await open({ phone: true, viewport: { width: 844, height: 390 } });
   await page.addInitScript(() => {
+    // The previous mission can save on pagehide. Seed the next case after
+    // navigation, before the app reads its checkpoint.
+    const fixture = sessionStorage.getItem('resume-test-fixture');
+    if (fixture) {
+      localStorage.setItem('gse.mission.v1', fixture);
+      sessionStorage.removeItem('resume-test-fixture');
+    }
     // Capture the initial card at insertion, before its per-frame render can fill it in.
     const observer = new MutationObserver(() => {
       const offer = document.getElementById('resume-mission');
@@ -434,7 +441,7 @@ test('saved mission names the landing, surface or planned destination', async ()
   ];
   for (const { lang, checkpoint, summary, surface } of cases) {
     // Seed supported saved states so the copy can be tested without waiting for approach or landing.
-    await page.evaluate(value => localStorage.setItem('gse.mission.v1', JSON.stringify(value)), checkpoint);
+    await page.evaluate(value => sessionStorage.setItem('resume-test-fixture', JSON.stringify(value)), checkpoint);
     await page.goto(`${baseURL}/?lang=${lang}`, { waitUntil: 'domcontentloaded' });
     const continueMission = page.locator('#resume-mission-continue');
     await continueMission.waitFor({ state: 'visible' });
