@@ -10,6 +10,7 @@ The `CI` workflow runs for pull requests and pushes to `main` and `hotfix/**`. T
 |---|---|---|
 | `check (typecheck, unit tests, build)` | On every CI run | Installs dependencies from the lockfile, then runs TypeScript checks, unit tests, and the production build. |
 | `smoke (browser, production build)` | After `check` passes | Builds the app and installs Chromium, then runs production browser smoke and the hidden-tab camera lifecycle case. |
+| `physics (consume Jolt WASM artifact)` | After the physics build and tests pass | Downloads the matched `jolt-physics-wasm` artifact from the build job and runs the bridge smoke test on a fresh Node.js runner. |
 | `physics (Emscripten/Jolt integration)` | On every CI run | Builds the WASM module with the pinned Emscripten SDK, runs the bridge smoke test, and checks the Jolt lifecycle and memory stability. |
 | `native (rebuild normal-map WASM)` | On every CI run | Rebuilds the normal-map kernel with pinned LLVM, compares it to the shipped file by SHA-256, runs the kernel and worker tests, and uploads the rebuilt `normal-map-wasm` artifact. |
 
