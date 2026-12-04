@@ -38,4 +38,4 @@ void normal_map(const float* height, unsigned char* output, int size, double str
     }
   }
 }
-}
+}  // extern "C"
