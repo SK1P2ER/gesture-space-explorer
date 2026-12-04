@@ -314,3 +314,11 @@ body.horizon:not(.mission-active) #gesture-flash { top: calc(var(--explore-botto
   #mission-overlay.explore .restore-time:not([hidden]) { animation: explore-hint-in .25s ease-out; }
 }
 @keyframes explore-hint-in { from { opacity: 0; } to { opacity: 1; } }
+#mission-overlay.explore .moon-explore-return { background: #9fe3f5; border-color: #9fe3f5; color: #102a43; font-weight: 700; }
+#mission-overlay.explore .moon-explore-return:hover { background: #c1effb; }
+#mission-overlay.explore .moon-explore-actions { display: grid; gap: 6px; }
+#mission-overlay.explore .moon-explore-actions:has(> button + button) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#mission-overlay.explore .moon-observations { margin-block: 8px 6px; }
+#mission-overlay.explore .moon-observation-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+#mission-overlay.explore .moon-observation-row:has(.moon-postcard-action:not([hidden])) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#mission-overlay.explore .moon-observation-row .explore-landmark { min-width: 0; overflow-wrap: anywhere; }

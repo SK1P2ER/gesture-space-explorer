@@ -1,3 +1,4 @@
+import { MOON_OBSERVATION_IDS, MOON_OBSERVATION_NAME, type MoonObservationId } from '../app/moonObservations';
 import type { Lang } from '../data/bodies';
 import type { SteerSensitivity } from '../gestures/steer';
 import type { SkyReport } from '../app/baseSky';
@@ -26,7 +27,8 @@ export interface OverlayView {
   /** The horizon view: the sky's numbers, and the way back up. */
   horizon: SkyReport | null;
   /** Exploring a base on foot (the horizon view): its name and world, how many looks so far, and whether a hand drives. */
-  explore?: { base: string; body: string; looks: number; hand: boolean; time?: ExploreTime | null; landmarks?: ExploreLandmarks | null } | null;
+  explore?: { base: string; body: string; looks: number; hand: boolean; time?: ExploreTime | null; landmarks?: ExploreLandmarks | null;
+    moonObservation?: MoonObservationId | null; lunarReturn?: boolean; passportReturn?: boolean } | null;
 }
 
 /** The Explore Landmarks list's state (Jezero): the framed landmark, and whether Back to overview has a pose to return to. */
@@ -46,6 +48,7 @@ const PRESET_LABEL: Record<TimePreset, StringKey> = { day: 'preset.day', golden:
 const LANDMARK_NAME: Record<LandmarkId, StringKey> = { habitat: 'landmark.habitat', pad: 'landmark.pad', dish: 'landmark.dish' };
 const LANDMARK_INFO: Record<LandmarkId, StringKey> = { habitat: 'landmark.habitatInfo', pad: 'landmark.padInfo', dish: 'landmark.dishInfo' };
 /** Phones (portrait and short landscape, the card's own breakpoints): the Landmarks list starts folded. */
+const MOON_VIEW_INFO = { earth: 'moon.earthInfo', pad: 'moon.padInfo' } as const;
 
 type LookInput = 'touch' | 'mouse' | 'keyboard' | 'hand';
 const LOOK_HINT_SEEN = 'gse.exploreLookHintSeen';
@@ -69,8 +72,12 @@ export class MissionOverlay {
   private landingHeading: HTMLElement | null = null;
 
   /** The explore view, built once per entry and language and updated in place (focus and the open sky list stay). */
-  private explore: { lang: Lang; base: string; body: string; facts: HTMLElement; hint: HTMLElement; live: HTMLElement; looks: number; hintUntil: number; hintKind: LookInput | null; landmarks: boolean } | null = null;
+  private explore: { lang: Lang; base: string; body: string; facts: HTMLElement; hint: HTMLElement; live: HTMLElement; looks: number; hintUntil: number; hintKind: LookInput | null; landmarks: boolean; lunarReturn: boolean; passportReturn: boolean } | null = null;
   private measuredAt = 0;
+  private moonUi: { buttons: HTMLButtonElement[]; detail: HTMLElement; postcard: HTMLButtonElement; selected?: MoonObservationId | null } | null = null;
+  onMoonPostcard: (() => void) | null = null;
+  onPlanLunarReturn: ((button: HTMLButtonElement) => void) | null = null;
+  onReturnToPassport: (() => void) | null = null;
   /** The time group's live parts (built with the explore card). */
   private timeUi: { clock: HTMLElement; current: HTMLElement; buttons: Map<TimePreset, HTMLButtonElement>; restore: HTMLButtonElement; live: HTMLElement; key: string } | null = null;
   /** The Landmarks list's live parts (Jezero; built with the explore card). `selected` undefined: not rendered yet. */
@@ -116,7 +123,7 @@ export class MissionOverlay {
   render(v: OverlayView, lang: Lang, guided = false) {
     if (v.count === null && v.horizon && v.explore) { this.renderExplore(v.horizon, v.explore, lang); return; }
     if (this.explore) {
-      this.explore = null; this.timeUi = null; this.landmarkUi = null; this.landmarksOpen = null; this.last = ''; this.root.classList.remove('explore', 'has-restore'); this.root.removeAttribute('aria-labelledby'); delete this.root.dataset.hint;
+      this.explore = null; this.timeUi = null; this.landmarkUi = null; this.moonUi = null; this.landmarksOpen = null; this.last = ''; this.root.classList.remove('explore', 'has-restore'); this.root.removeAttribute('aria-labelledby'); delete this.root.dataset.hint;
       document.documentElement.style.removeProperty('--explore-bottom');
       // Focus does not stay on a control of the closed card (it would keep the scene's keys, O and Esc, from working).
       if (document.activeElement instanceof HTMLElement && this.root.contains(document.activeElement)) document.activeElement.blur();
@@ -249,7 +256,7 @@ export class MissionOverlay {
    */
   private renderExplore(sky: SkyReport, x: NonNullable<OverlayView['explore']>, lang: Lang, now = performance.now()) {
     let e = this.explore;
-    if (!e || e.lang !== lang || e.base !== x.base || e.body !== x.body || e.landmarks !== !!x.landmarks) {
+    if (!e || e.lang !== lang || e.base !== x.base || e.body !== x.body || e.landmarks !== !!x.landmarks || e.lunarReturn !== !!x.lunarReturn || e.passportReturn !== !!x.passportReturn) {
       const entering = !e;
       const keepOpen = this.root.querySelector<HTMLDetailsElement>('.explore-sky')?.open ?? false;
       const active = document.activeElement;
@@ -315,7 +322,47 @@ export class MissionOverlay {
       const live = mk('p', 'explore-sr'); live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
       const landmarks = x.landmarks ? this.buildLandmarks(lang, mk) : null;
       if (!landmarks) this.landmarkUi = null;
-      this.root.replaceChildren(bar, hint, time, ...(landmarks ? [landmarks] : []), details, live);
+      const moon = x.moonObservation !== undefined ? mk('section', 'moon-observations') : null;
+      this.moonUi = null;
+      if (moon) {
+        moon.setAttribute('role', 'group');
+        moon.setAttribute('aria-label', t('moon.views', lang));
+        const row = mk('div', 'moon-observation-row');
+        const buttons = MOON_OBSERVATION_IDS.map((id) => {
+          const button = mk('button', 'explore-landmark', t(MOON_OBSERVATION_NAME[id], lang));
+          button.type = 'button';
+          button.id = `moon-observation-${id}`;
+          button.addEventListener('click', () => this.emit({ type: 'frameMoonObservation', id }));
+          return button;
+        });
+        const detail = mk('p', 'landmark-detail');
+        detail.setAttribute('role', 'status');
+        const postcard = mk('button', 'explore-landmark moon-postcard-action', t('moon.postcardAction', lang));
+        postcard.type = 'button';
+        postcard.id = 'moon-postcard-create';
+        postcard.hidden = true;
+        postcard.addEventListener('click', () => this.onMoonPostcard?.());
+        row.append(...buttons, postcard);
+        moon.append(row, detail);
+        this.moonUi = { buttons, detail, postcard };
+      }
+      const moonActions = mk('div', 'moon-explore-actions');
+      if (x.passportReturn) {
+        const backToPassport = mk('button', 'landmark-next', t('moon.backToPassport', lang));
+        backToPassport.id = 'moon-explore-back-to-passport';
+        backToPassport.type = 'button';
+        backToPassport.addEventListener('click', () => this.onReturnToPassport?.());
+        moonActions.append(backToPassport);
+      }
+      if (x.lunarReturn) {
+        const returnJourney = mk('button', 'landmark-next moon-explore-return', t('landmark.planReturn', lang));
+        returnJourney.id = 'moon-explore-plan-return';
+        returnJourney.type = 'button';
+        returnJourney.addEventListener('click', () => this.onPlanLunarReturn?.(returnJourney));
+        moonActions.append(returnJourney);
+      }
+      this.root.replaceChildren(bar, hint, time, ...(landmarks ? [landmarks] : []), ...(moon ? [moon] : []),
+        ...(moonActions.childElementCount ? [moonActions] : []), details, live);
       this.timeUi = { clock, current, buttons, restore, live: timeLive, key: '' };
       this.root.setAttribute('aria-labelledby', title.id);
       this.root.setAttribute('aria-live', 'off');
@@ -325,7 +372,7 @@ export class MissionOverlay {
       this.meter = this.altitudeValue = this.autoButton = this.sensitivityButton = this.telemetry = this.alignment = null;
       const show = entering ? !hintSeen() : e!.hintUntil > now;
       e = this.explore = { lang, base: x.base, body: x.body, facts, hint, live, looks: entering ? x.looks : e!.looks,
-        hintUntil: show ? (entering ? now + LOOK_HINT_MS : e!.hintUntil) : 0, hintKind: null, landmarks: !!x.landmarks };
+        hintUntil: show ? (entering ? now + LOOK_HINT_MS : e!.hintUntil) : 0, hintKind: null, landmarks: !!x.landmarks, lunarReturn: !!x.lunarReturn, passportReturn: !!x.passportReturn };
       if (show && entering) markHintSeen(); // once a session: re-entry does not show it again
       if (hadFocus) document.getElementById(hadFocus)?.focus({ preventScroll: true }); // a language change keeps focus
     }
@@ -334,6 +381,15 @@ export class MissionOverlay {
     if (e.facts.dataset.key !== factsKey) { e.facts.replaceChildren(...rows); e.facts.dataset.key = factsKey; }
     this.renderTime(sky, x.time ?? null, lang);
     if (x.landmarks) this.renderLandmarks(x.landmarks, lang);
+    const moon = this.moonUi;
+    if (moon && moon.selected !== x.moonObservation) {
+      moon.selected = x.moonObservation;
+      moon.buttons.forEach((button, index) => button.setAttribute('aria-pressed', String(MOON_OBSERVATION_IDS[index] === moon.selected)));
+      moon.detail.textContent = moon.selected ? t(MOON_VIEW_INFO[moon.selected], lang) : '';
+      moon.detail.hidden = !moon.selected;
+      moon.postcard.hidden = !moon.selected || !this.onMoonPostcard;
+      if (moon.selected) e.hintUntil = 0;
+    }
     // Gone after the first look (a drag, wheel, key or hand move the view took) or its time.
     if (x.looks !== e.looks) { e.looks = x.looks; e.hintUntil = 0; }
     const kind: LookInput = x.hand ? 'hand' : this.lastInput;

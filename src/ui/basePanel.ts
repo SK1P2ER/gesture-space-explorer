@@ -201,7 +201,7 @@ export class BasePanel {
   }
 
   private horizonButton(lang: Lang, baseId: string) {
-    const key = baseId === 'tranquility' ? 'lunarStationView' : baseId === 'conamara' ? 'iceStationView' :
+    const key = baseId === 'tranquility' ? 'journey.exploreMoon' : baseId === 'conamara' ? 'iceStationView' :
       baseId === 'kraken' ? 'shoreStationView' : 'horizonView';
     const b = el('button', `🌄 ${t(key, lang)}`, 'chip horizon') as HTMLButtonElement;
     b.type = 'button';
