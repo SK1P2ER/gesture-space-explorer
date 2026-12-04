@@ -50,6 +50,37 @@ it('keeps touch Build grabs, separates pinch from taps, and resets after cancell
   }
 });
 
+describe('a pinch with both fingers at one point', () => {
+  /** The intents from two touches put down at `downX` and the second one moved to `moveX`. */
+  const pinch = (downX: [number, number], moveX: number) => {
+    const events: Intent[] = [];
+    const bus = createIntentBus();
+    bus.on((intent) => events.push(intent));
+    const target = Object.assign(new EventTarget(), { clientWidth: 400, setPointerCapture: vi.fn() }) as unknown as HTMLElement;
+    vi.stubGlobal('window', new EventTarget());
+    const detach = attachKeyboardAndMouse(target, bus, config);
+    const touch = (type: string, pointerId: number, clientX: number) =>
+      target.dispatchEvent(Object.assign(new Event(type), { pointerId, pointerType: 'touch', clientX, clientY: 100 }));
+    try {
+      touch('pointerdown', 1, downX[0]);
+      touch('pointerdown', 2, downX[1]);
+      touch('pointermove', 2, moveX);
+      return events;
+    } finally {
+      detach();
+      vi.unstubAllGlobals();
+    }
+  };
+
+  it('does not zoom by 0 when the fingers start there', () => {
+    expect(pinch([100, 100], 150)).toEqual([]);
+  });
+
+  it('does not zoom by Infinity when the fingers meet there', () => {
+    expect(pinch([100, 150], 100)).toEqual([]);
+  });
+});
+
 describe('← → (and ✌️)', () => {
   it('step through the Sun and the planets, skipping moons', () => {
     const tour: string[] = [];

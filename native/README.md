@@ -2,8 +2,8 @@ The C++ Sobel kernel accelerates normal-map creation for the rocket fallback
 and Jezero's fabric, ribbed metal and solar-cell materials. It does not change
 the Three.js renderer or move small per-frame calls across the Wasm boundary.
 
-`public/native/normal-map-v1.wasm` is committed, so normal install/build needs
-no C++ toolchain or network access. The browser asynchronously initializes it;
+`public/native/normal-map-v1.wasm` ships in the checkout. The app build uses it
+without a C++ toolchain or a separate WASM download. The browser asynchronously initializes it;
 the original JavaScript calculation remains available before initialization or
 when WebAssembly, fetching, or compilation fails.
 
@@ -14,10 +14,19 @@ $env:WASM_CXX = '<llvm>\bin\clang++.exe'
 node scripts/build-native.mjs
 ```
 
-LLVM-MinGW is suitable for native Windows C++, but lacks the Wasm backend.
-The local build script also detects the user installation under
-`~/.codex/toolchains/llvm-wasm-23.1.4`. Toolchain source:
-https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.4
+Without `WASM_CXX`, the script runs `clang++` from PATH. LLVM-MinGW is
+suitable for native Windows C++, but lacks the Wasm backend; the `clang++` in
+emsdk's `upstream/bin` has it. The committed module was built with LLVM 23.1.4
+(https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.4); another
+LLVM version emits different code, so check it with
+`npx vitest run tests/nativeNormalMap.test.ts`, which compares it with the
+JavaScript path.
+
+The `native (rebuild normal-map WASM)` CI job removes the checked-in module,
+rebuilds it from source, and verifies its SHA-256 against the shipped file.
+After the kernel and worker tests pass, the job uploads the rebuilt file as
+`normal-map-wasm`. To test those bytes on a Preview, download that run’s
+artifact into `public/native/` before building the Preview.
 
 The freestanding module has no JavaScript or WASI imports, no threads, and no
 SharedArrayBuffer requirement. Each call copies its output so subsequent calls

@@ -68,6 +68,35 @@ async function openByKeyboard(page) {
   return page.evaluate(() => window.__atOpen);
 }
 const press = async (page, sel, touch) => { const l = page.locator(sel); if (touch) await l.tap(); else await l.click(); };
+
+test('normal Launch Preview loads the SPCE-LINE arrival and opens Boarding detail from Overview', async () => {
+  const { context, page, errors } = await openGround('desk', 'en', { reducedMotion: 'reduce' });
+  try {
+    const vehicle = page.waitForResponse((response) => new URL(response.url()).pathname === '/spaceport/spce-line.glb');
+    const passengers = page.waitForResponse((response) => new URL(response.url()).pathname === '/spaceport/spce-line-passengers.glb');
+    const [vehicleResponse, passengersResponse] = await Promise.all([vehicle, passengers, openByKeyboard(page)]);
+    assert.ok(vehicleResponse.ok() && passengersResponse.ok());
+    assert.deepEqual(await viewer(page, () => {
+      const arrival = window.__app.spaceport.viewer.spceLine;
+      return { vehicle: arrival?.hasVehicle, passengers: arrival?.hasPassengers };
+    }), { vehicle: true, passengers: true });
+
+    const dialog = page.locator('#spaceport-view');
+    const boarding = dialog.locator('[data-ui="spaceport-boarding"]');
+    assert.equal(await dialog.getAttribute('data-camera'), 'overview');
+    assert.equal(await boarding.isVisible(), true);
+    await boarding.click();
+    await page.waitForFunction(() => document.querySelector('#spaceport-view')?.dataset.camera === 'boarding');
+    assert.equal(await boarding.getAttribute('aria-pressed'), 'true');
+    await boarding.click();
+    await page.waitForFunction(() => document.querySelector('#spaceport-view')?.dataset.camera === 'terminal');
+    assert.equal(await boarding.getAttribute('aria-pressed'), 'false');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 /** The dock's and bar's control rectangles, to show camera motion never moves them. */
 const controls = (page) => page.evaluate(() => {
   const out = {};

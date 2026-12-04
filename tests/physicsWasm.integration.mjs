@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
-const moduleUrl = pathToFileURL(resolve('public/physics/gse_physics.js'));
+const artifactDir = process.argv[2] ?? 'public/physics';
+const moduleUrl = pathToFileURL(resolve(artifactDir, 'gse_physics.js'));
 const { default: createModule } = await import(moduleUrl.href);
-const wasmUrl = pathToFileURL(resolve('public/physics/gse_physics.wasm')).href;
+const wasmUrl = pathToFileURL(resolve(artifactDir, 'gse_physics.wasm')).href;
 const module = await createModule({ locateFile: () => wasmUrl });
 
 assert.equal(module.physicsAbiVersion(), 3);

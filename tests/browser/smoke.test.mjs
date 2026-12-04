@@ -45,7 +45,7 @@ afterEach(async () => {
  * A fresh browser on the app. `camera`: 'denied' (keyboard mode), or 'fake' (Chromium's fake camera,
  * every stream kept in window.__cameraStreams). Quality starts on Low unless `storage` says otherwise.
  */
-async function open({ path = '/', camera = 'denied', viewport = { width: 1100, height: 760 }, phone = false, storage = {}, savedLanguage = "en", setup, permissions = [] } = {}) {
+async function open({ path = '/', camera = 'denied', delayFirstCamera = false, viewport = { width: 1100, height: 760 }, phone = false, storage = {}, savedLanguage = "en", setup, permissions = [] } = {}) {
   browser = await chromium.launch({ headless: true, args: camera === 'fake' ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] : [] });
   // A protected Vercel preview lets automation in with its bypass secret (Deployment Protection).
   const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
@@ -59,7 +59,7 @@ async function open({ path = '/', camera = 'denied', viewport = { width: 1100, h
   problems = [];
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
   page.on('response', (r) => { if (r.status() >= 400 && !page.__expectedFailure?.(r.url())) problems.push(`${r.status()} ${r.url()}`); });
-  await page.addInitScript(({ camera, storage, savedLanguage }) => {
+  await page.addInitScript(({ camera, delayFirstCamera, storage, savedLanguage }) => {
     localStorage.setItem('gse.quality', 'low');
     localStorage.setItem('gse.passport', JSON.stringify({ jezero: Date.UTC(2026, 0, 1), tranquility: Date.UTC(2026, 0, 1) }));
     // These checks read English messages: a saved English preference (a new visit defaults to Japanese). A test's own
@@ -67,14 +67,19 @@ async function open({ path = '/', camera = 'denied', viewport = { width: 1100, h
     if (savedLanguage) localStorage.setItem('gse.lang', savedLanguage);
     for (const [k, v] of Object.entries(storage)) localStorage.setItem(k, v);
     window.__cameraStreams = [];
+    window.__cameraAsks = 0;
     const acquire = navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async (constraints) => {
+      window.__cameraAsks++;
       if (camera === 'denied') throw new DOMException('Smoke test: camera denied', 'NotAllowedError');
+      if (delayFirstCamera && window.__cameraAsks === 1) {
+        await new Promise((resolve) => { window.__allowFirstCamera = resolve; });
+      }
       const stream = await acquire(constraints);
       window.__cameraStreams.push(stream);
       return stream;
     };
-  }, { camera, storage, savedLanguage });
+  }, { camera, delayFirstCamera, storage, savedLanguage });
   await setup?.(page);
   await page.goto(`${baseURL}${path}`, { waitUntil: 'domcontentloaded' });
 }
@@ -86,12 +91,108 @@ async function sceneFocus() {
 }
 const atJezero = () => page.waitForFunction(() => !document.querySelector('#base-panel').hidden && /Jezero/.test(document.querySelector('#base-panel h2')?.textContent ?? ''));
 
+/** Waits for the AstroLife shell's screen heading to match. */
+const heading = (pattern) => page.waitForFunction((source) => new RegExp(source).test(document.querySelector('#shell h2')?.textContent ?? ''), pattern.source);
+
 test('starts in keyboard mode without a camera, with its version and no errors', async () => {
-  await open();
+  const requested = [];
+  await open({ setup: (p) => p.on('request', (r) => requested.push(new URL(r.url()).pathname)) });
   await statusKind('keyboard');
   assert.match(await text('#status'), /Keyboard mode/);
   assert.equal(await text('#version'), `v${version}`);
   assert.equal(await page.locator('#hand-control').isVisible(), true); // the camera can be retried
+  // Without ?flags=astrolife the AstroLife shell is neither on the page nor downloaded.
+  assert.equal(await page.locator('#shell, #to-hub').count(), 0);
+  assert.deepEqual(requested.filter((path) => /\/shell[.-]/.test(path)), []);
+});
+
+test('the picker stays open through phone rotation and ground download completion until Back', async () => {
+  const model = '**/spaceport/tanegashima-m03.glb';
+  const download = Promise.withResolvers();
+  try {
+    await open({ path: '/?site=ground&base=tanegashima&lang=en', phone: true, viewport: { width: 390, height: 844 },
+      setup: p => p.route(model, async route => {
+        await download.promise;
+        await route.continue();
+      }),
+    });
+    await page.locator('#scene[data-site-detail="loading"]').waitFor({ state: 'attached' });
+    await page.locator('#picker-open').click();
+    const select = page.locator('#destination-picker .picker-card[data-screen="select"]');
+    await select.waitFor();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForFunction(() => matchMedia('(orientation: landscape)').matches);
+    download.resolve();
+    await page.locator('#scene[data-site-detail="ready"]').waitFor({ state: 'attached' });
+    assert.equal(await select.isVisible(), true, 'finishing the ground download must leave the open picker visible');
+    assert.equal(await page.locator('#mission-overlay').isVisible(), false, 'rotation and download completion must not launch');
+    await select.locator('.picker-back').tap();
+    await page.locator('#spaceport-ground-canvas').waitFor();
+    assert.equal(await select.isVisible(), false);
+  } finally {
+    download.resolve();
+    await page?.unroute(model);
+  }
+});
+
+test('Jezero return: a mobile passenger can rotate, auto-land at Tanegashima, and keep one trip', async () => {
+  await open({ path: '/?base=jezero&lang=my', phone: true, viewport: { width: 393, height: 663 } });
+  await page.locator('#base-panel').waitFor();
+  const plan = page.locator('#plan-tanegashima-return');
+  if (!await plan.isVisible()) await page.locator('.base-sheet-handle').tap();
+  await plan.tap();
+  await page.locator('.picker-card[data-screen="select"] .picker-confirm').tap();
+  await page.locator('.picker-card[data-screen="confirm"] .picker-confirm').tap();
+  await page.locator('.flight-card .skip').tap();
+  await page.locator('[data-landing-stage="approach"]').waitFor({ timeout: 90000 });
+  await page.setViewportSize({ width: 944, height: 340 });
+  await page.locator('.auto-land').tap();
+  await page.locator('[data-landing-stage="descent"]').waitFor();
+  await page.locator('#journey-explore').waitFor({ timeout: 90000 });
+  await page.locator('#journey-explore').tap();
+  await page.locator('#spaceport-ground-canvas').waitFor();
+  await page.locator('#journey-arrival').waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('gse.jezero.trip.')).length), 1);
+});
+
+for (const baseId of ['conamara', 'kraken']) {
+  test(`Station save: Continue restores the ${baseId} surface and returning to orbit clears it`, async () => {
+    const checkpoint = { version: 1, savedAt: Date.now(), time: Date.UTC(2026, 0, 1), lang: 'en', baseId,
+      destinationId: null, stacked: true, fuel: 0, phase: 'base', outpostExplore: true, view: 'globe' };
+    await open({ path: `/?base=${baseId}&lang=en`, phone: true, storage: { 'gse.mission.v1': JSON.stringify(checkpoint) } });
+    await page.locator('#resume-mission-continue').tap();
+    await page.locator('#return-orbit').tap();
+    await page.waitForFunction(id => {
+      const saved = JSON.parse(localStorage.getItem('gse.mission.v1'));
+      return saved?.baseId === id && saved.outpostExplore === undefined;
+    }, baseId);
+    await page.locator('#return-orbit').waitFor({ state: 'hidden' });
+  });
+}
+
+test('Passport reopens Jezero and Moon records from the previous production build', async () => {
+  const jezero = { id: 'saved-jezero', outbound: true, landmarks: ['habitat'], arrivedAt: Date.UTC(2026, 10, 4) };
+  const moon = { id: 'saved-moon', observed: true, observations: ['earth'], arrivedAt: Date.UTC(2026, 10, 5) };
+  await open({ storage: {
+    'gse.jezero.latestTrip': JSON.stringify(jezero),
+    ['gse.jezero.trip.' + jezero.id]: JSON.stringify(jezero),
+    ['gse.moon.trip.' + moon.id]: JSON.stringify(moon),
+  } });
+  await page.locator('#passport').click();
+  const jezeroEntry = page.locator('#passport-panel details[data-trip-id="saved-jezero"]');
+  const moonEntry = page.locator('#passport-panel details[data-trip-id="saved-moon"]');
+  await moonEntry.locator('summary').click();
+  await moonEntry.getByRole('button', { name: 'Earth View', exact: true }).click();
+  await page.locator('#moon-observation-earth[aria-pressed="true"]').waitFor();
+  await page.locator('#moon-postcard-create').click();
+  await page.locator('#moon-postcard-download[href^="blob:"]').waitFor();
+  await page.locator('#moon-postcard .postcard-close').click();
+  await page.locator('#moon-explore-back-to-passport').click();
+  assert.equal(await moonEntry.getAttribute('open'), '');
+  assert.equal(await jezeroEntry.count(), 1, 'the legacy latest trip and its archive entry share one Passport record');
+  await jezeroEntry.locator('summary').click();
+  await jezeroEntry.locator('.passport-trip-postcard').click();
+  await page.locator('#jezero-postcard-download[href^="blob:"]').waitFor();
 });
 
 test('defaults a first visit to Japanese, while a language link still wins', async () => {
@@ -181,6 +282,16 @@ test('deep links: a shared link opens that base, view, language and moment (paus
   await page.waitForFunction(() => !new URLSearchParams(location.search).has('date'));
 });
 
+test('first visit for user tests: ?reset forgets what this app saved, before the app reads it', async () => {
+  // Saved here: a fixed Low (the suite's default), passport stamps, a weight, and another site's key.
+  await open({ path: '/?reset&body=saturn&lang=en', storage: { 'gse.weightKg': '70', 'other.key': 'kept' } });
+  await statusKind('keyboard');
+  assert.match(await text('#quality'), /Auto/); // not the saved fixed Low
+  assert.equal(new URL(page.url()).search, '?body=saturn'); // a reload keeps the tester's progress
+  assert.deepEqual(await page.evaluate(() => ['gse.quality', 'gse.passport', 'gse.weightKg', 'other.key'].map((k) => localStorage.getItem(k))),
+    [null, null, null, 'kept']);
+});
+
 test('Jezero: V enters the base, M (no moons) keeps it, Escape leaves', async () => {
   await open({ path: '/?body=mars' }); // V itself is under test here, so only the body comes from a link
   await statusKind('keyboard');
@@ -240,7 +351,18 @@ test('Tanegashima → Tranquility: Picker, flight resume, landing and Return to 
   await page.reload({ waitUntil: 'domcontentloaded' });
   const resume = page.getByRole('button', { name: 'Continue mission' });
   await resume.waitFor({ state: 'visible' });
-  assert.match(await page.locator('#resume-mission').textContent(), /Tranquility Base/);
+  const resumeSummary = page.locator('#resume-mission-summary');
+  assert.equal(await resumeSummary.textContent(), 'In flight to Tranquility Base.');
+  for (const [lang, title, summary] of [
+    ['my', 'သိမ်းထားသော ခရီး', 'Tranquility စခန်း သို့ ပျံသန်းနေဆဲပါ။'],
+    ['ja', '保存したミッション', '静かの基地へ飛行中です。'],
+    ['en', 'Saved mission', 'In flight to Tranquility Base.'],
+  ]) {
+    await page.keyboard.press('l');
+    await page.locator(`html[lang="${lang}"]`).waitFor();
+    assert.equal(await page.locator('#resume-mission').getAttribute('aria-label'), title);
+    assert.equal(await resumeSummary.textContent(), summary);
+  }
   await resume.click();
   await flight.waitFor({ state: 'visible' });
   assert.match(await flight.textContent(), /Tranquility Base/);
@@ -257,21 +379,87 @@ test('Tanegashima → Tranquility: Picker, flight resume, landing and Return to 
   const autoLand = page.getByRole('button', { name: /Auto-land/ });
   await autoLand.waitFor({ state: 'visible' });
   if ((await autoLand.getAttribute('aria-pressed')) !== 'true') await autoLand.click();
-  const base = page.locator('#base-panel h2', { hasText: 'Tranquility Base' });
-  await base.waitFor({ state: 'visible', timeout: 60000 });
-  await page.getByRole('button', { name: /Visit the lunar observation deck/ }).click();
+  const arrival = page.locator('#journey-arrival');
+  await arrival.getByRole('heading', { name: 'Tranquility Base', exact: true }).waitFor({ timeout: 60000 });
+  await arrival.getByRole('button', { name: 'Explore Tranquility Base', exact: true }).click();
   const returnToOrbit = page.getByRole('button', { name: /Return to orbit/ });
   await returnToOrbit.waitFor({ state: 'visible' });
-  assert.match(await page.locator('#explore-title').textContent(), /Tranquility Base/);
+  assert.match(await page.locator('#explore-title').textContent(), /Lunar observation deck/);
+  await page.getByRole('button', { name: 'Earth View', exact: true }).waitFor();
   await page.waitForURL(url => url.searchParams.get('view') === 'horizon');
   await returnToOrbit.click();
+  const base = page.locator('#base-panel h2', { hasText: 'Tranquility Base' });
   await base.waitFor({ state: 'visible' });
   await page.waitForURL(url => url.searchParams.get('base') === 'tranquility' && !url.searchParams.has('view'));
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await resume.waitFor({ state: 'visible' });
+  assert.equal(await resumeSummary.textContent(), 'At Tranquility Base.');
   await resume.click();
   await base.waitFor({ state: 'visible' });
   assert.equal(await returnToOrbit.isVisible(), false, 'Continue must stay in orbit after returning from the surface');
   assert.equal(new URL(page.url()).searchParams.has('view'), false);
+});
+
+test('saved mission names the landing, surface or planned destination', async () => {
+  await open({ phone: true, viewport: { width: 844, height: 390 } });
+  await page.addInitScript(() => {
+    // The previous mission can save on pagehide. Seed the next case after
+    // navigation, before the app reads its checkpoint.
+    const fixture = sessionStorage.getItem('resume-test-fixture');
+    if (fixture) {
+      localStorage.setItem('gse.mission.v1', fixture);
+      sessionStorage.removeItem('resume-test-fixture');
+    }
+    // Capture the initial card at insertion, before its per-frame render can fill it in.
+    const observer = new MutationObserver(() => {
+      const offer = document.getElementById('resume-mission');
+      if (!offer) return;
+      window.initialResumeOffer = {
+        label: offer.getAttribute('aria-label'),
+        summary: offer.querySelector('#resume-mission-summary').textContent,
+        buttons: [...offer.querySelectorAll('button')].map(button => button.textContent),
+      };
+      observer.disconnect();
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
+  const base = { version: 1, savedAt: Date.now(), time: Date.UTC(2026, 11, 3),
+    lang: 'en', baseId: 'cape', destinationId: null, phase: 'base', stacked: true, fuel: 1 };
+  const dock = { state: { x: 0, z: 0, alt: 1, vx: 0, vz: 0, t: 0, outcome: null },
+    auto: false, misses: 0, settle: 0, legT: 0 };
+  const cases = [
+    { lang: 'ja', checkpoint: { ...base, baseId: 'tranquility', phase: 'docking', dock },
+      summary: '静かの基地に着陸中です。' },
+    { lang: 'my', checkpoint: { ...base, baseId: 'kraken', outpostExplore: true },
+      summary: 'Kraken ကမ်းခြေ ရဲ့ မျက်နှာပြင်ကို လေ့လာနေပါတယ်။', surface: true },
+    { lang: 'ja', checkpoint: { ...base, baseId: 'tranquility', lunarExplore: true },
+      summary: '静かの基地の地表を探索中です。', surface: true },
+    { lang: 'en', checkpoint: { ...base, baseId: 'jezero', lastLandmarkId: null },
+      summary: 'Exploring the surface at Jezero Dome.', surface: true },
+    { lang: 'en', checkpoint: { ...base, view: 'spaceport', destinationId: 'tranquility' },
+      summary: 'On the ground at Tanegashima Spaceport. Selected destination: Tranquility Base.' },
+  ];
+  for (const { lang, checkpoint, summary, surface } of cases) {
+    // Seed supported saved states so the copy can be tested without waiting for approach or landing.
+    await page.evaluate(value => sessionStorage.setItem('resume-test-fixture', JSON.stringify(value)), checkpoint);
+    await page.goto(`${baseURL}/?lang=${lang}`, { waitUntil: 'domcontentloaded' });
+    const continueMission = page.locator('#resume-mission-continue');
+    await continueMission.waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#resume-mission-summary').textContent(), summary);
+    assert.equal(await page.locator('#resume-mission').getAttribute('aria-describedby'), 'resume-mission-summary');
+    assert.deepEqual(await page.evaluate(() => window.initialResumeOffer), {
+      label: await page.locator('#resume-mission').getAttribute('aria-label'),
+      summary,
+      buttons: await page.locator('#resume-mission button').allTextContents(),
+    });
+    const bounds = await continueMission.boundingBox();
+    assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 390, 'Continue must fit in landscape');
+    if (surface) {
+      await continueMission.click();
+      await page.waitForURL(url => url.searchParams.get('view') === 'horizon' && url.searchParams.get('base') === checkpoint.baseId);
+      await page.locator('body.horizon').waitFor();
+    }
+  }
 });
 
 test('Builder (?flags=build): opens at Jezero and closes again', async () => {
@@ -393,4 +581,273 @@ test('guided prototype: Burmese passenger review, destination and automatic laun
   assert.equal(await page.locator('#guided-mission').isVisible(),true);
   const gap=await page.evaluate(()=>document.querySelector('#mission-hud').getBoundingClientRect().top-document.querySelector('header.hud').getBoundingClientRect().bottom);
   assert.ok(gap>=0,`guided header overlaps mission HUD by ${-gap}px`);
+});
+
+test('AstroLife (?flags=astrolife): the hub opens first, and the camera waits for the explorer and stops for the hub', async () => {
+  const checkpoint = JSON.stringify({
+    version: 1, savedAt: Date.now(), time: Date.now(), lang: 'en',
+    baseId: 'cape', destinationId: 'jezero', stacked: false, fuel: 1, phase: 'base',
+  });
+  await open({ path: '/?flags=astrolife', camera: 'fake', storage: { 'gse.mission.v1': checkpoint } });
+  await page.locator('#shell h2').waitFor();
+  assert.match(await text('#shell h2'), /Where to next/);
+  assert.match(await text('#shell .shell-notice'), /fictional simulation/);
+  // Behind the shell the scene takes no shortcuts: → would change the planet, V would fly to a base.
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('v');
+  await frames(10);
+  assert.equal(await page.evaluate(() => window.__cameraAsks), 0, 'no camera request before the explorer opens');
+  await page.getByRole('button', { name: 'Open the explorer' }).click();
+  await page.waitForFunction(() => document.querySelector('#shell').hidden && window.__cameraAsks === 1);
+  assert.equal(await text('#focus'), 'Mars'); // the hub's world, and no base entered by the V behind the shell
+  assert.equal(await page.locator('#base-panel').isVisible(), false);
+  await sceneFocus();
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('#focus').textContent === 'Jupiter');
+  // Back to the hub: the camera stops, and the address names no view (a reload opens the hub).
+  await page.locator('#to-hub').click();
+  await page.locator('#shell h2').waitFor();
+  await page.waitForFunction(() => window.__cameraStreams.length > 0 && window.__cameraStreams.every((s) => s.getTracks().every((t) => t.readyState === 'ended')));
+  await page.waitForFunction(() => location.search === '?flags=astrolife');
+  assert.equal(await page.evaluate(() => localStorage.getItem('gse.mission.v1')), checkpoint);
+});
+
+test('AstroLife releases a late camera grant after retry and returning to the hub', async () => {
+  await open({ path: '/?flags=astrolife', camera: 'fake', delayFirstCamera: true });
+  const explorer = page.getByRole('button', { name: 'Open the explorer' });
+  await explorer.click();
+  await page.waitForFunction(() => typeof window.__allowFirstCamera === 'function');
+  await statusKind('keyboard');
+  assert.match(await page.locator('#status').getAttribute('title'), /Camera did not respond/);
+
+  await page.locator('#hand-control').click();
+  await page.waitForFunction(() => window.__cameraAsks === 2 && window.__cameraStreams.length === 1 &&
+    document.querySelector('#preview video').srcObject === window.__cameraStreams[0] &&
+    window.__cameraStreams[0].getVideoTracks()[0].readyState === 'live');
+  await page.locator('#to-hub').click();
+  await heading(/Where to next/);
+  await page.evaluate(() => window.__allowFirstCamera());
+  await page.waitForFunction(() => window.__cameraStreams.length === 2 &&
+    window.__cameraStreams.every(stream => stream.getVideoTracks()[0].readyState === 'ended') &&
+    document.querySelector('#preview video').srcObject === null);
+
+  await explorer.click();
+  await page.waitForFunction(() => window.__cameraAsks === 3 && window.__cameraStreams.length === 3 &&
+    document.querySelector('#preview video').srcObject === window.__cameraStreams[2] &&
+    window.__cameraStreams[2].getVideoTracks()[0].readyState === 'live');
+});
+
+test('AstroLife: the hub, a destination and the list on a phone, in every language, then on to a base', async () => {
+  await open({ path: '/?flags=astrolife', viewport: { width: 390, height: 844 }, phone: true });
+  await heading(/Where to next/);
+  await page.getByRole('button', { name: 'See the journey' }).click();
+  await heading(/^Jezero Dome$/);
+  const facts = await text('#shell .al-facts');
+  assert.match(facts, /fictional/); // the 2126 timetable is made up, and says so
+  assert.match(facts, /real/); // the distance today is not
+  await page.keyboard.press('Escape'); // back a screen
+  await heading(/Where to next/);
+  await page.getByRole('button', { name: 'Destinations', exact: true }).click();
+  await heading(/^Destinations$/);
+  assert.equal(await page.locator('#shell [data-destination]').count(), 4);
+  for (const lang of ['my', 'ja', 'en']) {
+    await page.locator('#shell .shell-bar button').click();
+    await page.waitForFunction((lang) => document.documentElement.lang === lang, lang);
+    assert.equal(await page.locator('#shell-panel').evaluate((p) => p.scrollWidth <= p.clientWidth), true, `no sideways scroll in ${lang}`);
+  }
+  await page.getByRole('button', { name: 'Explore in 3D: Tranquility Base' }).click();
+  await page.waitForFunction(() => document.querySelector('#shell').hidden && /Tranquility/.test(document.querySelector('#base-panel:not([hidden]) h2')?.textContent ?? ''));
+});
+
+test('AstroLife: book Tanegashima → Jezero once, keep it across a reload, then cancel it', async () => {
+  await open({ path: '/?flags=astrolife' });
+  await heading(/Where to next/);
+  await page.getByRole('button', { name: 'See the journey' }).click();
+  await page.getByRole('button', { name: 'Book this journey' }).click();
+  await heading(/Who.s travelling/);
+  await page.getByRole('button', { name: 'Continue' }).click(); // no name yet
+  await page.waitForFunction(() => /Enter a nickname/.test(document.querySelector('#al-name-error:not([hidden])')?.textContent ?? ''));
+  assert.equal(await page.locator('#al-name').getAttribute('aria-invalid'), 'true');
+  await page.locator('#al-name').fill('  Ada   Lovelace ');
+  await page.getByRole('radio', { name: 'Avatar 3' }).check();
+  await page.keyboard.press('Enter'); // the form submits from the keyboard too
+  await heading(/Departure and cabin/);
+  await page.getByRole('radio', { name: /AL216/ }).check();
+  await page.getByRole('radio', { name: /Observation suite/ }).check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await heading(/Check and confirm/);
+  const review = await text('#shell .al-facts');
+  for (const part of [/🌍 Ada Lovelace/, /AL216/, /Observation suite/, /21,000 credits/, /fictional/]) assert.match(review, part);
+  await page.getByRole('button', { name: 'Confirm booking' }).click();
+  await heading(/Your journey/);
+  assert.match(await text('#shell [role="status"]'), /Booking confirmed/);
+  const ref = await text('#shell .al-ref');
+  assert.match(ref, /^AL-[0-9A-HJKMNP-TV-Z]{5}$/);
+  await page.keyboard.press('Escape'); // back goes home, not to the confirm step
+  await heading(/Where to next/);
+  assert.equal(await page.locator(`#shell [data-booking="${ref}"]`).count(), 1);
+  await page.reload({ waitUntil: 'domcontentloaded' }); // kept on the device
+  await page.locator(`#shell [data-booking="${ref}"]`).waitFor();
+  await page.getByRole('button', { name: 'View booking' }).click();
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await page.getByRole('button', { name: /Press again to confirm/ }).click();
+  await page.waitForFunction(() => document.querySelector('#shell .al-status')?.textContent === 'Cancelled');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('gse.astrolife')));
+  assert.deepEqual(saved.bookings.map((b) => [b.ref, b.status, b.traveller.name]), [[ref, 'cancelled', 'Ada Lovelace']]);
+  await page.getByRole('button', { name: 'Destinations', exact: true }).click();
+  await page.getByRole('button', { name: 'Details: Jezero Dome' }).click();
+  await page.getByRole('button', { name: 'Book this journey' }).waitFor(); // nothing under way: Jezero can be booked again
+});
+
+test('AstroLife: check in, the pass’s souvenir link opens as a keepsake, and a hostile link is ignored', async () => {
+  const booking = {
+    ref: 'AL-9NH92', attempt: 'smoke-attempt-01', traveller: { name: 'Ada', avatar: 'a2' }, from: 'cape', to: 'jezero',
+    departure: 'AL216', cabin: 'suite', status: 'confirmed', createdAt: Date.UTC(2026, 9, 30),
+  };
+  await open({
+    path: '/?flags=astrolife', permissions: ['clipboard-read', 'clipboard-write'],
+    storage: { 'gse.astrolife': JSON.stringify({ v: 1, traveller: booking.traveller, bookings: [booking] }) },
+  });
+  await page.getByRole('button', { name: 'View booking' }).click();
+  await page.getByRole('button', { name: 'Check in' }).click();
+  await page.waitForFunction(() => document.querySelector('#shell .al-status')?.textContent === 'Checked in');
+  assert.equal(await page.getByRole('button', { name: 'Check in' }).count(), 0); // checked in once, and no button to do it again
+  assert.equal(await page.locator('#shell .al-pass svg.al-qr title').textContent(), 'Souvenir QR code: opens this pass as a keepsake on any phone');
+  await page.getByRole('button', { name: 'Copy souvenir link' }).click();
+  await page.waitForFunction(() => /Copied/.test(document.querySelector('#shell .al-pass .al-actions')?.textContent ?? ''));
+  const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+  assert.equal(link.search, '?flags=astrolife'); // the pass is only after the #, which never reaches a server
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(link.hash.slice(1))), { souvenir: '1', ref: 'AL-9NH92', nick: 'Ada', av: 'a2', fl: 'AL216', cab: 'suite' });
+
+  await page.goto(link.href); // only the # changes: the open shell picks it up
+  await heading(/^Ada’s journey to Jezero Dome$/);
+  assert.match(await text('#shell .al-pass'), /🛸 Ada/);
+  await page.getByRole('button', { name: 'Plan your own journey' }).click();
+  await heading(/Where to next/);
+  assert.equal(await page.evaluate(() => location.hash), ''); // a reload won't bring the souvenir back
+
+  // Markup in a link is never markup: the whole souvenir is refused, and nothing runs or appears.
+  const hostile = `${baseURL}/?flags=astrolife#souvenir=1&ref=AL-9NH92&nick=${encodeURIComponent('<img src=x onerror="window.__pwned=1">')}&av=a3&fl=AL216&cab=suite`;
+  await page.goto(hostile);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await heading(/Where to next/);
+  assert.deepEqual(await page.evaluate(() => [window.__pwned, document.querySelectorAll('img').length, document.querySelector('#shell').textContent.includes('onerror')]), [undefined, 0, false]);
+});
+
+test('AstroLife: board, fly Tanegashima → Jezero on the 2127 departure, land, earn the stamp once; free roam gets its date back', async () => {
+  const booking = {
+    ref: 'AL-J0RNY', attempt: 'smoke-attempt-02', traveller: { name: 'Ada', avatar: 'a4' }, from: 'cape', to: 'jezero',
+    departure: 'AL216', cabin: 'window', status: 'checkedIn', createdAt: Date.UTC(2026, 9, 30), checkedInAt: Date.UTC(2026, 9, 30, 1),
+  };
+  await open({
+    path: '/?flags=astrolife',
+    storage: { 'gse.astrolife': JSON.stringify({ v: 1, traveller: booking.traveller, bookings: [booking] }), 'gse.autoLand': '1' },
+  });
+  const year = () => page.evaluate(() => /\b(\d{4})\b/.exec(document.querySelector('#timebar .date').textContent)?.[1]);
+  await heading(/Where to next/); // drawn: the time bar has its date
+  const before = await year();
+  assert.match(before, /^20\d\d$/);
+  await page.getByRole('button', { name: 'View booking' }).click();
+  await page.getByRole('button', { name: 'Begin journey' }).click();
+  // The explorer, at the spaceport, with Jezero chosen and the clock on the departure: fiction, and labelled so.
+  await page.waitForFunction(() => document.querySelector('#shell').hidden && /Tanegashima Spaceport/.test(document.querySelector('#base-panel:not([hidden]) h2')?.textContent ?? ''));
+  assert.match(await text('#journey-banner'), /^Simulation AL-J0RNY · Tanegashima Spaceport → Jezero Dome · ready/);
+  assert.equal(await year(), '2127');
+  await page.locator('#base-panel .launch').click();
+  await page.waitForFunction(() => /Jezero/.test(document.querySelector('#mission-overlay')?.textContent ?? ''), null, { timeout: 60000 });
+  await page.waitForFunction(() => /on the way to Jezero Dome/.test(document.querySelector('#journey-banner').textContent));
+  await sceneFocus();
+  await page.keyboard.press('Enter'); // skip ahead to the approach; auto-land takes it down
+  await page.waitForFunction(() => /arrived at Jezero Dome · journey stamp collected/.test(document.querySelector('#journey-banner').textContent), null, { timeout: 90000 });
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('gse.astrolife')).bookings[0]);
+  const done = await saved();
+  assert.equal(done.status, 'completed');
+  assert.ok(done.departedAt <= done.completedAt);
+  // Free roam: leaving the base ends the journey, and the visitor's own date comes back.
+  await sceneFocus();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelector('#journey-banner').hidden);
+  assert.equal(await year(), before);
+  // AstroLife opens on the completed journey; the stamp was earned once.
+  await page.locator('#to-hub').click();
+  await page.waitForFunction(() => /Journey complete/.test(document.querySelector('#shell .al-stamp')?.textContent ?? ''));
+  assert.equal((await saved()).completedAt, done.completedAt);
+});
+
+test('AstroLife: the passport holds the journey stamp, the postcard is a PNG of it, and Forget deletes everything', async () => {
+  const done = {
+    ref: 'AL-P0STC', attempt: 'smoke-attempt-03', traveller: { name: 'Ada', avatar: 'a4' }, from: 'cape', to: 'jezero',
+    departure: 'AL216', cabin: 'suite', status: 'completed', createdAt: Date.UTC(2026, 9, 30),
+    checkedInAt: Date.UTC(2026, 9, 30, 1), departedAt: Date.UTC(2026, 9, 30, 2), completedAt: Date.UTC(2026, 9, 30, 3),
+  };
+  await open({ path: '/?flags=astrolife', storage: { 'gse.astrolife': JSON.stringify({ v: 1, traveller: done.traveller, bookings: [done] }) } });
+  await heading(/Where to next/);
+  await page.getByRole('button', { name: 'Passport', exact: true }).click();
+  await heading(/^🚀 Ada$/);
+  assert.match(await text('#shell .al-lead'), /1 of 4 destinations stamped/);
+  assert.equal(await page.locator('#shell [data-stamp="jezero"]').count(), 1);
+  assert.match(await text('#shell [data-stamp="jezero"]'), /Arrived Mar 15, 2127/); // departure + the 9-day crossing (fiction)
+  await page.locator('#shell [data-stamp="jezero"] button').click();
+  await page.waitForFunction(() => /Journey complete/.test(document.querySelector('#shell .al-stamp')?.textContent ?? ''));
+  await page.getByRole('button', { name: 'Make a postcard' }).click();
+  await page.waitForFunction(() => document.querySelector('#shell .al-postcard img')?.naturalWidth === 1600);
+  assert.equal(await page.locator('#shell .al-postcard img').getAttribute('alt'), 'Postcard from Jezero Dome');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save postcard' }).click()]);
+  assert.equal(download.suggestedFilename(), 'astrolife-postcard-AL-P0STC.png');
+  const png = await readFile(await download.path());
+  assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const { width, height } = await sharp(png).metadata();
+  assert.deepEqual([width, height], [1600, 1000]);
+  // Forget: everything AstroLife kept on this device goes.
+  await page.getByRole('button', { name: 'Passport', exact: true }).click();
+  await page.getByRole('button', { name: 'Forget AstroLife on this device' }).click();
+  await page.getByRole('button', { name: /Press again to confirm/ }).click();
+  await heading(/Where to next/);
+  assert.equal(await page.evaluate(() => localStorage.getItem('gse.astrolife')), null);
+  await page.getByRole('button', { name: 'Passport', exact: true }).click();
+  assert.match(await text('#shell .al-empty'), /No stamps yet/);
+});
+
+test('AstroLife accessibility basics: every screen, in every language, has a heading and only named controls', async () => {
+  await open({ path: '/?flags=astrolife', viewport: { width: 390, height: 844 }, phone: true });
+  await heading(/Where to next/);
+  const audit = () => page.evaluate(() => {
+    const shell = document.querySelector('#shell');
+    const name = (el) => (el.getAttribute('aria-label') || el.labels?.[0]?.textContent || el.textContent || '').trim();
+    const unnamed = [...shell.querySelectorAll('button, a[href], input, [role="img"]')]
+      .filter((el) => !(name(el) || el.querySelector('title')?.textContent)).map((el) => el.outerHTML.slice(0, 80));
+    const panel = document.querySelector('#shell-panel');
+    return {
+      unnamed,
+      title: document.getElementById(shell.getAttribute('aria-labelledby'))?.textContent ?? null,
+      lang: document.documentElement.lang,
+      sideways: panel.scrollWidth > panel.clientWidth,
+    };
+  });
+  // Every screen that needs no booking: hub, destinations, a destination, the three booking steps, the passport.
+  const screens = [
+    async () => {},
+    async () => page.locator('#shell .shell-tabs button').nth(1).click(),
+    async () => page.locator('#shell [data-destination="jezero"] button').first().click(),
+    async () => page.locator('#shell .al-actions button.primary').first().click(), // book
+    async () => { await page.locator('#al-name').fill('Ada'); await page.keyboard.press('Enter'); },
+    async () => page.locator('#shell form button[type="submit"]').click(),
+    async () => page.locator('#shell .shell-tabs button').nth(2).click(),
+  ];
+  for (const [i, lang] of ['en', 'my', 'ja'].entries()) {
+    if (i) {
+      await page.locator('#shell .shell-tabs button').first().click();
+      await page.locator('#shell .shell-bar button').click();
+      await page.waitForFunction((lang) => document.documentElement.lang === lang, lang);
+    }
+    for (const [n, go] of screens.entries()) {
+      await go();
+      await frames(2);
+      const a = await audit();
+      assert.deepEqual(a.unnamed, [], `${lang} screen ${n}: unnamed controls`);
+      assert.ok(a.title?.trim(), `${lang} screen ${n}: the dialog has a title`);
+      assert.equal(a.lang, lang);
+      assert.equal(a.sideways, false, `${lang} screen ${n}: sideways scroll`);
+    }
+  }
 });
