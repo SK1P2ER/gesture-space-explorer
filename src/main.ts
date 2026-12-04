@@ -1151,15 +1151,11 @@ if(checkpointPending&&savedMission) {
   resumeOffer=new ResumeMission(savedMission,resume=>{
     checkpointPending=false;resumeOffer=null;missionLocked=null;
     if(resume){
-<<<<<<< HEAD
-      pendingLink=false;mission.resume(savedMission);localSpaceport.restore(savedMission.view??'globe');
-      focusResumedOutpost = savedMission.outpostExplore === true && mission.horizon !== null;
-=======
       pendingLink=false;
       if(savedMission.phase==='docking') journeyTracker.restoreApproach(savedMission.dock?.fromId,savedMission.baseId);
       mission.resume(savedMission);
       localSpaceport.restore(savedMission.view??'globe');
->>>>>>> 852887a
+      focusResumedOutpost = savedMission.outpostExplore === true && mission.horizon !== null;
     }
     else {writeCheckpoint(storage,null);guided?.discard();const next=afterStartFresh(startFacts);startOnGround=next==='ground';pendingLink=next==='link';}
     saveCheckpoint();
