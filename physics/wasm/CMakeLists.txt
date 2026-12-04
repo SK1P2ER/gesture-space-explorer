@@ -15,9 +15,6 @@ endif()
 include(FetchContent)
 find_package(Git REQUIRED)
 
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 # Jolt otherwise forces the static MSVC runtime on its own targets. Off, it
 # inherits CMAKE_MSVC_RUNTIME_LIBRARY like the rest of the build.
@@ -67,6 +64,7 @@ endif()
 add_library(gse_physics STATIC gse_physics.cpp)
 target_link_libraries(gse_physics PUBLIC Jolt)
 target_compile_features(gse_physics PUBLIC cxx_std_17)
+set_target_properties(gse_physics PROPERTIES CXX_EXTENSIONS OFF)
 
 if(EMSCRIPTEN)
   add_executable(gse_physics_wasm gse_physics_bindings.cpp)
@@ -90,11 +88,13 @@ if(EMSCRIPTEN)
   set_target_properties(gse_physics_wasm PROPERTIES
     OUTPUT_NAME gse_physics
     SUFFIX ".js"
+    CXX_EXTENSIONS OFF
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../public/physics"
   )
 else()
   enable_testing()
   add_executable(gse_physics_native_smoke native_smoke.cpp)
   target_link_libraries(gse_physics_native_smoke PRIVATE gse_physics)
+  set_target_properties(gse_physics_native_smoke PROPERTIES CXX_EXTENSIONS OFF)
   add_test(NAME gse_physics_native_smoke COMMAND gse_physics_native_smoke)
 endif()
