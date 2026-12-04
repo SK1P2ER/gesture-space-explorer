@@ -22,6 +22,12 @@ LLVM version emits different code, so check it with
 `npx vitest run tests/nativeNormalMap.test.ts`, which compares it with the
 JavaScript path.
 
+The `native (rebuild normal-map WASM)` CI job removes the checked-in module,
+rebuilds it from source, and verifies its SHA-256 against the shipped file.
+After the kernel and worker tests pass, the job uploads the rebuilt file as
+`normal-map-wasm`. To test those bytes on a Preview, download that run’s
+artifact into `public/native/` before building the Preview.
+
 The freestanding module has no JavaScript or WASI imports, no threads, and no
 SharedArrayBuffer requirement. Each call copies its output so subsequent calls
 or Wasm memory growth cannot mutate a texture already handed to Three.js.
