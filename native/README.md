@@ -2,8 +2,8 @@ The C++ Sobel kernel accelerates normal-map creation for the rocket fallback
 and Jezero's fabric, ribbed metal and solar-cell materials. It does not change
 the Three.js renderer or move small per-frame calls across the Wasm boundary.
 
-`public/native/normal-map-v1.wasm` is committed, so normal install/build needs
-no C++ toolchain or network access. The browser asynchronously initializes it;
+`public/native/normal-map-v1.wasm` ships in the checkout. The app build uses it
+without a C++ toolchain or a separate WASM download. The browser asynchronously initializes it;
 the original JavaScript calculation remains available before initialization or
 when WebAssembly, fetching, or compilation fails.
 
