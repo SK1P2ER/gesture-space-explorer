@@ -55,10 +55,11 @@ async function renderPostcard(copy: PostcardCopy, lang: Lang) {
 }
 
 export class JezeroPostcard {
-  private readonly dialog = new PostcardDialog('jezero-postcard');
+  private dialog?: PostcardDialog;
 
   open(trip: JezeroTripSummary, lang: Lang) {
     const copy = { ...jezeroTripCopy(trip, lang), title: baseById('jezero').name[lang], date: dateLabel(trip.arrivedAt, Infinity, lang) };
+    this.dialog ??= new PostcardDialog('jezero-postcard');
     return this.dialog.open(lang, {
       title: t('postcard.title', lang),
       description: [copy.title, copy.date, copy.route, copy.progress, copy.landmarks].filter(Boolean).join('. '),

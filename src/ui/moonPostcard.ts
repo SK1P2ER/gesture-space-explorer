@@ -35,12 +35,13 @@ async function renderMoonPostcard(source: HTMLCanvasElement, title: string, plac
 }
 
 export class MoonPostcard {
-  private readonly dialog = new PostcardDialog('moon-postcard');
+  private dialog?: PostcardDialog;
 
   open(canvas: HTMLCanvasElement, id: MoonObservationId, at: Date, lang: Lang) {
     const title = t(MOON_OBSERVATION_NAME[id], lang);
     const place = t('journey.moonLookout', lang);
     const date = dateLabel(at.getTime(), Infinity, lang);
+    this.dialog ??= new PostcardDialog('moon-postcard');
     return this.dialog.open(lang, {
       title: t('moon.postcardTitle', lang),
       description: [title, place, date].join('. '),
