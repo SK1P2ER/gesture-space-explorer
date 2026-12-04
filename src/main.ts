@@ -85,7 +85,7 @@ import { JezeroPostcard } from './ui/jezeroPostcard';
 import { MoonPostcard } from './ui/moonPostcard';
 import type { MoonObservationId } from './app/moonObservations';
 import { CountdownGesture } from './gestures/countdown';
-import { DestinationPrep, JourneyTracker, RETURN_ROUTE, parseJourneySim, type JourneyPhase, type JourneyRoute } from './app/journeyStatus';
+import { DestinationPrep, JourneyTracker, MOON_RETURN_ROUTE, RETURN_ROUTE, parseJourneySim, type JourneyPhase, type JourneyRoute } from './app/journeyStatus';
 import { JourneyStatusView } from './ui/journeyStatusView';
 import { SunsetPreview } from './app/sunsetPreview';
 import { localHours, presetTimes, type TimePreset } from './app/timePresets';
@@ -294,9 +294,17 @@ const journeyView = new JourneyStatusView(() => {
   if (journeyTracker.route?.to === 'cape' && localSpaceport.status === 'failed') localSpaceport.enter();
   journeyPrep.retry(performance.now());
 }, () => {
-  if (journeyTracker.phase !== 'arrived' || journeyTracker.route !== RETURN_ROUTE || !mission.lastJezeroTrip) return;
+  if (journeyTracker.phase !== 'arrived') return;
+  const trip = journeyTracker.route === RETURN_ROUTE ? mission.lastJezeroTrip :
+    journeyTracker.route === MOON_RETURN_ROUTE ? mission.lastLunarTrip : null;
+  if (!trip) return;
   journeyTracker.end();
+  passportPanel.showJourney(trip.id);
   bus.emit({ type: 'togglePassport', open: true });
+}, () => {
+  if (journeyTracker.phase === 'arrived' && journeyTracker.route === RETURN_ROUTE && mission.lastJezeroTrip) {
+    void jezeroPostcard.open(mission.lastJezeroTrip, state.lang);
+  }
 });
 const returnJourneyButton = document.createElement('button');
 returnJourneyButton.type = 'button';
@@ -343,7 +351,8 @@ function updateJourney(now: number) {
   const host = document.querySelector<HTMLElement>('#spaceport-view[open][data-purpose="mission"]');
   const focusFree = !checkpointPending && !state.menuOpen && !state.passportOpen && !state.weightOpen && !document.querySelector('dialog[open]') && !pickerOwns();
   journeyView.render(phase, state.lang, host, focusFree, now, route ?? undefined, {
-    showTripActions: route === RETURN_ROUTE && !!mission.lastJezeroTrip,
+    jezero: phase === 'arrived' && route === RETURN_ROUTE ? mission.lastJezeroTrip : null,
+    moon: phase === 'arrived' && route === MOON_RETURN_ROUTE ? mission.lastLunarTrip : null,
     arrivalCovered: pickerOwns(),
   });
 }

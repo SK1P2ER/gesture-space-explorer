@@ -3,7 +3,17 @@ import { BODIES } from '../data/bodies';
 import { BASES } from '../data/bases';
 import { JOURNEY_ROUTE, type JourneyPhase, type JourneyRoute } from '../app/journeyStatus';
 import { t, tf } from './i18n';
+import type { JezeroTripSummary } from '../app/jezeroTrip';
+import type { LunarTripSummary } from '../app/lunarTrip';
+import { renderJezeroTrip } from './jezeroTripView';
+import { renderLunarTrip } from './lunarTripView';
 import './journeyStatus.css';
+
+interface ArrivalDetails {
+  jezero?: JezeroTripSummary | null;
+  moon?: LunarTripSummary | null;
+  arrivalCovered?: boolean;
+}
 
 const baseName = (id: string, lang: Lang) => BASES.find((b) => b.id === id)!.name[lang];
 const bodyName = (baseId: string, lang: Lang) => BODIES.find((b) => b.id === BASES.find((x) => x.id === baseId)!.body)!.name[lang];
@@ -54,7 +64,7 @@ export class JourneyStatusView {
   private shown: JourneyPhase | null = null;
   private lang: Lang | null = null;
   private route: JourneyRoute = JOURNEY_ROUTE;
-  private showTripActions = false;
+  private summary: JezeroTripSummary | LunarTripSummary | null = null;
   private arrivalCovered = false;
   private resize: ResizeObserver | null = null;
   /** performance.now() when the current phase was first shown (visual transitions only). */
@@ -113,16 +123,17 @@ export class JourneyStatusView {
    * @param focusFree may the arrival take focus (no dialog, menu or panel open)?
    */
   render(phase: JourneyPhase | null, lang: Lang, host: HTMLElement | null, focusFree: boolean, now = performance.now(),
-    activeRoute: JourneyRoute = JOURNEY_ROUTE, { showTripActions = false, arrivalCovered = false } = {}) {
+    activeRoute: JourneyRoute = JOURNEY_ROUTE, { jezero = null, moon = null, arrivalCovered = false }: ArrivalDetails = {}) {
     const pillHost = host ?? document.body;
     if (this.pill.parentElement !== pillHost) {
       pillHost.append(this.pill);
       if (host) for (const k of ['left', 'top', 'maxWidth'] as const) this.pill.style[k] = ''; // the dialog's own placement
     }
-    const changed = phase !== this.shown || lang !== this.lang || activeRoute !== this.route || showTripActions !== this.showTripActions || arrivalCovered !== this.arrivalCovered;
+    const summary = jezero ?? moon;
+    const changed = phase !== this.shown || lang !== this.lang || activeRoute !== this.route || summary !== this.summary || arrivalCovered !== this.arrivalCovered;
     if (!changed) { if (now - this.placedAt > 200) this.place(now); return; }
     const phaseChanged = phase !== this.shown || activeRoute !== this.route;
-    this.shown = phase; this.lang = lang; this.route = activeRoute; this.showTripActions = showTripActions; this.arrivalCovered = arrivalCovered;
+    this.shown = phase; this.lang = lang; this.route = activeRoute; this.summary = summary; this.arrivalCovered = arrivalCovered;
     if (phaseChanged) this.shownAt = now;
     document.body.classList.toggle('journey-on', phase !== null);
     document.body.dataset.journey = phase ?? '';
@@ -143,9 +154,11 @@ export class JourneyStatusView {
     this.cardHeading.textContent = baseName(to, lang);
     this.cardPlanet.textContent = bodyName(to, lang);
     this.explore.textContent = tf('journey.explore', lang, { name: to === 'cape' ? DEPARTURE_PLACE[lang] : baseName(to, lang) });
-    this.recap.hidden = !showTripActions;
-    this.passport.hidden = !showTripActions || !this.onPassport;
-    this.postcard.hidden = !showTripActions || !this.onPostcard;
+    if (jezero) renderJezeroTrip(this.recap, jezero, lang);
+    else if (moon) renderLunarTrip(this.recap, moon, lang);
+    this.recap.hidden = !summary;
+    this.passport.hidden = !summary || !this.onPassport;
+    this.postcard.hidden = !jezero || !this.onPostcard;
     this.passport.textContent = t('journey.viewPassport', lang);
     this.postcard.textContent = t('postcard.action', lang);
     const wasHidden = this.card.hidden;
