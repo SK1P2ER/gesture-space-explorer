@@ -1,13 +1,15 @@
 // Freestanding C++: no Emscripten, libc, WASI imports, or JS callback per pixel.
 // Keep double intermediates and expression order aligned with normalMapJS.
-extern "C" {
-__attribute__((export_name("abi_version"))) int abi_version() { return 1; }
-
-static unsigned char byte(double value) {
+namespace {
+unsigned char to_byte(double value) {
   if (value <= 0.0) return 0;
   if (value >= 255.0) return 255;
   return static_cast<unsigned char>(__builtin_floor(value + 0.5));
 }
+}
+
+extern "C" {
+__attribute__((export_name("abi_version"))) int abi_version() { return 1; }
 
 __attribute__((export_name("normal_map")))
 void normal_map(const float* height, unsigned char* output, int size, double strength) {
@@ -26,9 +28,9 @@ void normal_map(const float* height, unsigned char* output, int size, double str
       const double ny = -dy * strength;
       const double length = __builtin_sqrt(nx * nx + ny * ny + 1.0);
       const int offset = (row + x) * 4;
-      output[offset] = byte((nx / length) * 127.5 + 127.5);
-      output[offset + 1] = byte((ny / length) * 127.5 + 127.5);
-      output[offset + 2] = byte((1.0 / length) * 127.5 + 127.5);
+      output[offset] = to_byte((nx / length) * 127.5 + 127.5);
+      output[offset + 1] = to_byte((ny / length) * 127.5 + 127.5);
+      output[offset + 2] = to_byte((1.0 / length) * 127.5 + 127.5);
       output[offset + 3] = 255;
     }
   }
