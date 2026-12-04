@@ -351,7 +351,18 @@ test('Tanegashima → Tranquility: Picker, flight resume, landing and Return to 
   await page.reload({ waitUntil: 'domcontentloaded' });
   const resume = page.getByRole('button', { name: 'Continue mission' });
   await resume.waitFor({ state: 'visible' });
-  assert.match(await page.locator('#resume-mission').textContent(), /Tranquility Base/);
+  const resumeSummary = page.locator('#resume-mission-summary');
+  assert.equal(await resumeSummary.textContent(), 'In flight to Tranquility Base.');
+  for (const [lang, title, summary] of [
+    ['my', 'သိမ်းထားသော ခရီး', 'Tranquility စခန်း သို့ ပျံသန်းနေဆဲပါ။'],
+    ['ja', '保存したミッション', '静かの基地へ飛行中です。'],
+    ['en', 'Saved mission', 'In flight to Tranquility Base.'],
+  ]) {
+    await page.keyboard.press('l');
+    await page.locator(`html[lang="${lang}"]`).waitFor();
+    assert.equal(await page.locator('#resume-mission').getAttribute('aria-label'), title);
+    assert.equal(await resumeSummary.textContent(), summary);
+  }
   await resume.click();
   await flight.waitFor({ state: 'visible' });
   assert.match(await flight.textContent(), /Tranquility Base/);
@@ -381,10 +392,74 @@ test('Tanegashima → Tranquility: Picker, flight resume, landing and Return to 
   await base.waitFor({ state: 'visible' });
   await page.waitForURL(url => url.searchParams.get('base') === 'tranquility' && !url.searchParams.has('view'));
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await resume.waitFor({ state: 'visible' });
+  assert.equal(await resumeSummary.textContent(), 'At Tranquility Base.');
   await resume.click();
   await base.waitFor({ state: 'visible' });
   assert.equal(await returnToOrbit.isVisible(), false, 'Continue must stay in orbit after returning from the surface');
   assert.equal(new URL(page.url()).searchParams.has('view'), false);
+});
+
+test('saved mission names the landing, surface or planned destination', async () => {
+  await open({ phone: true, viewport: { width: 844, height: 390 } });
+  await page.addInitScript(() => {
+    // The previous mission can save on pagehide. Seed the next case after
+    // navigation, before the app reads its checkpoint.
+    const fixture = sessionStorage.getItem('resume-test-fixture');
+    if (fixture) {
+      localStorage.setItem('gse.mission.v1', fixture);
+      sessionStorage.removeItem('resume-test-fixture');
+    }
+    // Capture the initial card at insertion, before its per-frame render can fill it in.
+    const observer = new MutationObserver(() => {
+      const offer = document.getElementById('resume-mission');
+      if (!offer) return;
+      window.initialResumeOffer = {
+        label: offer.getAttribute('aria-label'),
+        summary: offer.querySelector('#resume-mission-summary').textContent,
+        buttons: [...offer.querySelectorAll('button')].map(button => button.textContent),
+      };
+      observer.disconnect();
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
+  const base = { version: 1, savedAt: Date.now(), time: Date.UTC(2026, 11, 3),
+    lang: 'en', baseId: 'cape', destinationId: null, phase: 'base', stacked: true, fuel: 1 };
+  const dock = { state: { x: 0, z: 0, alt: 1, vx: 0, vz: 0, t: 0, outcome: null },
+    auto: false, misses: 0, settle: 0, legT: 0 };
+  const cases = [
+    { lang: 'ja', checkpoint: { ...base, baseId: 'tranquility', phase: 'docking', dock },
+      summary: '静かの基地に着陸中です。' },
+    { lang: 'my', checkpoint: { ...base, baseId: 'kraken', outpostExplore: true },
+      summary: 'Kraken ကမ်းခြေ ရဲ့ မျက်နှာပြင်ကို လေ့လာနေပါတယ်။', surface: true },
+    { lang: 'ja', checkpoint: { ...base, baseId: 'tranquility', lunarExplore: true },
+      summary: '静かの基地の地表を探索中です。', surface: true },
+    { lang: 'en', checkpoint: { ...base, baseId: 'jezero', lastLandmarkId: null },
+      summary: 'Exploring the surface at Jezero Dome.', surface: true },
+    { lang: 'en', checkpoint: { ...base, view: 'spaceport', destinationId: 'tranquility' },
+      summary: 'On the ground at Tanegashima Spaceport. Selected destination: Tranquility Base.' },
+  ];
+  for (const { lang, checkpoint, summary, surface } of cases) {
+    // Seed supported saved states so the copy can be tested without waiting for approach or landing.
+    await page.evaluate(value => sessionStorage.setItem('resume-test-fixture', JSON.stringify(value)), checkpoint);
+    await page.goto(`${baseURL}/?lang=${lang}`, { waitUntil: 'domcontentloaded' });
+    const continueMission = page.locator('#resume-mission-continue');
+    await continueMission.waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#resume-mission-summary').textContent(), summary);
+    assert.equal(await page.locator('#resume-mission').getAttribute('aria-describedby'), 'resume-mission-summary');
+    assert.deepEqual(await page.evaluate(() => window.initialResumeOffer), {
+      label: await page.locator('#resume-mission').getAttribute('aria-label'),
+      summary,
+      buttons: await page.locator('#resume-mission button').allTextContents(),
+    });
+    const bounds = await continueMission.boundingBox();
+    assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 390, 'Continue must fit in landscape');
+    if (surface) {
+      await continueMission.click();
+      await page.waitForURL(url => url.searchParams.get('view') === 'horizon' && url.searchParams.get('base') === checkpoint.baseId);
+      await page.locator('body.horizon').waitFor();
+    }
+  }
 });
 
 test('Builder (?flags=build): opens at Jezero and closes again', async () => {

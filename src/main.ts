@@ -1242,7 +1242,7 @@ let resumeOffer:ResumeMission|null=null;
 let checkpointAt=0;
 let resumedSurfaceFocus: string | null = null;
 if(checkpointPending&&savedMission) {
-  resumeOffer=new ResumeMission(savedMission,resume=>{
+  resumeOffer=new ResumeMission(savedMission,state.lang,resume=>{
     checkpointPending=false;resumeOffer=null;missionLocked=null;
     if(resume){
       pendingLink=false;
