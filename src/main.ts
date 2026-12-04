@@ -1002,15 +1002,20 @@ const link = parseDeepLink(location.search, {
   range: [MIN_TIME, MAX_TIME],
 });
 if (link.lang) state.lang = link.lang;
-// Booked trips have their own store. Keep the SPCE-LINE checkpoint for its next visit.
-const savedMission = shellCode ? null : readCheckpoint(storage);
+const savedMission=readCheckpoint(storage);
 /**
  * What this load starts with (app/startPlan.ts): a saved journey to offer, the link's place, free mode's start on Earth
  * (the Tanegashima ground view: also after an explicit Start fresh, and where the saved checkpoint is only an idle
  * Cape), or the app's own start. Guided and the flag-off app keep theirs. The ground view is the ground-view link's own
  * entry: one enterBase, then the ground view's own loading and error handling (no extra stamp, nothing launched).
  */
-const startFacts: StartFacts = { freeMode: FLAGS.has('picker3d') && !guided && !shellCode, guidedActive: !!guided?.session.active, saved: savedMission, link };
+const startFacts: StartFacts = {
+  freeMode: FLAGS.has('picker3d') && !guided && !shellCode,
+  guidedActive: !!guided?.session.active,
+  // Bookings have their own store. Offer the SPCE-LINE checkpoint on the next explorer visit.
+  saved: shellCode ? null : savedMission,
+  link,
+};
 const startsWith = startPlan(startFacts);
 let checkpointPending=startsWith==='offer';
 let startOnGround = startsWith === 'ground';
