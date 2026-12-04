@@ -45,7 +45,7 @@ afterEach(async () => {
  * A fresh browser on the app. `camera`: 'denied' (keyboard mode), or 'fake' (Chromium's fake camera,
  * every stream kept in window.__cameraStreams). Quality starts on Low unless `storage` says otherwise.
  */
-async function open({ path = '/', camera = 'denied', viewport = { width: 1100, height: 760 }, phone = false, storage = {}, setup, permissions = [] } = {}) {
+async function open({ path = '/', camera = 'denied', delayFirstCamera = false, viewport = { width: 1100, height: 760 }, phone = false, storage = {}, savedLanguage = "en", setup, permissions = [] } = {}) {
   browser = await chromium.launch({ headless: true, args: camera === 'fake' ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] : [] });
   // A protected Vercel preview lets automation in with its bypass secret (Deployment Protection).
   const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
@@ -59,21 +59,27 @@ async function open({ path = '/', camera = 'denied', viewport = { width: 1100, h
   problems = [];
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
   page.on('response', (r) => { if (r.status() >= 400 && !page.__expectedFailure?.(r.url())) problems.push(`${r.status()} ${r.url()}`); });
-  await page.addInitScript(({ camera, storage }) => {
+  await page.addInitScript(({ camera, delayFirstCamera, storage, savedLanguage }) => {
     localStorage.setItem('gse.quality', 'low');
     localStorage.setItem('gse.passport', JSON.stringify({ jezero: Date.UTC(2026, 0, 1), tranquility: Date.UTC(2026, 0, 1) }));
+    // These checks read English messages: a saved English preference (a new visit defaults to Japanese). A test's own
+    // storage, or a lang= in its link, still decides.
+    if (savedLanguage) localStorage.setItem('gse.lang', savedLanguage);
     for (const [k, v] of Object.entries(storage)) localStorage.setItem(k, v);
     window.__cameraStreams = [];
-    window.__cameraAsks = 0; // every request, granted or not
+    window.__cameraAsks = 0;
     const acquire = navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async (constraints) => {
       window.__cameraAsks++;
       if (camera === 'denied') throw new DOMException('Smoke test: camera denied', 'NotAllowedError');
+      if (delayFirstCamera && window.__cameraAsks === 1) {
+        await new Promise((resolve) => { window.__allowFirstCamera = resolve; });
+      }
       const stream = await acquire(constraints);
       window.__cameraStreams.push(stream);
       return stream;
     };
-  }, { camera, storage });
+  }, { camera, delayFirstCamera, storage, savedLanguage });
   await setup?.(page);
   await page.goto(`${baseURL}${path}`, { waitUntil: 'domcontentloaded' });
 }
@@ -84,8 +90,9 @@ async function sceneFocus() {
   await page.locator('#scene').evaluate((canvas) => { canvas.tabIndex = -1; canvas.focus(); });
 }
 const atJezero = () => page.waitForFunction(() => !document.querySelector('#base-panel').hidden && /Jezero/.test(document.querySelector('#base-panel h2')?.textContent ?? ''));
+
 /** Waits for the AstroLife shell's screen heading to match. */
-const heading =(pattern) => page.waitForFunction((source) => new RegExp(source).test(document.querySelector('#shell h2')?.textContent ?? ''), pattern.source);
+const heading = (pattern) => page.waitForFunction((source) => new RegExp(source).test(document.querySelector('#shell h2')?.textContent ?? ''), pattern.source);
 
 test('starts in keyboard mode without a camera, with its version and no errors', async () => {
   const requested = [];
@@ -97,6 +104,17 @@ test('starts in keyboard mode without a camera, with its version and no errors',
   // Without ?flags=astrolife the AstroLife shell is neither on the page nor downloaded.
   assert.equal(await page.locator('#shell, #to-hub').count(), 0);
   assert.deepEqual(requested.filter((path) => /\/shell[.-]/.test(path)), []);
+});
+
+test('defaults a first visit to Japanese, while a language link still wins', async () => {
+  await open({ savedLanguage: null });
+  await statusKind('keyboard');
+  assert.equal(await page.locator('html').getAttribute('lang'), 'ja');
+  assert.match(await text('#status'), /キーボード操作/);
+
+  await page.goto(baseURL + '/?lang=my');
+  await statusKind('keyboard');
+  assert.equal(await page.locator('html').getAttribute('lang'), 'my');
 });
 
 test('privacy: a model that fails after the camera is granted stops the camera', async () => {
@@ -125,7 +143,7 @@ test('Turn on hand control retries the camera without a reload', async () => {
   await page.locator('#hand-control').click();
   await page.waitForFunction(() => ['loading', 'keyboard'].includes(document.querySelector('#status').dataset.kind));
   await statusKind('keyboard'); // denied again, but asked again: no reload needed
-  assert.match(await text('#status'), /Camera permission denied/);
+  assert.match(await page.locator('#status').getAttribute('title'), /Camera permission denied/);
 });
 
 test('planets: arrows switch the focused body, Enter opens its card, Escape closes it', async () => {
@@ -177,7 +195,7 @@ test('deep links: a shared link opens that base, view, language and moment (paus
 
 test('first visit for user tests: ?reset forgets what this app saved, before the app reads it', async () => {
   // Saved here: a fixed Low (the suite's default), passport stamps, a weight, and another site's key.
-  await open({ path: '/?reset&body=saturn', storage: { 'gse.weightKg': '70', 'other.key': 'kept' } });
+  await open({ path: '/?reset&body=saturn&lang=en', storage: { 'gse.weightKg': '70', 'other.key': 'kept' } });
   await statusKind('keyboard');
   assert.match(await text('#quality'), /Auto/); // not the saved fixed Low
   assert.equal(new URL(page.url()).search, '?body=saturn'); // a reload keeps the tester's progress
@@ -202,6 +220,7 @@ test('missions: choose a destination and launch from the base panel', async () =
   await open({ path: '/?base=jezero' });
   await statusKind('keyboard');
   await atJezero();
+  await page.locator('#base-tab-travel').click();
   await page.locator('#base-panel .destinations button').filter({ hasText: 'Tranquility Base' }).click();
   await page.locator('#base-panel .launch').click();
   // The countdown, then the trip: the mission overlay says where the rocket is going.
@@ -222,6 +241,7 @@ test('Builder (?flags=build): opens at Jezero and closes again', async () => {
 test('controls keep their keys: Space on Quality changes quality, not the scene', async () => {
   await open();
   await statusKind('keyboard');
+  await page.locator('#menu').click();
   const before = await text('#quality');
   await page.locator('#quality').focus();
   await page.keyboard.press('Space');
@@ -267,8 +287,9 @@ test('Mars with every flag off: Jezero shows only the finished redesigns, draws,
   await page.waitForFunction(() => !document.body.classList.contains('horizon') && !document.querySelector('#base-panel').hidden);
 });
 
-test('debug report: ?debug shows its lines without a camera, and Copy report copies the link and lines', async () => {
-  await open({ path: '/?debug&base=jezero', permissions: ['clipboard-read', 'clipboard-write'] });
+for (const debugPath of ['/?debug&base=jezero', '/?debug=&base=jezero']) {
+test(`debug report: ${debugPath} shows its lines without a camera, and Copy report copies the link and lines`, async () => {
+  await open({ path: debugPath, permissions: ['clipboard-read', 'clipboard-write'] });
   await statusKind('keyboard');
   await atJezero();
   await page.waitForFunction(() => /quality /.test(document.querySelector('#debug-stats').textContent));
@@ -277,13 +298,62 @@ test('debug report: ?debug shows its lines without a camera, and Copy report cop
   await page.waitForFunction(() => document.querySelector('#preview .debug-copy').textContent.includes('Copied'));
   const report = await page.evaluate(() => navigator.clipboard.readText());
   assert.match(report, /debug report/);
-  assert.match(report, /^link\s+.*\?debug&base=jezero/m);
+  const linkLine = report.match(/^link\s+(\S+)$/m);
+  assert.ok(linkLine, 'the copied report contains a link');
+  const reportURL = new URL(linkLine[1]);
+  assert.equal(reportURL.href, page.url(), 'the copied link matches the current address');
+  assert.equal(reportURL.origin, new URL(baseURL).origin);
+  assert.equal(reportURL.pathname, '/');
+  // URLSearchParams serializes the empty ?debug flag as ?debug= when views update the URL.
+  assert.deepEqual([...reportURL.searchParams.entries()].sort(), [['base', 'jezero'], ['debug', '']]);
   assert.match(report, /^res\s+/m);
   assert.match(report, /^quality\s+/m);
 });
+}
+
+test('guided prototype: Burmese passenger review, destination and automatic launch remain visible', async () => {
+  await open({path:'/?flags=astrolife,guided&base=jezero&lang=my',viewport:{width:390,height:844}});
+  await statusKind('keyboard');
+  await page.waitForFunction(()=>!document.querySelector('#base-panel').hidden);
+  const guided = page.locator('#guided-mission');
+  const waitForStage = stage => page.locator(`#guided-mission[data-stage="${stage}"]`).waitFor();
+  const action = guided.locator(':scope > button');
+  await waitForStage('idle');
+  await action.click();
+  await waitForStage('review');
+  await action.click();
+  await waitForStage('destination');
+
+  const destination = guided.locator(':scope > div button').first();
+  await destination.click();
+  await guided.locator('button[aria-pressed="true"]').waitFor();
+  await action.click();
+  await waitForStage('outbound');
+
+  try {
+    await page.locator('#mission-overlay.is-flight').waitFor({ state:'visible', timeout:60000 });
+  } catch (error) {
+    const state = await page.evaluate(() => ({
+      stage: document.querySelector('#guided-mission')?.getAttribute('data-stage'),
+      overlay: document.querySelector('#mission-overlay')?.className,
+      overlayHidden: document.querySelector('#mission-overlay')?.hidden,
+      countdown: document.querySelector('#mission-overlay .count')?.textContent,
+      guidedInstruction: document.querySelector('#guided-mission .guided-instruction')?.textContent,
+      bodyClasses: document.body.className,
+    }));
+    throw new Error(`Guided journey did not reach visible flight: ${JSON.stringify(state)}`, { cause: error });
+  }
+  assert.equal(await page.locator('#guided-mission').isVisible(),true);
+  const gap=await page.evaluate(()=>document.querySelector('#mission-hud').getBoundingClientRect().top-document.querySelector('header.hud').getBoundingClientRect().bottom);
+  assert.ok(gap>=0,`guided header overlaps mission HUD by ${-gap}px`);
+});
 
 test('AstroLife (?flags=astrolife): the hub opens first, and the camera waits for the explorer and stops for the hub', async () => {
-  await open({ path: '/?flags=astrolife', camera: 'fake' });
+  const checkpoint = JSON.stringify({
+    version: 1, savedAt: Date.now(), time: Date.now(), lang: 'en',
+    baseId: 'cape', destinationId: 'jezero', stacked: false, fuel: 1, phase: 'base',
+  });
+  await open({ path: '/?flags=astrolife', camera: 'fake', storage: { 'gse.mission.v1': checkpoint } });
   await page.locator('#shell h2').waitFor();
   assert.match(await text('#shell h2'), /Where to next/);
   assert.match(await text('#shell .shell-notice'), /fictional simulation/);
@@ -304,6 +374,32 @@ test('AstroLife (?flags=astrolife): the hub opens first, and the camera waits fo
   await page.locator('#shell h2').waitFor();
   await page.waitForFunction(() => window.__cameraStreams.length > 0 && window.__cameraStreams.every((s) => s.getTracks().every((t) => t.readyState === 'ended')));
   await page.waitForFunction(() => location.search === '?flags=astrolife');
+  assert.equal(await page.evaluate(() => localStorage.getItem('gse.mission.v1')), checkpoint);
+});
+
+test('AstroLife releases a late camera grant after retry and returning to the hub', async () => {
+  await open({ path: '/?flags=astrolife', camera: 'fake', delayFirstCamera: true });
+  const explorer = page.getByRole('button', { name: 'Open the explorer' });
+  await explorer.click();
+  await page.waitForFunction(() => typeof window.__allowFirstCamera === 'function');
+  await statusKind('keyboard');
+  assert.match(await page.locator('#status').getAttribute('title'), /Camera did not respond/);
+
+  await page.locator('#hand-control').click();
+  await page.waitForFunction(() => window.__cameraAsks === 2 && window.__cameraStreams.length === 1 &&
+    document.querySelector('#preview video').srcObject === window.__cameraStreams[0] &&
+    window.__cameraStreams[0].getVideoTracks()[0].readyState === 'live');
+  await page.locator('#to-hub').click();
+  await heading(/Where to next/);
+  await page.evaluate(() => window.__allowFirstCamera());
+  await page.waitForFunction(() => window.__cameraStreams.length === 2 &&
+    window.__cameraStreams.every(stream => stream.getVideoTracks()[0].readyState === 'ended') &&
+    document.querySelector('#preview video').srcObject === null);
+
+  await explorer.click();
+  await page.waitForFunction(() => window.__cameraAsks === 3 && window.__cameraStreams.length === 3 &&
+    document.querySelector('#preview video').srcObject === window.__cameraStreams[2] &&
+    window.__cameraStreams[2].getVideoTracks()[0].readyState === 'live');
 });
 
 test('AstroLife: the hub, a destination and the list on a phone, in every language, then on to a base', async () => {
@@ -328,7 +424,7 @@ test('AstroLife: the hub, a destination and the list on a phone, in every langua
   await page.waitForFunction(() => document.querySelector('#shell').hidden && /Tranquility/.test(document.querySelector('#base-panel:not([hidden]) h2')?.textContent ?? ''));
 });
 
-test('AstroLife: book Cape → Jezero once, keep it across a reload, then cancel it', async () => {
+test('AstroLife: book Tanegashima → Jezero once, keep it across a reload, then cancel it', async () => {
   await open({ path: '/?flags=astrolife' });
   await heading(/Where to next/);
   await page.getByRole('button', { name: 'See the journey' }).click();
@@ -403,7 +499,7 @@ test('AstroLife: check in, the pass’s souvenir link opens as a keepsake, and a
   assert.deepEqual(await page.evaluate(() => [window.__pwned, document.querySelectorAll('img').length, document.querySelector('#shell').textContent.includes('onerror')]), [undefined, 0, false]);
 });
 
-test('AstroLife: board, fly Cape → Jezero on the 2127 departure, land, earn the stamp once; free roam gets its date back', async () => {
+test('AstroLife: board, fly Tanegashima → Jezero on the 2127 departure, land, earn the stamp once; free roam gets its date back', async () => {
   const booking = {
     ref: 'AL-J0RNY', attempt: 'smoke-attempt-02', traveller: { name: 'Ada', avatar: 'a4' }, from: 'cape', to: 'jezero',
     departure: 'AL216', cabin: 'window', status: 'checkedIn', createdAt: Date.UTC(2026, 9, 30), checkedInAt: Date.UTC(2026, 9, 30, 1),
@@ -419,8 +515,8 @@ test('AstroLife: board, fly Cape → Jezero on the 2127 departure, land, earn th
   await page.getByRole('button', { name: 'View booking' }).click();
   await page.getByRole('button', { name: 'Begin journey' }).click();
   // The explorer, at the spaceport, with Jezero chosen and the clock on the departure: fiction, and labelled so.
-  await page.waitForFunction(() => document.querySelector('#shell').hidden && /Cape Launch Center/.test(document.querySelector('#base-panel:not([hidden]) h2')?.textContent ?? ''));
-  assert.match(await text('#journey-banner'), /^Simulation AL-J0RNY · Cape Launch Center → Jezero Dome · ready/);
+  await page.waitForFunction(() => document.querySelector('#shell').hidden && /Tanegashima Spaceport/.test(document.querySelector('#base-panel:not([hidden]) h2')?.textContent ?? ''));
+  assert.match(await text('#journey-banner'), /^Simulation AL-J0RNY · Tanegashima Spaceport → Jezero Dome · ready/);
   assert.equal(await year(), '2127');
   await page.locator('#base-panel .launch').click();
   await page.waitForFunction(() => /Jezero/.test(document.querySelector('#mission-overlay')?.textContent ?? ''), null, { timeout: 60000 });

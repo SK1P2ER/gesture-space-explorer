@@ -3,12 +3,15 @@ import { BASES } from '../data/bases';
 import { parseSensitivity, type SteerSensitivity } from '../gestures/steer';
 import { parsePassport, type Passport } from '../sim/passport';
 import { safeLocalStorage } from '../quality';
+import type {Lang} from '../data/bodies';
 
 // What the app remembers on this device (localStorage). Every access is guarded:
 // storage can be blocked (private mode, sandboxed iframes), and then choices
 // still apply for the visit, just aren't kept.
 
 export const storage = safeLocalStorage();
+export function readLanguage():Lang {try{const lang=storage?.getItem('gse.lang');return lang==='en'||lang==='my'||lang==='ja'?lang:'ja';}catch{return 'ja';}}
+export function writeLanguage(lang:Lang){try{storage?.setItem('gse.lang',lang);}catch{/* Optional storage. */}}
 
 /** Every key the app saves starts with this (settings, quality, Auto's memory, passport, Build layouts). */
 const PREFIX = 'gse.';
@@ -28,7 +31,7 @@ export function resetIfAsked(search: string, store: Pick<Storage, 'length' | 'ke
     // storage blocked: nothing was kept to forget
   }
   // Other parameters stay exactly as typed (?reset&base=jezero opens Jezero, fresh).
-  const rest = search.replace(/^\?/, '').split('&').filter((p) => p && decodeURIComponent(p.split('=')[0].replace(/\+/g, ' ')) !== 'reset');
+  const rest = search.replace(/^\?/, '').split('&').filter((p) => p && !new URLSearchParams(p).has('reset'));
   return rest.length ? `?${rest.join('&')}` : '';
 }
 

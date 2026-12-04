@@ -3,15 +3,27 @@
   "version": "2.6.0",
   "license": "MIT",
   "scripts": {
-    "postinstall": "patch-package --error-on-fail --error-on-warn && node scripts/copy-mediapipe-assets.mjs",
-    "prebuild": "node scripts/copy-mediapipe-assets.mjs",
+    "postinstall": "node scripts/copy-mediapipe-assets.mjs",
+    "prebuild": "node scripts/copy-mediapipe-assets.mjs && node scripts/validate-spaceport.mjs",
+    "assets:validate": "node scripts/validate-spaceport.mjs",
+    "assets:validate:source": "node scripts/validate-spaceport.mjs --source",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc",
     "test": "vitest run",
+    "physics:build": "node scripts/build-physics.mjs wasm",
+    "physics:test": "npm run physics:build && node tests/physicsWasm.integration.mjs",
+    "physics:native:test": "node scripts/build-physics.mjs native",
     "test:watch": "vitest",
     "test:smoke": "node --test --test-concurrency=1 tests/browser/smoke.test.mjs",
+    "test:camera-lifecycle": "node --test --test-concurrency=1 tests/browser/camera-lifecycle.test.mjs",
+    "test:screens": "node --test --test-concurrency=1 tests/browser/screens.test.mjs",
+    "test:spaceport-gestures": "node --test --test-concurrency=1 tests/browser/spaceport-gestures.test.mjs",
+    "test:spaceport-timeline": "node --test --test-concurrency=1 tests/browser/spaceport-timeline.test.mjs",
+    "test:spaceport-details": "node --test --test-concurrency=1 tests/browser/spaceport-details.test.mjs",
+    "test:spaceport-camera": "node --test --test-concurrency=1 tests/browser/spaceport-camera.test.mjs",
+    "test:spaceport-completion": "node --test --test-concurrency=1 tests/browser/spaceport-completion.test.mjs",
     "textures:build": "node scripts/build-textures.mjs .texture-sources --download"
   },
   "type": "module",
@@ -25,14 +37,10 @@
   "devDependencies": {
     "@types/node": "^26.6.5",
     "@types/three": "^0.186.0",
-    "patch-package": "8.0.1",
     "playwright-core": "1.64.0",
     "sharp": "^0.35.5",
     "typescript": "^7.0.2",
     "vite": "^8.3.4",
     "vitest": "^5.0.5"
-  },
-  "engines": {
-    "node": ">=20.19"
   }
 }
