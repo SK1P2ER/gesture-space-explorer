@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { outpostTerrain } from './outpostTerrain';
+import type { StationWorld } from './showcase';
 
 // The horizon view at a base (v2.1): standing on the ground, looking along it.
 // The world is only a few base-widths across at this scale, so instead of its
@@ -35,6 +37,14 @@ varying vec3 vDir;
 void main() {
   vec3 d = normalize(vDir);
   float h = clamp(d.y, 0.0, 1.0);
+  #ifdef TITAN_SKY
+  // Diffuse copper haze. Keep the horizon soft, including at local night.
+  float daylight = mix(1.0, 0.12, night);
+  vec3 sky = mix(vec3(0.48, 0.27, 0.11), vec3(0.17, 0.075, 0.036), pow(h, 0.62));
+  float towardSun = max(dot(d, normalize(sunDir)), 0.0);
+  sky = sky * daylight + vec3(0.26, 0.13, 0.045) * pow(towardSun, 7.0) * daylight;
+  gl_FragColor = vec4(sky, 1.0);
+  #else
   // Butterscotch: dust-laden air, a little darker overhead.
   vec3 horizon = vec3(0.74, 0.55, 0.36);
   vec3 zenith = vec3(0.50, 0.34, 0.22);
@@ -63,6 +73,7 @@ void main() {
   float glow = night * pow(1.0 - h, 6.0) * 0.6;
   sky = mix(sky, vec3(0.10, 0.12, 0.19), glow / (a + glow + 1e-4));
   gl_FragColor = vec4(sky, a + glow * (1.0 - a));
+  #endif
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -71,10 +82,11 @@ void main() {
  * The Mars sky shader (base frame: y up). The horizon dome draws it transparent (night clears to
  * the stars behind); the environment cube (v2.3) draws it opaque, as what the base reflects.
  */
-export function makeSkyMaterial(opaque: boolean) {
+export function makeSkyMaterial(opaque: boolean, titan = false) {
   return new THREE.ShaderMaterial({
     vertexShader: SKY_VERTEX,
     fragmentShader: SKY_FRAGMENT,
+    defines: titan ? { TITAN_SKY: 1 } : {},
     uniforms: { sunDir: { value: new THREE.Vector3(0, 1, 0) }, night: { value: 0 }, sunElevation: { value: 45 } },
     side: THREE.BackSide,
     transparent: !opaque,
@@ -96,9 +108,12 @@ export class HorizonSky {
   private readonly plain: THREE.Mesh<THREE.CircleGeometry, THREE.MeshStandardMaterial>;
   private readonly moons = new Map<string, THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>>();
   private readonly earth: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
+  private readonly airless: boolean;
 
   /** @param uvAt the planet texture's coordinates under a point of the plain (base units) */
-  constructor(uvAt: (x: number, z: number) => [number, number]) {
+  constructor(uvAt: (x: number, z: number) => [number, number], world: StationWorld = 'mars') {
+    const airless = this.airless = world === 'moon' || world === 'europa';
+    const titan = world === 'titan';
     this.group.name = 'horizon';
     // The plain: flat, the planet's own map projected from the sphere below, fading into the haze far out.
     const g = new THREE.CircleGeometry(HORIZON.plainRadius, 64, 0, Math.PI * 2);
@@ -112,7 +127,8 @@ export class HorizonSky {
       uv.setXY(i, u, v);
       const r = Math.hypot(x, z) / HORIZON.plainRadius;
       const haze = THREE.MathUtils.smoothstep(r, 0.35, 0.95);
-      color.set([1 - haze * 0.15, 1 - haze * 0.3, 1 - haze * 0.45, 1], i * 4);
+      const gray = 1 - haze * 0.32;
+      color.set(airless ? [gray, gray, gray, 1] : [1 - haze * 0.15, 1 - haze * 0.3, 1 - haze * 0.45, 1], i * 4);
     }
     g.setAttribute('color', new THREE.BufferAttribute(color, 4));
     g.translate(0, 0.001, 0);
@@ -121,23 +137,31 @@ export class HorizonSky {
 
     this.dome = new THREE.Mesh(
       new THREE.SphereGeometry(HORIZON.domeRadius, 48, 24, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      makeSkyMaterial(false),
+      makeSkyMaterial(titan, titan),
     );
     this.dome.name = 'horizon:sky';
     this.dome.renderOrder = 1;
+    this.dome.visible = !airless;
 
     // Sky moons: small lit spheres (their phases come from the real Sun light); drawn over the day sky.
-    for (const id of ['phobos', 'deimos']) {
+    for (const id of airless || titan ? [] : ['phobos', 'deimos']) {
       const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshStandardMaterial({ color: 0x9a8f86, roughness: 1, transparent: true }));
       m.name = `horizon:${id}`;
       m.renderOrder = 2;
+      m.visible = false;
       this.moons.set(id, m);
     }
-    // Earth: a bright blue-white star once the sky is dark.
-    this.earth = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0xcfe4ff, transparent: true, depthWrite: false }));
+    // A globe in the lunar sky, a point of light from Mars.
+    this.earth = new THREE.Mesh(new THREE.SphereGeometry(1, airless ? 24 : 8, airless ? 16 : 6), new THREE.MeshBasicMaterial({ color: 0xcfe4ff, transparent: true, depthWrite: false }));
     this.earth.name = 'horizon:earth';
     this.earth.renderOrder = 2;
+    this.earth.visible = false;
     this.group.add(this.plain, this.dome, ...this.moons.values(), this.earth);
+    const terrain = outpostTerrain(world);
+    if (terrain) {
+      terrain.name = 'horizon:outpost-terrain';
+      this.group.add(terrain);
+    }
   }
 
   syncMap(map: THREE.Texture | null) {
@@ -145,6 +169,13 @@ export class HorizonSky {
       this.plain.material.map = map;
       this.plain.material.needsUpdate = true;
     }
+  }
+
+  syncEarthMap(map: THREE.Texture | null) {
+    if (!this.airless || this.earth.material.map === map) return;
+    this.earth.material.map = map;
+    this.earth.material.color.setHex(map ? 0xffffff : 0xcfe4ff);
+    this.earth.material.needsUpdate = true;
   }
 
   /**
@@ -163,8 +194,10 @@ export class HorizonSky {
       const at = (m: THREE.Object3D) => m.position.copy(o.dir).multiplyScalar(HORIZON.skyDistance).add(this.dome.position);
       if (o.id === 'earth') {
         at(this.earth);
-        this.earth.visible = above && sun.night > 0.05;
-        this.earth.material.opacity = sun.night;
+        if (this.airless) this.earth.position.y += eye.y;
+        this.earth.visible = above && (this.airless || sun.night > 0.05);
+        this.earth.scale.setScalar(this.airless ? o.angularRadius * magnify * HORIZON.skyDistance : 0.03);
+        this.earth.material.opacity = this.airless ? 1 : sun.night;
         continue;
       }
       const m = this.moons.get(o.id);
@@ -186,7 +219,7 @@ export class HorizonSky {
   }
 
   dispose() {
-    this.plain.material.map = null;
+    this.plain.material.map = this.earth.material.map = null;
     this.group.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       o.geometry.dispose();

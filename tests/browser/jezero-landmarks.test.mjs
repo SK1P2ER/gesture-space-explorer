@@ -69,7 +69,65 @@ const pressedPresets = (page) => page.evaluate(() => [...document.querySelectorA
 const pressedLandmarks = (page) => page.evaluate(() => [...document.querySelectorAll('[data-landmark]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.landmark));
 const listOpen = (page) => page.evaluate(() => document.querySelector('#explore-landmarks')?.getAttribute('aria-expanded') === 'true');
 const overviewShown = (page) => page.locator('#landmark-overview').isVisible();
-/** Open the Landmarks list if it is folded (phones start folded). */
+
+test('Jezero landmark progress unlocks return planning and survives Continue and picker Back', async () => {
+  const { context, page, errors } = await open('base=jezero&lang=en');
+  try {
+    page.setDefaultTimeout(35000);
+    await direct(page);
+    await openList(page);
+    const completion = page.locator('#explore-landmark-progress');
+    const planReturn = page.locator('#explore-plan-tanegashima-return');
+    for (const id of IDS) {
+      assert.equal(await planReturn.isVisible(), false);
+      await page.locator(`#landmark-${id}`).click();
+      await page.waitForFunction((landmark) => window.__app.mission.landmark === landmark, id);
+    }
+    await planReturn.waitFor({ state: 'visible' });
+    assert.equal(await completion.textContent(), 'All landmarks explored');
+    assert.equal(await completion.isVisible(), true);
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('gse.mission.v1'))?.lastLandmarkId === 'dish');
+    const progress = () => page.evaluate(() => ({
+      visited: window.__app.state.jezeroVisits,
+      completedAt: window.__app.state.jezeroCompletedAt,
+    }));
+    const before = await progress();
+    assert.deepEqual(before.visited, IDS);
+    assert.ok(before.completedAt > 0);
+    await page.reload();
+    await page.locator('#resume-mission-continue').click();
+    await exploring(page);
+    await page.waitForFunction(() => window.__app.mission.landmark === 'dish');
+    assert.deepEqual(await progress(), before);
+    await planReturn.click();
+    await page.waitForFunction(() => {
+      const { mission, modes } = window.__app;
+      return document.querySelector('#destination-picker .picker-card[data-screen="select"] .picker-info-name')?.textContent.includes('Tanegashima') &&
+        !mission.horizon && modes.mode === 'baseView';
+    });
+    await page.locator('#destination-picker .picker-confirm').click();
+    await page.waitForFunction(() => {
+      const { mission, modes } = window.__app;
+      return document.querySelector('#destination-picker .picker-card[data-screen="confirm"]') &&
+        mission.destination?.base.id === 'cape' && modes.mode === 'baseView' && !mission.countdown;
+    });
+    const back = page.locator('#destination-picker .picker-back');
+    await back.click();
+    await page.locator('#destination-picker .picker-card[data-screen="select"]').waitFor();
+    await back.click();
+    await page.waitForFunction(() => {
+      const { mission, modes } = window.__app;
+      return document.querySelector('#destination-picker')?.hidden && mission.horizon && mission.landmark === 'dish' && modes.mode === 'baseView' &&
+        document.activeElement?.id === 'explore-plan-tanegashima-return';
+    });
+    assert.deepEqual(await progress(), before);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+/** Open the Field Guide, which starts folded on entry. */
 async function openList(page, tap = false) {
   if (await listOpen(page)) return;
   await (tap ? page.locator('#explore-landmarks').tap() : page.locator('#explore-landmarks').click());
@@ -130,6 +188,7 @@ test('(a) switching landmarks keeps the ORIGINAL return pose; Back to overview r
   const { page, context, errors } = await open('base=jezero&lang=en');
   try {
     await direct(page);
+    assert.equal(await listOpen(page), false, 'desktop: the Field Guide starts folded');
     // A look of the person's own first (turned, tilted, stepped closer), so the original is not just the default.
     await page.evaluate(() => { window.__app.bus.emit({ type: 'rotate', dx: 0.6, dy: -0.12 }); window.__app.bus.emit({ type: 'zoom', factor: 0.8 }); });
     const original = await settle(page);

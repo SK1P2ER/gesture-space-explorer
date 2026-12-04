@@ -135,6 +135,66 @@ test('the picker stays open through phone rotation and ground download completio
   }
 });
 
+test('Jezero return: a mobile passenger can rotate, auto-land at Tanegashima, and keep one trip', async () => {
+  await open({ path: '/?base=jezero&lang=my', phone: true, viewport: { width: 393, height: 663 } });
+  await page.locator('#base-panel').waitFor();
+  const plan = page.locator('#plan-tanegashima-return');
+  if (!await plan.isVisible()) await page.locator('.base-sheet-handle').tap();
+  await plan.tap();
+  await page.locator('.picker-card[data-screen="select"] .picker-confirm').tap();
+  await page.locator('.picker-card[data-screen="confirm"] .picker-confirm').tap();
+  await page.locator('.flight-card .skip').tap();
+  await page.locator('[data-landing-stage="approach"]').waitFor({ timeout: 90000 });
+  await page.setViewportSize({ width: 944, height: 340 });
+  await page.locator('.auto-land').tap();
+  await page.locator('[data-landing-stage="descent"]').waitFor();
+  await page.locator('#journey-explore').waitFor({ timeout: 90000 });
+  await page.locator('#journey-explore').tap();
+  await page.locator('#spaceport-ground-canvas').waitFor();
+  await page.locator('#journey-arrival').waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('gse.jezero.trip.')).length), 1);
+});
+
+for (const baseId of ['conamara', 'kraken']) {
+  test(`Station save: Continue restores the ${baseId} surface and returning to orbit clears it`, async () => {
+    const checkpoint = { version: 1, savedAt: Date.now(), time: Date.UTC(2026, 0, 1), lang: 'en', baseId,
+      destinationId: null, stacked: true, fuel: 0, phase: 'base', outpostExplore: true, view: 'globe' };
+    await open({ path: `/?base=${baseId}&lang=en`, phone: true, storage: { 'gse.mission.v1': JSON.stringify(checkpoint) } });
+    await page.locator('#resume-mission-continue').tap();
+    await page.locator('#return-orbit').tap();
+    await page.waitForFunction(id => {
+      const saved = JSON.parse(localStorage.getItem('gse.mission.v1'));
+      return saved?.baseId === id && saved.outpostExplore === undefined;
+    }, baseId);
+    await page.locator('#return-orbit').waitFor({ state: 'hidden' });
+  });
+}
+
+test('Passport reopens Jezero and Moon records from the previous production build', async () => {
+  const jezero = { id: 'saved-jezero', outbound: true, landmarks: ['habitat'], arrivedAt: Date.UTC(2026, 10, 4) };
+  const moon = { id: 'saved-moon', observed: true, observations: ['earth'], arrivedAt: Date.UTC(2026, 10, 5) };
+  await open({ storage: {
+    'gse.jezero.latestTrip': JSON.stringify(jezero),
+    ['gse.jezero.trip.' + jezero.id]: JSON.stringify(jezero),
+    ['gse.moon.trip.' + moon.id]: JSON.stringify(moon),
+  } });
+  await page.locator('#passport').click();
+  const jezeroEntry = page.locator('#passport-panel details[data-trip-id="saved-jezero"]');
+  const moonEntry = page.locator('#passport-panel details[data-trip-id="saved-moon"]');
+  await moonEntry.locator('summary').click();
+  await moonEntry.getByRole('button', { name: 'Earth View', exact: true }).click();
+  await page.locator('#moon-observation-earth[aria-pressed="true"]').waitFor();
+  await page.locator('#moon-postcard-create').click();
+  await page.locator('#moon-postcard-download[href^="blob:"]').waitFor();
+  await page.locator('#moon-postcard .postcard-close').click();
+  await page.locator('#moon-explore-back-to-passport').click();
+  assert.equal(await moonEntry.getAttribute('open'), '');
+  assert.equal(await jezeroEntry.count(), 1, 'the legacy latest trip and its archive entry share one Passport record');
+  await jezeroEntry.locator('summary').click();
+  await jezeroEntry.locator('.passport-trip-postcard').click();
+  await page.locator('#jezero-postcard-download[href^="blob:"]').waitFor();
+});
+
 test('defaults a first visit to Japanese, while a language link still wins', async () => {
   await open({ savedLanguage: null });
   await statusKind('keyboard');

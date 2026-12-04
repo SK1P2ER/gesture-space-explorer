@@ -16,6 +16,7 @@ import { JEZERO } from '../data/baseLayouts/jezero';
 
 export type LandmarkId = 'habitat' | 'pad' | 'dish';
 export const LANDMARK_IDS: readonly LandmarkId[] = ['habitat', 'pad', 'dish'];
+export const nextJezeroLandmark = (visited: readonly LandmarkId[]) => LANDMARK_IDS.find((id) => !visited.includes(id));
 
 export type V3 = [x: number, y: number, z: number];
 

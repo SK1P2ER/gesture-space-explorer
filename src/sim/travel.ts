@@ -76,8 +76,36 @@ export function arcBetween(start: V3, startNormal: V3, end: V3, endNormal: V3, b
     }
   }
   const out = d * 0.35;
-  let direction: V3 = side ?? (bodies.length ? flightSide(startNormal, endNormal) : [0, 1, 0]);
-  if (!side && bodies.length) {
+  const arc: Arc = { p0: start, p1: add(start, startNormal, out), p2: add(end, endNormal, out), p3: end };
+  const fitLift = (direction: V3) => {
+    const clears = (height: number) => {
+      arc.lift = direction.map(v => v * height) as V3;
+      return bodies.every(body => arcClearsBody(arc, body));
+    };
+    let low = d * 0.12, high = low;
+    if (clears(high)) return true;
+    // Refine the smallest clear height so moving planets don't cause step jumps.
+    for (let i = 0; i < 32; i++) {
+      high = Math.max(high * 2, 0.01);
+      if (clears(high)) {
+        for (let j = 0; j < 18; j++) {
+          const mid = (low + high) / 2;
+          if (clears(mid)) high = mid;
+          else low = mid;
+        }
+        clears(high);
+        return true;
+      }
+      low = high;
+    }
+    return false;
+  };
+  // Keep the same side while it clears the bodies. A rotating pad or a body
+  // changing rendered size can make that side unusable on a later frame.
+  if (side && fitLift(side)) return arc;
+
+  let direction: V3 = bodies.length ? flightSide(startNormal, endNormal) : [0, 1, 0];
+  if (bodies.length) {
     // A bypass must also be reachable from both ends: the Moon's near-side
     // approach can otherwise bend back into Earth, however high the arc grows.
     const rayClears = (point: V3, dir: V3) => bodies.every(body => {
@@ -101,28 +129,7 @@ export function arcBetween(start: V3, startNormal: V3, end: V3, endNormal: V3, b
     if (!candidate) throw new Error('No clear bypass direction between flight endpoints');
     direction = candidate;
   }
-  const arc: Arc = { p0: start, p1: add(start, startNormal, out), p2: add(end, endNormal, out), p3: end };
-  const clears = (height: number) => {
-    arc.lift = direction.map(v => v * height) as V3;
-    return bodies.every(body => arcClearsBody(arc, body));
-  };
-  let low = d * 0.12, high = low;
-  if (clears(high)) return arc;
-  // A larger sideways arc clears even a far-side launch without cutting a chord
-  // through its planet. Refine the height so moving planets don't cause step jumps.
-  for (let i = 0; i < 32; i++) {
-    high = Math.max(high * 2, 0.01);
-    if (clears(high)) {
-      for (let j = 0; j < 18; j++) {
-        const mid = (low + high) / 2;
-        if (clears(mid)) high = mid;
-        else low = mid;
-      }
-      clears(high);
-      return arc;
-    }
-    low = high;
-  }
+  if (fitLift(direction)) return arc;
   throw new Error(`No clear flight arc: ${JSON.stringify({ start, end, direction, blocked: bodies.filter(body => !arcClearsBody(arc, body)) })}`);
 }
 
