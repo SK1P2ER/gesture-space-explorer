@@ -70,12 +70,22 @@ const pressedLandmarks = (page) => page.evaluate(() => [...document.querySelecto
 const listOpen = (page) => page.evaluate(() => document.querySelector('#explore-landmarks')?.getAttribute('aria-expanded') === 'true');
 const overviewShown = (page) => page.locator('#landmark-overview').isVisible();
 
-test('Jezero landmark progress and selected Explore view survive Continue', async () => {
+test('Jezero landmark progress unlocks return planning and survives Continue and picker Back', async () => {
   const { context, page, errors } = await open('base=jezero&lang=en');
   try {
+    page.setDefaultTimeout(35000);
     await direct(page);
     await openList(page);
-    for (const id of IDS) await page.locator(`#landmark-${id}`).click();
+    const completion = page.locator('#explore-landmark-progress');
+    const planReturn = page.locator('#explore-plan-tanegashima-return');
+    for (const id of IDS) {
+      assert.equal(await planReturn.isVisible(), false);
+      await page.locator(`#landmark-${id}`).click();
+      await page.waitForFunction((landmark) => window.__app.mission.landmark === landmark, id);
+    }
+    await planReturn.waitFor({ state: 'visible' });
+    assert.equal(await completion.textContent(), 'All landmarks explored');
+    assert.equal(await completion.isVisible(), true);
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('gse.mission.v1'))?.lastLandmarkId === 'dish');
     const progress = () => page.evaluate(() => ({
       visited: window.__app.state.jezeroVisits,
@@ -88,6 +98,28 @@ test('Jezero landmark progress and selected Explore view survive Continue', asyn
     await page.locator('#resume-mission-continue').click();
     await exploring(page);
     await page.waitForFunction(() => window.__app.mission.landmark === 'dish');
+    assert.deepEqual(await progress(), before);
+    await planReturn.click();
+    await page.waitForFunction(() => {
+      const { mission, modes } = window.__app;
+      return document.querySelector('#destination-picker .picker-card[data-screen="select"] .picker-info-name')?.textContent.includes('Tanegashima') &&
+        !mission.horizon && modes.mode === 'baseView';
+    });
+    await page.locator('#destination-picker .picker-confirm').click();
+    await page.waitForFunction(() => {
+      const { mission, modes } = window.__app;
+      return document.querySelector('#destination-picker .picker-card[data-screen="confirm"]') &&
+        mission.destination?.base.id === 'cape' && modes.mode === 'baseView' && !mission.countdown;
+    });
+    const back = page.locator('#destination-picker .picker-back');
+    await back.click();
+    await page.locator('#destination-picker .picker-card[data-screen="select"]').waitFor();
+    await back.click();
+    await page.waitForFunction(() => {
+      const { mission, modes } = window.__app;
+      return document.querySelector('#destination-picker')?.hidden && mission.horizon && mission.landmark === 'dish' && modes.mode === 'baseView' &&
+        document.activeElement?.id === 'explore-plan-tanegashima-return';
+    });
     assert.deepEqual(await progress(), before);
     assert.deepEqual(errors, []);
   } finally {

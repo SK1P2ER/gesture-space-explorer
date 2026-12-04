@@ -224,6 +224,8 @@ body.clean-view .active-vehicle-label, body.photo-mode .active-vehicle-label, bo
 #mission-overlay.explore .landmarks-text { display: flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; }
 #mission-overlay.explore .landmarks-label { white-space: nowrap; }
 #mission-overlay.explore .landmarks-current { color: #8fe0cc; font-weight: 600; overflow-wrap: anywhere; }
+#mission-overlay.explore .landmarks-progress { color: #8fe0cc; font-weight: 600; }
+#mission-overlay.explore .jezero-explore-return { width: 100%; margin-block-start: 6px; }
 #mission-overlay.explore .landmarks-current::before { content: '· '; }
 #mission-overlay.explore :is(.landmarks-current:empty, .explore-landmarks.is-open .landmarks-current) { display: none; }
 #mission-overlay.explore .landmark-overview {

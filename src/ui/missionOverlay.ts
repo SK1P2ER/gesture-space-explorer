@@ -32,7 +32,7 @@ export interface OverlayView {
 }
 
 /** The Explore Landmarks list's state (Jezero): the framed landmark, and whether Back to overview has a pose to return to. */
-export interface ExploreLandmarks { selected: LandmarkId | null; canReturn: boolean }
+export interface ExploreLandmarks { selected: LandmarkId | null; canReturn: boolean; complete: boolean; returnAvailable: boolean }
 
 /** The Explore time group's state (Jezero): the active preset, Restore's original time, Golden Hour available. */
 const RETURN_LANDING_TEXT = {
@@ -77,12 +77,14 @@ export class MissionOverlay {
   private moonUi: { buttons: HTMLButtonElement[]; detail: HTMLElement; postcard: HTMLButtonElement; selected?: MoonObservationId | null } | null = null;
   onMoonPostcard: (() => void) | null = null;
   onPlanLunarReturn: ((button: HTMLButtonElement) => void) | null = null;
+  onPlanJezeroReturn: ((button: HTMLButtonElement) => void) | null = null;
   onReturnToPassport: (() => void) | null = null;
   /** The time group's live parts (built with the explore card). */
   private timeUi: { clock: HTMLElement; current: HTMLElement; buttons: Map<TimePreset, HTMLButtonElement>; restore: HTMLButtonElement; live: HTMLElement; key: string } | null = null;
   /** The Landmarks list's live parts (Jezero; built with the explore card). `selected` undefined: not rendered yet. */
   private landmarkUi: { toggle: HTMLButtonElement; panel: HTMLElement; current: HTMLElement; buttons: Map<LandmarkId, HTMLButtonElement>;
     detail: HTMLElement; name: HTMLElement; info: HTMLElement; back: HTMLButtonElement; live: HTMLElement; key: string;
+    progress: HTMLElement; planReturn: HTMLButtonElement; complete: boolean;
     selected: LandmarkId | null | undefined; lastSelected: LandmarkId | null; overviewAsked: boolean } | null = null;
   /** The Landmarks list open for this visit (null: the viewport's default); a language rebuild keeps it. */
   private landmarksOpen: boolean | null = null;
@@ -424,7 +426,9 @@ export class MissionOverlay {
     toggle.setAttribute('aria-controls', 'explore-landmark-list');
     const label = mk('span', 'landmarks-label', t('landmark.title', lang)); label.id = 'explore-landmarks-label';
     const current = mk('span', 'landmarks-current');
-    const words = mk('span', 'landmarks-text'); words.append(label, current);
+    const progress = mk('span', 'landmarks-progress', t('landmark.complete', lang));
+    progress.id = 'explore-landmark-progress'; progress.hidden = true;
+    const words = mk('span', 'landmarks-text'); words.append(label, current, progress);
     toggle.append(words);
     const back = mk('button', 'landmark-overview'); back.type = 'button'; back.id = 'landmark-overview'; back.dataset.ui = 'landmark-overview'; back.hidden = true;
     // A drawn "whole view" frame (four corners), not a character: back to the wide Explore view, not to orbit.
@@ -447,8 +451,12 @@ export class MissionOverlay {
     const name = mk('strong', 'landmark-name'); const info = mk('span', 'landmark-info');
     detail.append(name, info);
     panel.append(list, detail);
+    const planReturn = mk('button', 'chip jezero-explore-return', t('landmark.planReturn', lang));
+    planReturn.type = 'button'; planReturn.id = 'explore-plan-tanegashima-return'; planReturn.hidden = true;
+    planReturn.setAttribute('aria-describedby', progress.id);
+    planReturn.addEventListener('click', () => this.onPlanJezeroReturn?.(planReturn));
     const live = mk('p', 'explore-sr'); live.id = 'landmark-live'; live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
-    section.append(row, panel, live);
+    section.append(row, panel, planReturn, live);
     const setOpen = (open: boolean) => {
       this.landmarksOpen = open;
       toggle.setAttribute('aria-expanded', String(open));
@@ -468,7 +476,7 @@ export class MissionOverlay {
       ev.preventDefault(); ev.stopPropagation();
       setOpen(false); toggle.focus();
     });
-    this.landmarkUi = { toggle, panel, current, buttons, detail, name, info, back, live, key: '',
+    this.landmarkUi = { toggle, panel, current, buttons, detail, name, info, back, live, key: '', progress, planReturn, complete: false,
       selected: undefined, lastSelected: prev?.lastSelected ?? null, overviewAsked: false };
     return section;
   }
@@ -502,12 +510,16 @@ export class MissionOverlay {
   private renderLandmarks(lm: ExploreLandmarks, lang: Lang) {
     const u = this.landmarkUi;
     if (!u) return;
-    const key = JSON.stringify([lm.selected, lm.canReturn, lang]);
+    const key = JSON.stringify([lm.selected, lm.canReturn, lm.complete, lm.returnAvailable, lang]);
     if (key === u.key) return;
     u.key = key;
     const first = u.selected === undefined; // just built (entry or a language change): nothing to announce
     const before = u.selected ?? null;
     const sel = lm.selected;
+    const justCompleted = !first && lm.complete && !u.complete;
+    u.complete = lm.complete;
+    u.progress.hidden = !lm.complete;
+    u.planReturn.hidden = !lm.complete || !lm.returnAvailable;
     for (const [id, b] of u.buttons) b.setAttribute('aria-pressed', String(id === sel));
     u.detail.hidden = sel === null;
     u.name.textContent = sel ? t(LANDMARK_NAME[sel], lang) : '';
@@ -522,9 +534,10 @@ export class MissionOverlay {
       }
       u.back.hidden = !lm.canReturn;
     }
-    if (!first && sel !== before) {
-      const text = sel ? `${tf('landmark.viewing', lang, { name: t(LANDMARK_NAME[sel], lang) })} · ${t(LANDMARK_INFO[sel], lang)}`
+    if (!first && (sel !== before || justCompleted)) {
+      const selection = sel !== before && sel ? `${tf('landmark.viewing', lang, { name: t(LANDMARK_NAME[sel], lang) })} · ${t(LANDMARK_INFO[sel], lang)}`
         : u.overviewAsked ? t('landmark.overviewShown', lang) : '';
+      const text = [selection, justCompleted ? t('landmark.complete', lang) : ''].filter(Boolean).join(' · ');
       if (text) { u.live.textContent = ''; requestAnimationFrame(() => { u.live.textContent = text; }); }
       // Short landscape scrolls the card: the Landmarks row (Back to overview), the list and the line come into its
       // view, from the top when they do not all fit.

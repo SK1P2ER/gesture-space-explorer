@@ -89,7 +89,7 @@ import { DestinationPrep, JourneyTracker, MOON_RETURN_ROUTE, RETURN_ROUTE, parse
 import { JourneyStatusView } from './ui/journeyStatusView';
 import { SunsetPreview } from './app/sunsetPreview';
 import { localHours, presetTimes, type TimePreset } from './app/timePresets';
-import { clearViewFor, type ClearView } from './app/jezeroLandmarks';
+import { clearViewFor, nextJezeroLandmark, type ClearView, type LandmarkId } from './app/jezeroLandmarks';
 
 // ?reset (user tests): a first visit. Before anything reads what was saved (app/settings.ts).
 const unreset = resetIfAsked(location.search, storage);
@@ -364,6 +364,7 @@ spaceport.root.prepend(japanViewControls.root);
 spaceport.groundView={save:()=>localSpaceport.viewPose(),restore:(pose)=>localSpaceport.restoreView(pose as ReturnType<LocalSpaceport['viewPose']>)};
 if (import.meta.env.DEV) Object.assign((window as unknown as { __app: object }).__app, { spaceport,japanDetail,localSpaceport,runtimeMetrics,state });
 const missionOverlay = new MissionOverlay(bus.emit);
+missionOverlay.onPlanJezeroReturn = (button) => void planJourney(RETURN_ROUTE, button, { fromExplore: true });
 const missionHud = new MissionHud();
 const showcases = new Showcases(system.bases);
 const earthSurface = system.nodes[BODIES.findIndex(body => body.id === 'earth')].mesh;
@@ -424,6 +425,9 @@ if (import.meta.env.DEV && studioStage) Object.assign((window as unknown as { __
  * the destination and screen 3 opens only once the mission has accepted it. Guided keeps its own flow (option A).
  */
 let flow = pickerEnabled ? new DestinationFlow() : null;
+// Null denotes the wide Explore view; undefined means the picker was opened elsewhere.
+let returnExploreLandmark: LandmarkId | null | undefined;
+let focusRestoredJezeroReturn = false;
 /**
  * Hiding is not pausing: while screens 2–3 hide the time pill, time runs on as before, and Pause / Resume stays one
  * tap away in Settings (the same togglePause the time bar and Space send). Flag on only.
@@ -478,7 +482,10 @@ const flowMission = (): FlowMission => ({ baseId: mission.base?.base.id ?? null,
 const flowOpen = () => !!flow && flow.screen !== 'closed';
 /** After any flow action: a new screen restarts the 👆 focus and makes a held 👍 owe a release (no timer involved). */
 function flowChanged() {
-  if (flow?.screen === 'closed') releaseFlowEnter();
+  if (flow?.screen === 'closed') {
+    returnExploreLandmark = undefined;
+    releaseFlowEnter();
+  }
   if (!flow || flow.generation === flowGeneration) return;
   flowGeneration = flow.generation;
   picker?.logic.screenChanged();
@@ -561,10 +568,12 @@ function pickerOpen() {
   flowRefusedAt = -Infinity;
   flowChanged();
 }
+const jezeroLandmarksComplete = () => nextJezeroLandmark(state.jezeroVisits) === undefined;
 function canPlanJourney(route: JourneyRoute, fromExplore = false) {
   return !shellCode && !guided?.session.active && !checkpointPending && !spaceport.active && !!mission.horizon === fromExplore &&
     modes.mode === 'baseView' && mission.base?.base.id === route.from && !flowOpen() && !build.active && !cinematic.active &&
-    !cinematicRequest && !state.menuOpen && !state.passportOpen && !state.weightOpen;
+    !cinematicRequest && !state.menuOpen && !state.passportOpen && !state.weightOpen &&
+    (!fromExplore || route !== RETURN_ROUTE || jezeroLandmarksComplete());
 }
 
 async function planJourney(route: JourneyRoute, entry: HTMLButtonElement, { fromExplore = false } = {}) {
@@ -573,12 +582,16 @@ async function planJourney(route: JourneyRoute, entry: HTMLButtonElement, { from
   try {
     await loadDestinationPicker();
     if (!canPlanJourney(route, fromExplore)) return;
-    if (fromExplore) mission.exitHorizon();
     flow ??= new DestinationFlow();
     const fromGround = pickerGroundRequested() && mission.base?.base.id === 'cape';
     const current = flowMission();
     const opened = flow.confirmedFor(current) === route.to ? flow.showJourney(current, fromGround) : flow.open(current, fromGround);
     if (!opened) return;
+    if (fromExplore) {
+      if (route === RETURN_ROUTE) returnExploreLandmark = mission.landmark;
+      mission.exitHorizon();
+      picker?.view.focusCardOnOpen();
+    }
     if (fromGround) { pickerFromGround = true; localSpaceport.map(); }
     if (flow.screen === 'select') flow.choose(route.to);
     flowRefusedAt = -Infinity;
@@ -683,6 +696,10 @@ function pickerOpenFromGround() {
 function pickerBack() {
   if (flow && flowOpen() && !guided?.session.active) {
     if (flow.back() === 'ground') { pickerFromGround = false; localSpaceport.enter(); }
+    if (!flowOpen() && returnExploreLandmark !== undefined && mission.openJezeroExplore(returnExploreLandmark)) {
+      focusRestoredJezeroReturn = true;
+      saveCheckpoint();
+    }
     flowRefusedAt = -Infinity;
     flowChanged();
     return;
@@ -1568,7 +1585,8 @@ renderer.setAnimationLoop((now) => {
       time: mission.base.base.id === 'jezero' ? { preset: sunsetPreview.activePreset(clock.time), restore: sunsetPreview.state?.original ?? null,
         golden: goldenAvailable(mission.base, sunsetPreview.state?.original ?? clock.time) } : null,
       // Jezero's Landmarks list: the framed landmark, and whether Back to overview has a pose to return to.
-      landmarks: mission.base.base.id === 'jezero' ? { selected: mission.landmark, canReturn: mission.landmarkCanReturn } : null } : null,
+      landmarks: mission.base.base.id === 'jezero' ? { selected: mission.landmark, canReturn: mission.landmarkCanReturn,
+        complete: jezeroLandmarksComplete(), returnAvailable: canPlanJourney(RETURN_ROUTE, true) } : null } : null,
     // Quantized so the overlay only rebuilds a few times a second.
     docking: modes.mode === 'docking' && mission.dock
       ? { altitude: Math.round((mission.dock.state.alt / mission.dock.startAlt) * 50) / 50, auto: mission.dock.auto || state.autoLand, sensitivity: state.steerSensitivity, telemetry: landingTelemetry(mission.dock.state, mission.dock.params),
@@ -1576,6 +1594,11 @@ renderer.setAnimationLoop((now) => {
       : null,
   }, state.lang, guided?.session.active ?? false);
   mission.finishJezeroExploreEntry();
+  if (focusRestoredJezeroReturn) {
+    const shortcut = document.getElementById('explore-plan-tanegashima-return');
+    (shortcut && !shortcut.hidden ? shortcut : document.getElementById('return-orbit'))?.focus({ preventScroll: true });
+    focusRestoredJezeroReturn = false;
+  }
   if (focusResumedOutpost) {
     document.getElementById('return-orbit')?.focus({ preventScroll: true });
     focusResumedOutpost = false;
