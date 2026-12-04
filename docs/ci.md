@@ -18,6 +18,11 @@ The hidden-tab case uses Chromium’s fake camera and verifies that the built ap
 
 The physics cache is an incremental-build optimization only: a changed C++ or CMake input restores a compatible previous build directory so Ninja can rebuild affected targets. The physics build and tests still run on every CI invocation.
 
+When set, `GSE_PHYSICS_BUILD_DIR` is a parent directory. The build script uses
+its `wasm/` and `native/` subdirectories to keep the Emscripten and native
+CMake toolchains separate. CI caches only `physics/.cache/wasm/`. The native
+smoke command fails if CTest finds no tests.
+
 ## Run checks locally
 
 Use the Node.js version in `.node-version`. Install dependencies and the pinned Playwright Chromium, then run the build and the same browser checks as CI:

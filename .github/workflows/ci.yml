@@ -137,10 +137,10 @@ jobs:
       - run: npm ci
       - uses: actions/cache@v4
         with:
-          path: physics/.cache/wasm-build
-          key: physics-wasm-${{ runner.os }}-${{ hashFiles('physics/wasm/.emsdk-version') }}-${{ hashFiles('physics/wasm/CMakeLists.txt', 'physics/wasm/*.cpp', 'physics/wasm/*.hpp') }}
+          path: physics/.cache/wasm
+          key: physics-wasm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('physics/wasm/.emsdk-version', 'scripts/build-physics.mjs') }}-${{ hashFiles('physics/wasm/CMakeLists.txt', 'physics/wasm/*.cpp', 'physics/wasm/*.hpp') }}
           restore-keys: |
-            physics-wasm-${{ runner.os }}-${{ hashFiles('physics/wasm/.emsdk-version') }}-
+            physics-wasm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('physics/wasm/.emsdk-version', 'scripts/build-physics.mjs') }}-
       - name: Build and test the Emscripten module
         shell: bash
         run: |
@@ -154,7 +154,7 @@ jobs:
           npm run physics:test
           node --expose-gc tests/physicsWasm.lifecycle.mjs
         env:
-          GSE_PHYSICS_BUILD_DIR: ${{ github.workspace }}/physics/.cache/wasm-build
+          GSE_PHYSICS_BUILD_DIR: ${{ github.workspace }}/physics/.cache
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: jolt-physics-wasm

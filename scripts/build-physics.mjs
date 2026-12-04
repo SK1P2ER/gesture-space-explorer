@@ -12,7 +12,7 @@ if (mode !== 'wasm' && mode !== 'native') {
 
 const workspaceId = createHash('sha256').update(root).digest('hex').slice(0, 12);
 const buildDir = process.env.GSE_PHYSICS_BUILD_DIR
-  ? resolve(process.env.GSE_PHYSICS_BUILD_DIR)
+  ? resolve(process.env.GSE_PHYSICS_BUILD_DIR, mode)
   : join(tmpdir(), `gse-physics-${workspaceId}-${mode}`);
 const configure = [
   '-S', resolve(root, 'physics/wasm'),
@@ -46,5 +46,5 @@ run('cmake', configure);
 run('cmake', ['--build', buildDir, '--config', 'Release', '--parallel', '2']);
 
 if (mode === 'native') {
-  run('ctest', ['--test-dir', buildDir, '--output-on-failure']);
+  run('ctest', ['--test-dir', buildDir, '--output-on-failure', '--no-tests=error']);
 }
