@@ -1172,7 +1172,7 @@ let checkpointPending=startsWith==='offer';
 let startOnGround = startsWith === 'ground';
 let resumeOffer:ResumeMission|null=null;
 let checkpointAt=0;
-let focusResumedOutpost = false;
+let resumedSurfaceFocus: string | null = null;
 if(checkpointPending&&savedMission) {
   resumeOffer=new ResumeMission(savedMission,resume=>{
     checkpointPending=false;resumeOffer=null;missionLocked=null;
@@ -1181,7 +1181,9 @@ if(checkpointPending&&savedMission) {
       if(savedMission.phase==='docking') journeyTracker.restoreApproach(savedMission.dock?.fromId,savedMission.baseId);
       mission.resume(savedMission);
       localSpaceport.restore(savedMission.view??'globe');
-      focusResumedOutpost = savedMission.outpostExplore === true && mission.horizon !== null;
+      if (mission.horizon && (savedMission.outpostExplore || savedMission.lunarExplore)) {
+        resumedSurfaceFocus = savedMission.moonObservation ? 'moon-observation-' + savedMission.moonObservation : 'return-orbit';
+      }
     }
     else {writeCheckpoint(storage,null);guided?.discard();const next=afterStartFresh(startFacts);startOnGround=next==='ground';pendingLink=next==='link';}
     saveCheckpoint();
@@ -1230,7 +1232,7 @@ if (link.time !== undefined) {
 }
 /** The body, base and view need the planets where the date puts them: applied on the first frame. */
 let pendingLink = link.body !== undefined && !(checkpointPending && (
-  savedMission?.phase !== 'base' || savedMission.lastLandmarkId !== undefined || savedMission.outpostExplore
+  savedMission?.phase !== 'base' || savedMission.lastLandmarkId !== undefined || savedMission.lunarExplore || savedMission.outpostExplore
 ));
 function applyLink() {
   setFocus(BODIES.findIndex((b) => b.id === link.body), true); // a link cuts there: no fly-in
@@ -1599,9 +1601,9 @@ renderer.setAnimationLoop((now) => {
     (shortcut && !shortcut.hidden ? shortcut : document.getElementById('return-orbit'))?.focus({ preventScroll: true });
     focusRestoredJezeroReturn = false;
   }
-  if (focusResumedOutpost) {
-    document.getElementById('return-orbit')?.focus({ preventScroll: true });
-    focusResumedOutpost = false;
+  if (resumedSurfaceFocus) {
+    document.getElementById(resumedSurfaceFocus)?.focus({ preventScroll: true });
+    resumedSurfaceFocus = null;
   }
   updateJourney(now);
   const readout = mission.readout();
