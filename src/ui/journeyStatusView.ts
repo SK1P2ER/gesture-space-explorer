@@ -157,7 +157,9 @@ export class JourneyStatusView {
     this.retry.hidden = phase !== 'failed';
     this.retry.textContent = t('sp.retry', lang);
     const to = activeRoute.to;
-    this.cardStatus.textContent = `✓ ${t('journey.arrivalBadge', lang)}`;
+    const guidedComplete = moon?.guided === true;
+    this.cardStatus.textContent = `✓ ${t(guidedComplete ? 'journey.moonGuideDone' : 'journey.arrivalBadge', lang)}`;
+    this.card.toggleAttribute('data-guided-moon', canPlanMoonReturn || guidedComplete);
     this.cardHeading.textContent = baseName(to, lang);
     this.cardPlanet.textContent = bodyName(to, lang);
     this.explore.textContent = tf('journey.explore', lang, { name: to === 'cape' ? DEPARTURE_PLACE[lang] : baseName(to, lang) });
@@ -177,7 +179,10 @@ export class JourneyStatusView {
     if (phaseChanged) this.live.textContent = text; // once per phase change; a language change re-labels silently
     // Try again hides itself and leaves focus on the status; a new failure puts it back on Try again.
     if (phaseChanged && phase === 'failed' && focusFree && (document.activeElement === this.pill || document.activeElement === document.body)) this.retry.focus();
-    if (!this.card.hidden && wasHidden && focusFree) this.explore.focus({ preventScroll: true });
+    if (!this.card.hidden && wasHidden && focusFree) {
+      const action = guidedComplete && !this.passport.hidden ? this.passport : this.explore;
+      action.focus({ preventScroll: true });
+    }
     if (!arrived && document.activeElement === this.explore) (document.activeElement as HTMLElement).blur();
     this.place(now);
   }
