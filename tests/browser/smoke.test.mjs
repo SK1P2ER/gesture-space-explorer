@@ -45,7 +45,7 @@ afterEach(async () => {
  * A fresh browser on the app. `camera`: 'denied' (keyboard mode), or 'fake' (Chromium's fake camera,
  * every stream kept in window.__cameraStreams). Quality starts on Low unless `storage` says otherwise.
  */
-async function open({ path = '/', camera = 'denied', viewport = { width: 1100, height: 760 }, phone = false, storage = {}, savedLanguage = "en", setup, permissions = [] } = {}) {
+async function open({ path = '/', camera = 'denied', delayFirstCamera = false, viewport = { width: 1100, height: 760 }, phone = false, storage = {}, savedLanguage = "en", setup, permissions = [] } = {}) {
   browser = await chromium.launch({ headless: true, args: camera === 'fake' ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] : [] });
   // A protected Vercel preview lets automation in with its bypass secret (Deployment Protection).
   const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
@@ -59,7 +59,7 @@ async function open({ path = '/', camera = 'denied', viewport = { width: 1100, h
   problems = [];
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
   page.on('response', (r) => { if (r.status() >= 400 && !page.__expectedFailure?.(r.url())) problems.push(`${r.status()} ${r.url()}`); });
-  await page.addInitScript(({ camera, storage, savedLanguage }) => {
+  await page.addInitScript(({ camera, delayFirstCamera, storage, savedLanguage }) => {
     localStorage.setItem('gse.quality', 'low');
     localStorage.setItem('gse.passport', JSON.stringify({ jezero: Date.UTC(2026, 0, 1), tranquility: Date.UTC(2026, 0, 1) }));
     // These checks read English messages: a saved English preference (a new visit defaults to Japanese). A test's own
@@ -72,11 +72,14 @@ async function open({ path = '/', camera = 'denied', viewport = { width: 1100, h
     navigator.mediaDevices.getUserMedia = async (constraints) => {
       window.__cameraAsks++;
       if (camera === 'denied') throw new DOMException('Smoke test: camera denied', 'NotAllowedError');
+      if (delayFirstCamera && window.__cameraAsks === 1) {
+        await new Promise((resolve) => { window.__allowFirstCamera = resolve; });
+      }
       const stream = await acquire(constraints);
       window.__cameraStreams.push(stream);
       return stream;
     };
-  }, { camera, storage, savedLanguage });
+  }, { camera, delayFirstCamera, storage, savedLanguage });
   await setup?.(page);
   await page.goto(`${baseURL}${path}`, { waitUntil: 'domcontentloaded' });
 }
@@ -372,6 +375,31 @@ test('AstroLife (?flags=astrolife): the hub opens first, and the camera waits fo
   await page.waitForFunction(() => window.__cameraStreams.length > 0 && window.__cameraStreams.every((s) => s.getTracks().every((t) => t.readyState === 'ended')));
   await page.waitForFunction(() => location.search === '?flags=astrolife');
   assert.equal(await page.evaluate(() => localStorage.getItem('gse.mission.v1')), checkpoint);
+});
+
+test('AstroLife releases a late camera grant after retry and returning to the hub', async () => {
+  await open({ path: '/?flags=astrolife', camera: 'fake', delayFirstCamera: true });
+  const explorer = page.getByRole('button', { name: 'Open the explorer' });
+  await explorer.click();
+  await page.waitForFunction(() => typeof window.__allowFirstCamera === 'function');
+  await statusKind('keyboard');
+  assert.match(await page.locator('#status').getAttribute('title'), /Camera did not respond/);
+
+  await page.locator('#hand-control').click();
+  await page.waitForFunction(() => window.__cameraAsks === 2 && window.__cameraStreams.length === 1 &&
+    document.querySelector('#preview video').srcObject === window.__cameraStreams[0] &&
+    window.__cameraStreams[0].getVideoTracks()[0].readyState === 'live');
+  await page.locator('#to-hub').click();
+  await heading(/Where to next/);
+  await page.evaluate(() => window.__allowFirstCamera());
+  await page.waitForFunction(() => window.__cameraStreams.length === 2 &&
+    window.__cameraStreams.every(stream => stream.getVideoTracks()[0].readyState === 'ended') &&
+    document.querySelector('#preview video').srcObject === null);
+
+  await explorer.click();
+  await page.waitForFunction(() => window.__cameraAsks === 3 && window.__cameraStreams.length === 3 &&
+    document.querySelector('#preview video').srcObject === window.__cameraStreams[2] &&
+    window.__cameraStreams[2].getVideoTracks()[0].readyState === 'live');
 });
 
 test('AstroLife: the hub, a destination and the list on a phone, in every language, then on to a base', async () => {
