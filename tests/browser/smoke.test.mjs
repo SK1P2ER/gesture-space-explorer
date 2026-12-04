@@ -155,6 +155,21 @@ test('Jezero return: a mobile passenger can rotate, auto-land at Tanegashima, an
   assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('gse.jezero.trip.')).length), 1);
 });
 
+for (const baseId of ['conamara', 'kraken']) {
+  test(`Station save: Continue restores the ${baseId} surface and returning to orbit clears it`, async () => {
+    const checkpoint = { version: 1, savedAt: Date.now(), time: Date.UTC(2026, 0, 1), lang: 'en', baseId,
+      destinationId: null, stacked: true, fuel: 0, phase: 'base', outpostExplore: true, view: 'globe' };
+    await open({ path: `/?base=${baseId}&lang=en`, phone: true, storage: { 'gse.mission.v1': JSON.stringify(checkpoint) } });
+    await page.locator('#resume-mission-continue').tap();
+    await page.locator('#return-orbit').tap();
+    await page.waitForFunction(id => {
+      const saved = JSON.parse(localStorage.getItem('gse.mission.v1'));
+      return saved?.baseId === id && saved.outpostExplore === undefined;
+    }, baseId);
+    await page.locator('#return-orbit').waitFor({ state: 'hidden' });
+  });
+}
+
 test('Passport reopens Jezero and Moon records from the previous production build', async () => {
   const jezero = { id: 'saved-jezero', outbound: true, landmarks: ['habitat'], arrivedAt: Date.UTC(2026, 10, 4) };
   const moon = { id: 'saved-moon', observed: true, observations: ['earth'], arrivedAt: Date.UTC(2026, 10, 5) };
