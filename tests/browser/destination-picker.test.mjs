@@ -231,8 +231,11 @@ test('phone boarding pass: stable gesture targets, fresh dwell after resize and 
 
     await feed(page, 150, { pose: 'point', pointer: await orb(page, 'kraken') });
     assert.ok(await page.evaluate(() => window.__app.picker.logic.focusProgress > 0));
+    const kraken = page.locator('.picker-target[data-base="kraken"]');
+    assert.equal(await kraken.getAttribute('data-state'), 'hover');
     await page.setViewportSize({ width: 844, height: 390 });
     await page.locator('.picker-card[data-phone="landscape"]').waitFor();
+    assert.equal(await kraken.getAttribute('data-state'), 'idle', 'the old highlight clears before the next camera frame');
     const newPointer = await orb(page, 'kraken');
     await feed(page, 0, { pose: 'point', pointer: newPointer });
     assert.equal(await page.evaluate(() => window.__app.picker.logic.focusProgress), 0);

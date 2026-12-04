@@ -362,6 +362,7 @@ const entryBase = entryQuery.get('base')?.toLowerCase();
 const tanegashimaGroundEntry = entryQuery.get('site') === 'ground' && (entryBase === 'tanegashima' || entryBase === 'cape');
 const pickerEnabled = !shellCode && (FLAGS.has('picker3d') || (tanegashimaGroundEntry && !guided));
 let picker: { logic: DestinationPicker; view: DestinationPickerView } | null = null;
+if (pickerEnabled) addEventListener('resize', () => picker?.logic.setViewport(innerWidth, innerHeight));
 let pickerWasOwning = false;
 /**
  * Opened from the Tanegashima ground view: that view is set aside (the existing Earth-map switch, the ground scene kept
