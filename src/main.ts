@@ -10,9 +10,11 @@ import { Mission } from './app/mission';
 import { setupDebugTools } from './app/debugTools';
 import { setupInfoSheet } from './app/infoSheet';
 import { modeForFocus, ModeMachine } from './app/modes';
+import { boardClock, journeyOngoing, restoreClock, type Journey, type SavedTime } from './app/journey';
+import { canShareFile, download, snapshot, toPng } from './ui/photo';
 import { PhotoFlow } from './app/photoFlow';
 import { createState } from './app/state';
-import { storage,writeLanguage } from './app/settings';
+import { resetIfAsked, storage, writeLanguage } from './app/settings';
 import {readCheckpoint,writeCheckpoint} from './app/checkpoint';
 import {ResumeMission} from './ui/resumeMission';
 import { DestinationPicker, pickerDestinations, pickerIntents } from './app/destinationPicker';
@@ -27,7 +29,7 @@ import {landingTelemetry} from './sim/landingTelemetry';
 import {RuntimeMetrics} from './performance/runtimeMetrics';
 import { cameraEvents } from './performance/cameraEvents';
 import type { DiagnosticsContext } from './performance/diagnostics';
-import { startTracking, type TrackingDeps } from './app/tracking';
+import { startTracking, type TrackingDeps, type TrackingSession } from './app/tracking';
 import { attachPageLifecycle } from './app/pageLifecycle';
 import { config } from './config';
 import { BODIES, reachFactor } from './data/bodies';
@@ -85,6 +87,9 @@ import { SunsetPreview } from './app/sunsetPreview';
 import { localHours, presetTimes, type TimePreset } from './app/timePresets';
 import { clearViewFor, type ClearView } from './app/jezeroLandmarks';
 
+// ?reset (user tests): a first visit. Before anything reads what was saved (app/settings.ts).
+const unreset = resetIfAsked(location.search, storage);
+if (unreset !== null) history.replaceState(history.state, '', `${location.pathname}${unreset}${location.hash}`);
 const state = createState();
 const runtimeMetrics=new RuntimeMetrics();
 // Compile the tiny C++ texture kernel asynchronously; the JS path remains ready
@@ -261,6 +266,8 @@ const mission = new Mission({
     return spaceport.startLaunch(destination.base.name[state.lang], complete, cancel);
   },
   report: (message) => overlay.report(message),
+  liftedOff: (from, to) => shell?.liftedOff(from, to),
+  landed: (baseId) => shell?.landed(baseId),
   exploreClear: () => exploreClear(),
 });
 const basePanel = new BasePanel(bus.emit);
@@ -340,6 +347,8 @@ const skyLabels = new SkyLabels();
 // ------------------------------------------------------------ building (?flags=build) ----
 const entryQuery = new URLSearchParams(location.search);
 const FLAGS = new Set((entryQuery.get('flags') ?? '').split(',').filter(Boolean));
+// The combined AstroLife/Guided URL opens the passenger prototype directly.
+const shellCode = FLAGS.has('astrolife') && !FLAGS.has('guided') ? await import('./shell/shell') : null;
 // Both flags are required; the normal Explorer and bare / retain their controls.
 const guided = FLAGS.has('astrolife') && FLAGS.has('guided') ? new GuidedMission(bus.emit, () => ({
   mode:modes.mode, base:mission.base?.base.id ?? null, lang:state.lang,
@@ -351,7 +360,7 @@ if (import.meta.env.DEV) Object.assign((window as unknown as {__app:object}).__a
 // The Tanegashima ground link includes the picker. Other entries can opt in with ?flags=picker3d.
 const entryBase = entryQuery.get('base')?.toLowerCase();
 const tanegashimaGroundEntry = entryQuery.get('site') === 'ground' && (entryBase === 'tanegashima' || entryBase === 'cape');
-const pickerEnabled = FLAGS.has('picker3d') || (tanegashimaGroundEntry && !guided);
+const pickerEnabled = !shellCode && (FLAGS.has('picker3d') || (tanegashimaGroundEntry && !guided));
 let picker: { logic: DestinationPicker; view: DestinationPickerView } | null = null;
 let pickerWasOwning = false;
 /**
@@ -943,7 +952,8 @@ const trackingDeps: TrackingDeps = {
     return modes.mode === 'baseView' || modes.mode === 'launch' ? countdownGesture.update(t, gestures.lastObs?.fingers ?? null) : (countdownGesture.reset(), []);
   },
 };
-startTracking(trackingDeps);
+let tracking: TrackingSession | null = null;
+function startHandTracking() { tracking = startTracking(trackingDeps); }
 // Dev only (tests): the engine, the tracking callbacks, and one tracking frame's layered gestures emitted as tracking.ts does.
 if (import.meta.env.DEV) Object.assign((window as unknown as { __app: object }).__app, {
   gestures, trackingDeps,
@@ -952,9 +962,9 @@ if (import.meta.env.DEV) Object.assign((window as unknown as { __app: object }).
 // 🖐 Turn on hand control: a new session replaces whatever stopped (it never reopens the camera by itself).
 bus.on((intent) => {
   if (intent.type !== 'restartTracking') return;
-  const accepted = !['loading', 'tracking'].includes(state.status.kind);
+  const accepted = !shell?.isOpen && !['loading', 'tracking'].includes(state.status.kind);
   cameraEvents.emit({ type: 'restart-requested', accepted }); // for the debug diagnostics only
-  if (accepted) startTracking(trackingDeps);
+  if (accepted) startHandTracking();
 });
 
 // The mission HUD's map: the planets where they are now, the bases' worlds marked, the rocket and its route.
@@ -992,14 +1002,15 @@ const link = parseDeepLink(location.search, {
   range: [MIN_TIME, MAX_TIME],
 });
 if (link.lang) state.lang = link.lang;
-const savedMission=readCheckpoint(storage);
+// Booked trips have their own store. Keep the SPCE-LINE checkpoint for its next visit.
+const savedMission = shellCode ? null : readCheckpoint(storage);
 /**
  * What this load starts with (app/startPlan.ts): a saved journey to offer, the link's place, free mode's start on Earth
  * (the Tanegashima ground view: also after an explicit Start fresh, and where the saved checkpoint is only an idle
  * Cape), or the app's own start. Guided and the flag-off app keep theirs. The ground view is the ground-view link's own
  * entry: one enterBase, then the ground view's own loading and error handling (no extra stamp, nothing launched).
  */
-const startFacts: StartFacts = { freeMode: FLAGS.has('picker3d') && !guided, guidedActive: !!guided?.session.active, saved: savedMission, link };
+const startFacts: StartFacts = { freeMode: FLAGS.has('picker3d') && !guided && !shellCode, guidedActive: !!guided?.session.active, saved: savedMission, link };
 const startsWith = startPlan(startFacts);
 let checkpointPending=startsWith==='offer';
 let startOnGround = startsWith === 'ground';
@@ -1035,7 +1046,17 @@ if(checkpointPending&&savedMission) {
 // journey has no native mission to continue, so it starts over before the link applies.
 else guided?.discard();
 // While the picker is open from the ground view, the view to return to is still the ground view.
-function saveCheckpoint(){if(!checkpointPending){const snapshot=mission.checkpoint();if(snapshot){snapshot.view=localSpaceport.requested||pickerFromGround?'spaceport':'globe';writeCheckpoint(storage,snapshot);}writeLanguage(state.lang);}}
+function saveCheckpoint() {
+  if (checkpointPending) return;
+  if (!shellCode) {
+    const snapshot = mission.checkpoint();
+    if (snapshot) {
+      snapshot.view = localSpaceport.requested || pickerFromGround ? 'spaceport' : 'globe';
+      writeCheckpoint(storage, snapshot);
+    }
+  }
+  writeLanguage(state.lang);
+}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)saveCheckpoint();});
 if (link.time !== undefined) {
   clock.jumpTo(link.time);
@@ -1059,7 +1080,8 @@ function startOnTheGround() {
 let addressKey = '';
 function followAddress() {
   if(checkpointPending)return;
-  const view = { body: BODIES[state.focus].id, base: mission.base?.base.id ?? null, horizon: mission.horizon !== null, lang: state.lang };
+  const view = shell?.isOpen ? { body: 'sun', base: null, horizon: false, lang: state.lang }
+    : { body: BODIES[state.focus].id, base: mission.base?.base.id ?? null, horizon: mission.horizon !== null, lang: state.lang };
   const keepDate = link.time !== undefined && clock.paused && clock.time === link.time;
   const ground=localSpaceport.requested&&mission.base?.base.id==='cape';
   const key = `${view.body}|${view.base}|${view.horizon}|${view.lang}|${keepDate}|${ground}`;
@@ -1070,6 +1092,43 @@ function followAddress() {
   const search=query.size?`?${query}`:'';
   if (search !== location.search) history.replaceState(history.state, '', `${location.pathname}${search}${location.hash}`);
 }
+
+const shell = shellCode ? new shellCode.Shell({
+  lang: () => state.lang,
+  emit: bus.emit,
+  canLeave: () => modes.mode === 'solarView' || modes.mode === 'focus' || (modes.mode === 'baseView' && !mission.countdown),
+  storage,
+  cover(open) {
+    document.body.classList.toggle('shell-open', open);
+    if (!open) {
+      startHandTracking();
+      return;
+    }
+    tracking?.dispose('handControlPaused');
+    tracking = null;
+    state.selected = null;
+    state.menuOpen = state.passportOpen = state.weightOpen = false;
+    if (mission.base) mission.leave();
+  },
+  show(bodyId) {
+    const index = BODIES.findIndex((b) => b.id === bodyId);
+    if (index >= 0 && index !== state.focus) setFocus(index);
+  },
+  journey({ from, to, at }) {
+    bookedJourney = { from, to, saved: boardClock(clock, at) };
+    bus.emit({ type: 'enterBase', baseId: from });
+    bus.emit({ type: 'chooseDestination', baseId: to });
+  },
+  flash: (text) => gestureHud.flash(text),
+  capture: () => new Promise((resolve) => { sceneCopy = resolve; }),
+  files: { png: toPng, download, canShare: canShareFile },
+}) : null;
+/** A copy of the next rendered frame is wanted (an AstroLife postcard): taken right after it's drawn, like a photo. */
+let sceneCopy: ((copy: HTMLCanvasElement) => void) | null = null;
+/** A booked journey under way in the explorer, and the clock as it was before boarding (app/journey.ts). */
+let bookedJourney: (Journey & { saved: SavedTime }) | null = null;
+if (shell && !pendingLink) shell.open();
+else startHandTracking();
 
 /** Auto changes tier only where a rebuild can't interrupt anything: the overview, a body, a base at rest. */
 function canSwitchTier() {
@@ -1118,6 +1177,11 @@ renderer.setAnimationLoop((now) => {
     .some((panel) => !panel.hidden && panel.getClientRects().length > 0 && getComputedStyle(panel).visibility !== 'hidden')) cancelCinematic();
   const holdLanding=modes.mode==='docking'&&mission.base?.base.id==='cape'&&localSpaceport.requested&&localSpaceport.status==='loading';
   const view = mission.update(holdLanding?0:dt, rig.camera);
+  if (bookedJourney && !journeyOngoing(modes.mode, mission.base?.base.id ?? null, bookedJourney)) {
+    restoreClock(clock, bookedJourney.saved);
+    bookedJourney = null;
+    shell?.journeyEnded();
+  }
   // Guided's destination step under the picker: its card keeps step and time; the picker's card holds the choice and Confirm.
   if (guided) guided.pickerOwnsDestination = pickerWasOwning && pickerGuided();
   guided?.render();
@@ -1259,6 +1323,11 @@ renderer.setAnimationLoop((now) => {
   showcases.afterRender();
   debug.frameStats?.endGpu();
   photo.afterRender();
+  if (sceneCopy) {
+    const done = sceneCopy;
+    sceneCopy = null;
+    done(snapshot(canvas, null));
+  }
   labels.update(
     system.nodes,
     rig.camera,
@@ -1304,7 +1373,8 @@ renderer.setAnimationLoop((now) => {
     ? (flow.confirmedFor(flowMission()) ? FLOW_VIEW_WORDS : FLOW_CHOOSE_WORDS)[state.lang] : null;
   const sheetAside = owning && (pickerGuided() || pickerFromGround || flowScreen !== 'closed');
   basePanel.render(modes.mode === 'baseView' && !mission.horizon && !sheetAside ? mission.base?.base ?? null : null, state.lang, mission.destination?.base.id ?? null, hereSky, build.enabled,
-    spaceportAvailable ? spaceport.root : cinematicAvailable ? cinematicControls.root : undefined);
+    spaceportAvailable ? spaceport.root : cinematicAvailable ? cinematicControls.root : undefined,
+    bookedJourney && bookedJourney.from === mission.base?.base.id ? 'travel' : 'overview');
   cinematicControls.render(cinematicAvailable, !!mission.horizon, state.lang, cinematic.selected, cinematic.animating, reducedMotion.matches);
   const buildStatus = build.active ? build.status() : null;
   buildPanel.render(buildStatus && mission.base ? {
@@ -1355,6 +1425,7 @@ renderer.setAnimationLoop((now) => {
     weightKg: state.weightKg,
     timeMs: clock.time,
   });
+  shell?.render();
   followAddress();
   resumeOffer?.render(state.lang);
   if(now-checkpointAt>1000){saveCheckpoint();checkpointAt=now;overlay.runtimeInfo=JSON.stringify(runtimeMetrics.report());}

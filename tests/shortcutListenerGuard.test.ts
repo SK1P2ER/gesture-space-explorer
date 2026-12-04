@@ -19,6 +19,8 @@ it('requires review of every global keydown listener and routes action handlers 
   scan('src');
   expect(registrations).toEqual({
     'src/app/debugTools.ts': ["'keydown'", "'keydown'"],
+    // Escape goes back one screen while the AstroLife dialog owns the keyboard.
+    'src/shell/shell.ts': ["'keydown'"],
     'src/input/keyboard.ts': ["'keydown'"],
     // These owners consume Escape only while their own drawer/view is open;
     // scene ownership must not block the owner's own dismissal key.

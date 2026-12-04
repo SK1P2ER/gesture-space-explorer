@@ -19,6 +19,7 @@ const STRINGS = {
   loadingTextures: { en: 'Loading textures', my: 'Texture ဖွင့်နေပါတယ်', ja: 'テクスチャを読み込み中' },
   loadingHd: { en: 'Loading HD textures…', my: 'HD texture ဖွင့်နေပါတယ်…', ja: 'HDテクスチャを読み込み中…' },
   tracking: { en: 'Hand control on', my: 'လက်ဟန် ထိန်းချုပ်မှု ဖွင့်ထားပါတယ်', ja: 'ハンド操作オン' },
+  handControlPaused: { en: 'Hand control paused', my: 'လက်ဟန် ထိန်းချုပ်မှု ခဏရပ်ထားပါတယ်', ja: 'ハンド操作を一時停止中' },
   handControlStart: { en: 'Turn on hand control', my: 'လက်ဟန် ထိန်းချုပ်မှု ဖွင့်ရန်', ja: 'ハンド操作をオンにする' },
   keyboardOnly: { en: 'Keyboard mode', my: 'Keyboard mode', ja: 'キーボード操作' },
   'err.denied': { en: 'Camera permission denied', my: 'Camera ခွင့်ပြုချက် မရပါ', ja: 'カメラの使用が許可されていません' },
