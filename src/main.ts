@@ -14,7 +14,7 @@ import { boardClock, journeyOngoing, restoreClock, type Journey, type SavedTime 
 import { canShareFile, download, snapshot, toPng } from './ui/photo';
 import { PhotoFlow } from './app/photoFlow';
 import { createState } from './app/state';
-import { resetIfAsked, storage, writeLanguage } from './app/settings';
+import { KEYS, readJezeroCompletedAt, readJezeroVisits, resetIfAsked, storage, writeLanguage } from './app/settings';
 import {readCheckpoint,writeCheckpoint} from './app/checkpoint';
 import {ResumeMission} from './ui/resumeMission';
 import { DestinationPicker, pickerDestinations, pickerIntents } from './app/destinationPicker';
@@ -91,6 +91,12 @@ import { clearViewFor, type ClearView } from './app/jezeroLandmarks';
 const unreset = resetIfAsked(location.search, storage);
 if (unreset !== null) history.replaceState(history.state, '', `${location.pathname}${unreset}${location.hash}`);
 const state = createState();
+window.addEventListener('storage', (event) => {
+  if (event.storageArea === storage && (event.key === KEYS.jezeroVisits || event.key === KEYS.jezeroCompletedAt || event.key === null)) {
+    state.jezeroVisits = readJezeroVisits();
+    state.jezeroCompletedAt = readJezeroCompletedAt();
+  }
+});
 const runtimeMetrics=new RuntimeMetrics();
 // Compile the tiny C++ texture kernel asynchronously; the JS path remains ready
 // immediately, including browsers where WebAssembly or the request is blocked.
@@ -1076,7 +1082,7 @@ if (link.time !== undefined) {
   clock.paused = true; // a shared moment stays put until Space or the time bar
 }
 /** The body, base and view need the planets where the date puts them: applied on the first frame. */
-let pendingLink = link.body !== undefined && !(checkpointPending && savedMission?.phase!=='base');
+let pendingLink = link.body !== undefined && !(checkpointPending && (savedMission?.phase !== 'base' || savedMission.lastLandmarkId !== undefined));
 function applyLink() {
   setFocus(BODIES.findIndex((b) => b.id === link.body), true); // a link cuts there: no fly-in
   if (link.base) bus.emit({ type: 'enterBase', baseId: link.base });
@@ -1420,6 +1426,7 @@ renderer.setAnimationLoop((now) => {
       ? { altitude: Math.round((mission.dock.state.alt / mission.dock.startAlt) * 50) / 50, auto: mission.dock.auto || state.autoLand, sensitivity: state.steerSensitivity,telemetry:landingTelemetry(mission.dock.state,mission.dock.params) }
       : null,
   }, state.lang, guided?.session.active ?? false);
+  mission.finishJezeroExploreEntry();
   updateJourney(now);
   const readout = mission.readout();
   missionHud.render(readout, readout && miniMap(), state.lang);

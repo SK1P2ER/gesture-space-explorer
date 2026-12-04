@@ -2,12 +2,15 @@ import {BASES} from '../data/bases';
 import {MIN_TIME,MAX_TIME} from '../sim/clock';
 import type {DockingState} from '../sim/docking';
 import type {Lang} from '../data/bodies';
+import { isLandmarkId, type LandmarkId } from './jezeroLandmarks';
 
 export const CHECKPOINT_KEY='gse.mission.v1';
 export interface MissionCheckpoint {
   version:1;savedAt:number;time:number;lang:Lang;baseId:string;destinationId:string|null;stacked:boolean;fuel:number;
   phase:'base'|'travel'|'docking';
   view?:'globe'|'spaceport';
+  /** A landmark or the wide view when exploring Jezero. Older checkpoints omit it. */
+  lastLandmarkId?: LandmarkId | null;
   trip?:{fromId:string;toId:string;elapsed:number;seconds:number;km:number;fuel:number;lander:boolean};
   dock?:{state:DockingState;auto:boolean;misses:number;settle:number;legT:number};
 }
@@ -28,6 +31,10 @@ export function parseCheckpoint(raw:string|null):MissionCheckpoint|null {
       if(!d||!p||!finite(p.x,-100,100)||!finite(p.z,-100,100)||!finite(p.alt,0,10)||!finite(p.vx,-10,10)||!finite(p.vz,-10,10)||!finite(p.t,0,600)||![null,'landed','missed'].includes(p.outcome)||typeof d.auto!=='boolean'||!finite(d.misses,0,10000)||!finite(d.settle,0,.81)||!finite(d.legT,0,600))return null;
       if((p.outcome!==null)!==(p.alt===0))return null;
     }else if(s.phase!=='base')return null;
+    if (s.lastLandmarkId !== undefined) {
+      if (s.phase !== 'base' || s.baseId !== 'jezero' || s.view === 'spaceport') delete s.lastLandmarkId;
+      else if (!isLandmarkId(s.lastLandmarkId)) s.lastLandmarkId = null;
+    }
     return s;
   }catch{return null;}
 }

@@ -18,7 +18,7 @@ import type { LandingContext } from '../sim/landingReplay';
 import { stamp } from '../sim/passport';
 import { fuelLeft, routeKm, tripFuel } from '../sim/route';
 import type { MissionReadout } from '../ui/missionHud';
-import { writePassport } from './settings';
+import { writeJezeroVisits, writePassport } from './settings';
 import { arcBetween, bezier, bezierTangent, flightProgress, SKIP_TO, travelSeconds, warpLevel, type V3 } from '../sim/travel';
 import { t, tf } from '../ui/i18n';
 import type { ModeMachine } from './modes';
@@ -187,6 +187,7 @@ export class Mission {
   /** Explore's framed Jezero landmark (null: none), and the Explore pose saved at the first one of the session. */
   private landmarkId: LandmarkId | null = null;
   private landmarkReturn: HorizonState | null = null;
+  private pendingLandmark: LandmarkId | null = null;
   /**
    * The framed landmark's clear band, measured once when it was framed and again only when the viewport changes shape
    * (aspect): the card's own changes (a preset's Restore, the hint going, the list folding) never swing the view.
@@ -336,6 +337,8 @@ export class Mission {
       snapshot.trip={fromId:t.from.base.id,toId:t.to.base.id,elapsed:t.elapsed,seconds:t.seconds,km:t.km,fuel:t.fuel,lander:t.lander};
     }else if(modes.mode==='docking'&&this.dock) {
       const d=this.dock;snapshot.phase='docking';snapshot.dock={state:{...d.state},auto:d.auto,misses:d.misses,settle:d.settle,legT:d.legT};
+    } else if (modes.mode === 'baseView' && this.base.base.id === 'jezero' && this.horizon) {
+      snapshot.lastLandmarkId = this.pendingLandmark ?? this.landmarkId;
     }
     return snapshot;
   }
@@ -356,6 +359,9 @@ export class Mission {
     this.lastTripFuel=snapshot.fuel;
     if(this.stacked)this.kit!.rocket.restack();else{this.kit!.rocket.separate(true);this.kit!.rocket.setLander(true);}
     this.frameBase(this.base);
+    if (snapshot.phase === 'base' && snapshot.baseId === 'jezero' && snapshot.lastLandmarkId !== undefined) {
+      this.openJezeroExplore(snapshot.lastLandmarkId);
+    }
     if(snapshot.phase!=='base') {modes.go('launch');modes.go('travel');}
     if(snapshot.phase==='travel'&&snapshot.trip) {
       const t=snapshot.trip;
@@ -413,6 +419,18 @@ export class Mission {
     }
   }
 
+  /** Resume Explore or open it from Passport, then frame the landmark after the controls are laid out. */
+  openJezeroExplore(id: LandmarkId | null) {
+    if (this.base?.base.id !== 'jezero' || this.d.modes.mode !== 'baseView') return false;
+    if (!this.horizon) this.toggleHorizon();
+    this.pendingLandmark = id;
+    return !!this.horizon;
+  }
+
+  finishJezeroExploreEntry() {
+    if (this.pendingLandmark) this.frameLandmark(this.pendingLandmark);
+  }
+
   /**
    * Explore's Landmarks (Jezero): frame one. The first of a session saves the Explore pose for Back to overview;
    * switching landmarks keeps it. The camera eases there (a cut with reduced motion); the look controls keep working,
@@ -421,6 +439,7 @@ export class Mission {
   frameLandmark(id: LandmarkId) {
     const h = this.horizon;
     if (!h || !isLandmarkId(id) || this.base?.base.id !== 'jezero' || this.d.modes.mode !== 'baseView') return;
+    this.pendingLandmark = null;
     this.landmarkReturn ??= { yaw: h.yaw, pitch: h.pitch, distance: h.distance, centre: h.centre.clone(), height: h.height };
     const cam = this.d.rig.camera;
     // The band is measured at the session's first landmark (or after a viewport change), then kept: switching or
@@ -430,6 +449,12 @@ export class Mission {
     const pose = landmarkPose(id, THREE.MathUtils.degToRad(cam.fov), cam.aspect, view);
     this.landmarkFrame = { view, aspect: cam.aspect, fit: pose.distance };
     this.landmarkId = id;
+    const { state } = this.d;
+    if (!state.jezeroVisits.includes(id)) {
+      const { visited, completedAt } = writeJezeroVisits([...state.jezeroVisits, id]);
+      state.jezeroVisits = visited;
+      state.jezeroCompletedAt = completedAt;
+    }
     h.yaw = pose.yaw;
     h.pitch = pose.pitch;
     h.distance = pose.distance;
@@ -440,6 +465,7 @@ export class Mission {
   /** Back to overview: exactly the Explore pose saved before the first landmark; the selection and the saved pose go. */
   landmarkOverview() {
     const h = this.horizon, back = this.landmarkReturn;
+    this.pendingLandmark = null;
     this.landmarkId = this.landmarkReturn = this.landmarkFrame = null;
     if (!h || !back) return;
     h.yaw = back.yaw;
@@ -464,6 +490,7 @@ export class Mission {
 
   /** Back up to the usual view over the base. */
   exitHorizon() {
+    this.pendingLandmark = null;
     this.landmarkId = this.landmarkReturn = this.landmarkFrame = null; // leaving Explore by any path: no landmark, no saved pose
     if (!this.horizon) return;
     this.horizon = null;

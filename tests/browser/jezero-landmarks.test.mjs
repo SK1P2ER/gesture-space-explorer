@@ -69,6 +69,30 @@ const pressedPresets = (page) => page.evaluate(() => [...document.querySelectorA
 const pressedLandmarks = (page) => page.evaluate(() => [...document.querySelectorAll('[data-landmark]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.landmark));
 const listOpen = (page) => page.evaluate(() => document.querySelector('#explore-landmarks')?.getAttribute('aria-expanded') === 'true');
 const overviewShown = (page) => page.locator('#landmark-overview').isVisible();
+
+test('Jezero landmark progress and selected Explore view survive Continue', async () => {
+  const { context, page, errors } = await open('base=jezero&lang=en');
+  try {
+    await direct(page);
+    for (const id of IDS) await page.locator(`#landmark-${id}`).click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('gse.mission.v1'))?.lastLandmarkId === 'dish');
+    const progress = () => page.evaluate(() => ({
+      visited: window.__app.state.jezeroVisits,
+      completedAt: window.__app.state.jezeroCompletedAt,
+    }));
+    const before = await progress();
+    assert.deepEqual(before.visited, IDS);
+    assert.ok(before.completedAt > 0);
+    await page.reload();
+    await page.locator('#resume-mission-continue').click();
+    await exploring(page);
+    await page.waitForFunction(() => window.__app.mission.landmark === 'dish');
+    assert.deepEqual(await progress(), before);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
 /** Open the Landmarks list if it is folded (phones start folded). */
 async function openList(page, tap = false) {
   if (await listOpen(page)) return;
