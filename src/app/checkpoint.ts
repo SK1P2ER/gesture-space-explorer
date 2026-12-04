@@ -5,6 +5,8 @@ import type {DockingState} from '../sim/docking';
 import type {Lang} from '../data/bodies';
 import {parseJezeroTrip,type JezeroTrip} from './jezeroTrip';
 import { isLandmarkId, type LandmarkId } from './jezeroLandmarks';
+import { parseLunarTrip, type LunarTrip } from './lunarTrip';
+import { isMoonObservationId, type MoonObservationId } from './moonObservations';
 
 export const CHECKPOINT_KEY='gse.mission.v1';
 export interface MissionCheckpoint {
@@ -15,6 +17,10 @@ export interface MissionCheckpoint {
   /** A landmark or the wide view when exploring Jezero. Older checkpoints omit it. */
   lastLandmarkId?: LandmarkId | null;
   outpostExplore?:boolean;
+  lunarTrip?: LunarTrip;
+  lunarExplore?: true;
+  moonObservation?: MoonObservationId;
+  guidedLunarDeparture?: true;
   trip?:{fromId:string;toId:string;elapsed:number;seconds:number;km:number;fuel:number;lander:boolean};
   dock?:{state:DockingState;auto:boolean;misses:number;settle:number;legT:number;fromId?:string};
 }
@@ -44,6 +50,17 @@ export function parseCheckpoint(raw:string|null):MissionCheckpoint|null {
     if (s.lastLandmarkId !== undefined) {
       if (s.phase !== 'base' || s.baseId !== 'jezero' || s.view === 'spaceport') delete s.lastLandmarkId;
       else if (!isLandmarkId(s.lastLandmarkId)) s.lastLandmarkId = null;
+    }
+    if (s.guidedLunarDeparture !== true || s.phase !== 'base' || s.baseId !== 'cape' || s.destinationId !== 'tranquility') delete s.guidedLunarDeparture;
+    if (s.lunarExplore !== true || s.phase !== 'base' || s.baseId !== 'tranquility' || s.view === 'spaceport') delete s.lunarExplore;
+    if (!s.lunarExplore || !isMoonObservationId(s.moonObservation)) delete s.moonObservation;
+    if (s.lunarTrip !== undefined) {
+      const from = s.phase === 'travel' ? s.trip?.fromId : s.dock?.fromId;
+      const to = s.phase === 'travel' ? s.trip?.toId : s.baseId;
+      const validLeg = (from === 'cape' && to === 'tranquility') || (from === 'tranquility' && to === 'cape');
+      const trip = (s.phase === 'base' ? s.baseId === 'tranquility' : validLeg) ? parseLunarTrip(s.lunarTrip) : null;
+      if (trip) s.lunarTrip = trip;
+      else delete s.lunarTrip;
     }
     return s;
   }catch{return null;}
