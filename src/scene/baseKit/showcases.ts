@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { BaseLayout } from '../../data/baseLayout';
 import { JEZERO } from '../../data/baseLayouts/jezero';
+import { TRANQUILITY } from '../../data/baseLayouts/tranquility';
 import type { BaseNode } from '../bases';
 import { HORIZON, HorizonSky, type SkyObject } from './horizon';
 import { Showcase, siteUv, type KitQuality } from './showcase';
@@ -11,7 +12,7 @@ import { BaseLighting, setBaseLayer, type LightingOptions } from './baseLighting
 import type { Placed } from '../../sim/buildRules';
 
 /** Bases with a showcase layout (the rest keep their v2.0 buildings). */
-export const LAYOUTS: Readonly<Record<string, BaseLayout>> = { jezero: JEZERO };
+export const LAYOUTS: Readonly<Record<string, BaseLayout>> = { jezero: JEZERO, tranquility: TRANQUILITY };
 
 /** The sky over a base this frame, in the base's own frame. */
 export interface BaseSky {
@@ -138,7 +139,7 @@ export class Showcases {
         g.add(landing.group);
         const build = new BuildView(R);
         g.add(build.group);
-        const sky = flat ? new HorizonSky((x, z) => siteUv(site, x, z)) : null;
+        const sky = flat ? new HorizonSky((x, z) => siteUv(site, x, z), id === 'tranquility') : null;
         if (sky) g.add(sky.group);
         const light = new BaseLighting(g, this.lighting, layout.terrainRadius);
         showcase.setEnvironment(light.envMap);

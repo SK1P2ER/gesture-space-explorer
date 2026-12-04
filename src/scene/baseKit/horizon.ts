@@ -98,7 +98,7 @@ export class HorizonSky {
   private readonly earth: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
 
   /** @param uvAt the planet texture's coordinates under a point of the plain (base units) */
-  constructor(uvAt: (x: number, z: number) => [number, number]) {
+  constructor(uvAt: (x: number, z: number) => [number, number], private readonly airless = false) {
     this.group.name = 'horizon';
     // The plain: flat, the planet's own map projected from the sphere below, fading into the haze far out.
     const g = new THREE.CircleGeometry(HORIZON.plainRadius, 64, 0, Math.PI * 2);
@@ -125,6 +125,7 @@ export class HorizonSky {
     );
     this.dome.name = 'horizon:sky';
     this.dome.renderOrder = 1;
+    this.dome.visible = !airless;
 
     // Sky moons: small lit spheres (their phases come from the real Sun light); drawn over the day sky.
     for (const id of ['phobos', 'deimos']) {
@@ -134,9 +135,10 @@ export class HorizonSky {
       this.moons.set(id, m);
     }
     // Earth: a bright blue-white star once the sky is dark.
-    this.earth = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0xcfe4ff, transparent: true, depthWrite: false }));
+    this.earth = new THREE.Mesh(new THREE.SphereGeometry(1, airless ? 24 : 8, airless ? 16 : 6), new THREE.MeshBasicMaterial({ color: 0xcfe4ff, transparent: true, depthWrite: false }));
     this.earth.name = 'horizon:earth';
     this.earth.renderOrder = 2;
+    this.earth.visible = false;
     this.group.add(this.plain, this.dome, ...this.moons.values(), this.earth);
   }
 
@@ -163,8 +165,10 @@ export class HorizonSky {
       const at = (m: THREE.Object3D) => m.position.copy(o.dir).multiplyScalar(HORIZON.skyDistance).add(this.dome.position);
       if (o.id === 'earth') {
         at(this.earth);
-        this.earth.visible = above && sun.night > 0.05;
-        this.earth.material.opacity = sun.night;
+        if (this.airless) this.earth.position.y += eye.y;
+        this.earth.visible = above && (this.airless || sun.night > 0.05);
+        this.earth.scale.setScalar(this.airless ? o.angularRadius * magnify * HORIZON.skyDistance : 0.03);
+        this.earth.material.opacity = this.airless ? 1 : sun.night;
         continue;
       }
       const m = this.moons.get(o.id);

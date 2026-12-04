@@ -4,7 +4,7 @@
 // radius 0.35 (scene/bases.ts PAD_RADIUS); x is east, z is south.
 // Pure (no three.js), so layouts can be checked in tests.
 
-export type ModuleKind = 'habitat' | 'greenhouse' | 'garage' | 'antenna' | 'flag' | 'solarField';
+export type ModuleKind = 'habitat' | 'greenhouse' | 'garage' | 'antenna' | 'flag' | 'solarField' | 'observationDeck';
 
 export interface Module {
   id: string;
@@ -57,6 +57,7 @@ const SHAPE: Record<Exclude<ModuleKind, 'solarField'>, { r: number } | { hw: num
   garage: { hw: 0.13, hd: 0.1 },
   antenna: { r: 0.09 },
   flag: { r: 0.02 },
+  observationDeck: { hw: 0.23, hd: 0.29 },
 };
 
 export function solarFieldSize(m: Module) {

@@ -189,6 +189,25 @@ function moduleParts(m: Module, quality: KitQuality, ports: readonly number[], o
     }
     case 'garage': return garageParts(quality, operations);
     case 'antenna': return communicationsParts(quality);
+    case 'observationDeck': {
+      const telescope = new THREE.CylinderGeometry(0.023, 0.019, 0.14, 12).rotateX(Math.PI / 3);
+      const lens = new THREE.CircleGeometry(0.019, 12).rotateX(-Math.PI / 6);
+      const parts: [MatKey, THREE.BufferGeometry][] = [
+        ['dark', box(0.46, 0.08, 0.36)],
+        ['hullFlat', at(box(0.46, 0.013, 0.36), 0, 0.08, 0)],
+        ['hullFlat', at(box(0.16, 0.028, 0.082), 0.10, 0, 0.204)],
+        ['hullFlat', at(box(0.16, 0.027, 0.04), 0.10, 0.028, 0.194)],
+        ['dark', at(cyl(0.033, 0.10), -0.06, 0.093, -0.03)],
+        ['hullFlat', at(telescope, -0.06, 0.195, -0.03)],
+        ['window', at(lens, -0.06, 0.23, 0.031)],
+        ['safety', at(box(0.432, 0.018, 0.017), 0, 0.157, -0.166)],
+      ];
+      for (const x of [-0.215, 0.215]) {
+        parts.push(['safety', at(box(0.018, 0.018, 0.34), x, 0.157, 0)]);
+        for (const z of [-0.165, 0, 0.165]) parts.push(['dark', at(box(0.018, 0.067, 0.018), x, 0.093, z)]);
+      }
+      return parts;
+    }
     case 'flag':
       return [
         ['dark', cyl(0.004, 0.12, 5)],

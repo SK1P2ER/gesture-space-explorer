@@ -3,6 +3,8 @@ import {MIN_TIME,MAX_TIME} from '../sim/clock';
 import type {DockingState} from '../sim/docking';
 import type {Lang} from '../data/bodies';
 import {parseJezeroTrip,type JezeroTrip} from './jezeroTrip';
+import { parseLunarTrip, type LunarTrip } from './lunarTrip';
+import { isMoonObservationId, type MoonObservationId } from './moonObservations';
 
 export const CHECKPOINT_KEY='gse.mission.v1';
 export interface MissionCheckpoint {
@@ -10,6 +12,10 @@ export interface MissionCheckpoint {
   phase:'base'|'travel'|'docking';
   view?:'globe'|'spaceport';
   jezeroTrip?:JezeroTrip;
+  lunarTrip?: LunarTrip;
+  lunarExplore?: true;
+  moonObservation?: MoonObservationId;
+  guidedLunarDeparture?: true;
   trip?:{fromId:string;toId:string;elapsed:number;seconds:number;km:number;fuel:number;lander:boolean};
   dock?:{state:DockingState;auto:boolean;misses:number;settle:number;legT:number;fromId?:string};
 }
@@ -35,6 +41,17 @@ export function parseCheckpoint(raw:string|null):MissionCheckpoint|null {
       if((p.outcome!==null)!==(p.alt===0))return null;
       if(d.fromId!==undefined&&(!validBase(d.fromId)||d.fromId===s.baseId))delete d.fromId;
     }else if(s.phase!=='base')return null;
+    if (s.guidedLunarDeparture !== true || s.phase !== 'base' || s.baseId !== 'cape' || s.destinationId !== 'tranquility') delete s.guidedLunarDeparture;
+    if (s.lunarExplore !== true || s.phase !== 'base' || s.baseId !== 'tranquility' || s.view === 'spaceport') delete s.lunarExplore;
+    if (!s.lunarExplore || !isMoonObservationId(s.moonObservation)) delete s.moonObservation;
+    if (s.lunarTrip !== undefined) {
+      const from = s.phase === 'travel' ? s.trip?.fromId : s.dock?.fromId;
+      const to = s.phase === 'travel' ? s.trip?.toId : s.baseId;
+      const validLeg = (from === 'cape' && to === 'tranquility') || (from === 'tranquility' && to === 'cape');
+      const trip = (s.phase === 'base' ? s.baseId === 'tranquility' : validLeg) ? parseLunarTrip(s.lunarTrip) : null;
+      if (trip) s.lunarTrip = trip;
+      else delete s.lunarTrip;
+    }
     return s;
   }catch{return null;}
 }
