@@ -4,12 +4,13 @@ Review the results for the commit you intend to merge. As of 2026-12-03, this pu
 
 ## What runs
 
-The `CI` workflow runs for pull requests and pushes to `main` and `hotfix/**`. All three jobs use the Node.js version in [`.node-version`](../.node-version).
+The `CI` workflow runs for pull requests and pushes to `main` and `hotfix/**`. The jobs use the Node.js version in [`.node-version`](../.node-version).
 
 | Status check | When | What it runs |
 |---|---|---|
 | `check (typecheck, unit tests, build)` | On every CI run | Installs dependencies from the lockfile, then runs TypeScript checks, unit tests, and the production build. |
 | `smoke (browser, production build)` | After `check` passes | Builds the app and installs Chromium, then runs production browser smoke and the hidden-tab camera lifecycle case. |
+| `physics (consume Jolt WASM artifact)` | After the physics build and tests pass | Downloads the matched `jolt-physics-wasm` artifact from the build job and runs the bridge smoke test on a fresh Node.js runner. |
 | `physics (Emscripten/Jolt integration)` | On every CI run | Builds the WASM module with the pinned Emscripten SDK, runs the bridge smoke test, and checks the Jolt lifecycle and memory stability. |
 
 The hidden-tab case uses Chromium’s fake camera and verifies that the built app releases its live track when the tab is genuinely backgrounded. The other camera cases and feature-specific browser suites run locally when a change touches their area. Before a release, also check the deployed preview on real phones.
@@ -46,4 +47,4 @@ Remove-Item Env:SMOKE_URL
 
 ## Require CI on `main`
 
-If the team enables branch protection or a ruleset, require pull requests and all three status checks listed above. GitHub lists a check name once the workflow has reported it. Apply the same policy to `hotfix/**` if those branches are used for releases.
+If the team enables branch protection or a ruleset, require pull requests and the status checks listed above. GitHub lists a check name once the workflow has reported it. Apply the same policy to `hotfix/**` if those branches are used for releases.

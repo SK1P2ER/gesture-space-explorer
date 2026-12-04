@@ -80,3 +80,27 @@ jobs:
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           npm run physics:test
           node --expose-gc tests/physicsWasm.lifecycle.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jolt-physics-wasm
+          path: |
+            public/physics/gse_physics.js
+            public/physics/gse_physics.wasm
+          if-no-files-found: error
+
+  physics-wasm-consumer:
+    name: physics (consume Jolt WASM artifact)
+    needs: physics-wasm
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: jolt-physics-wasm
+          path: ${{ runner.temp }}/jolt-physics-wasm
+      - name: Run the downloaded physics module with Node.js
+        run: node tests/physicsWasm.integration.mjs "$RUNNER_TEMP/jolt-physics-wasm"
