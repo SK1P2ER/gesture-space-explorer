@@ -18,7 +18,8 @@ import type { LandingContext } from '../sim/landingReplay';
 import { stamp } from '../sim/passport';
 import { fuelLeft, routeKm, tripFuel } from '../sim/route';
 import type { MissionReadout } from '../ui/missionHud';
-import { writePassport } from './settings';
+import { storage, writePassport } from './settings';
+import { completeJezeroTrip, readJezeroTrips, startJezeroTrip, type JezeroTrip, type JezeroTripSummary } from './jezeroTrip';
 import { arcBetween, bezier, bezierTangent, flightProgress, SKIP_TO, travelSeconds, warpLevel, type V3 } from '../sim/travel';
 import { t, tf } from '../ui/i18n';
 import type { ModeMachine } from './modes';
@@ -156,8 +157,11 @@ export class Mission {
   destination: BaseNode | null = null;
   countdown: Countdown | null = null;
   trip: Trip | null = null;
+  private jezeroTrip: JezeroTrip | null = null;
+  jezeroTrips = readJezeroTrips(storage);
+  lastJezeroTrip: JezeroTripSummary | null = null;
   /** The docking mini-game, while in Docking. */
-  dock: { state: DockingState; params: DockingParams; steer: { x: number; y: number } | null; auto: boolean; startAlt: number; misses: number; settle: number; legT: number } | null = null;
+  dock: { state: DockingState; params: DockingParams; steer: { x: number; y: number } | null; auto: boolean; startAlt: number; misses: number; settle: number; legT: number; fromId?: string } | null = null;
   /** The rocket (v2.2): built the first time it's needed, freed when you leave the bases and trips. */
   private kit: { rocket: Rocket; key: string; dust: PadDust; layers?: string } | null = null;
   /** A full stack (booster attached), or the lander alone after a separation. Kept here: the rocket itself may be freed and rebuilt. */
@@ -310,6 +314,7 @@ export class Mission {
     if (!modes.go('baseView')) return;
     this.dismissLaunchPresentation();
     this.base = b;
+    this.jezeroTrip = baseId === 'jezero' ? this.jezeroTrip ?? startJezeroTrip(false) : null;
     if (this.destination === b) this.destination = null;
     this.stampPassport(b);
     this.stacked = true;
@@ -331,11 +336,12 @@ export class Mission {
     const {modes,state,clock}=this.d;
     if(!this.base||!['baseView','launch','build','travel','docking'].includes(modes.mode))return null;
     const snapshot:MissionCheckpoint={version:1,savedAt:Date.now(),time:clock.time,lang:state.lang,baseId:this.base.base.id,destinationId:this.destination?.base.id??null,stacked:this.stacked,fuel:this.lastTripFuel,phase:'base'};
+    if(this.jezeroTrip)snapshot.jezeroTrip=this.jezeroTrip;
     if(modes.mode==='travel'&&this.trip) {
       const t=this.trip;snapshot.phase='travel';
       snapshot.trip={fromId:t.from.base.id,toId:t.to.base.id,elapsed:t.elapsed,seconds:t.seconds,km:t.km,fuel:t.fuel,lander:t.lander};
     }else if(modes.mode==='docking'&&this.dock) {
-      const d=this.dock;snapshot.phase='docking';snapshot.dock={state:{...d.state},auto:d.auto,misses:d.misses,settle:d.settle,legT:d.legT};
+      const d=this.dock;snapshot.phase='docking';snapshot.dock={state:{...d.state},auto:d.auto,misses:d.misses,settle:d.settle,legT:d.legT,fromId:d.fromId};
     }
     return snapshot;
   }
@@ -354,6 +360,10 @@ export class Mission {
     if(!clock.paused){this.savedRate=clock.rate;clock.setRate(1);}
     this.stacked=snapshot.stacked;this.checkRocket();if(!this.kit)this.buildRocket();
     this.lastTripFuel=snapshot.fuel;
+    const from = snapshot.phase === 'travel' ? snapshot.trip?.fromId : snapshot.dock?.fromId;
+    const to = snapshot.phase === 'travel' ? snapshot.trip?.toId : snapshot.baseId;
+    this.jezeroTrip = snapshot.jezeroTrip ?? (to === 'jezero' || (from === 'jezero' && to === 'cape')
+      ? startJezeroTrip(from === 'cape' && to === 'jezero') : null);
     if(this.stacked)this.kit!.rocket.restack();else{this.kit!.rocket.separate(true);this.kit!.rocket.setLander(true);}
     this.frameBase(this.base);
     if(snapshot.phase!=='base') {modes.go('launch');modes.go('travel');}
@@ -361,7 +371,7 @@ export class Mission {
       const t=snapshot.trip;
       this.trip={from:this.node(t.fromId),to:this.node(t.toId),elapsed:t.elapsed,seconds:t.seconds,km:t.km,fuel:t.fuel,lander:t.lander,lookBack:null,camStart:{position:rig.camera.position.clone(),quaternion:rig.camera.quaternion.clone()}};
     }else if(snapshot.phase==='docking'&&snapshot.dock) {
-      modes.go('docking');this.startDock(snapshot.dock.misses);
+      modes.go('docking');this.startDock(snapshot.dock.misses, snapshot.dock.fromId);
       const saved=snapshot.dock,dock=this.dock!;
       dock.state={...saved.state};dock.auto=saved.auto;dock.misses=saved.misses;dock.settle=saved.settle;dock.legT=saved.legT;
     }
@@ -430,6 +440,10 @@ export class Mission {
     const pose = landmarkPose(id, THREE.MathUtils.degToRad(cam.fov), cam.aspect, view);
     this.landmarkFrame = { view, aspect: cam.aspect, fit: pose.distance };
     this.landmarkId = id;
+    this.jezeroTrip ??= startJezeroTrip(false);
+    if (!this.jezeroTrip.landmarks.includes(id)) {
+      this.jezeroTrip = { ...this.jezeroTrip, landmarks: [...this.jezeroTrip.landmarks, id] };
+    }
     h.yaw = pose.yaw;
     h.pitch = pose.pitch;
     h.distance = pose.distance;
@@ -550,6 +564,11 @@ export class Mission {
     }
     if (!this.base || !this.destination || !modes.go('travel')) return;
     this.countdown = null;
+    const fromId = this.base.base.id;
+    const toId = this.destination.base.id;
+    if (toId === 'jezero') this.jezeroTrip = startJezeroTrip(fromId === 'cape');
+    else if (fromId === 'jezero' && toId === 'cape') this.jezeroTrip ??= startJezeroTrip(false);
+    else this.jezeroTrip = null;
     const from = padFrame(this.base).center.clone();
     const to = padFrame(this.destination).center.clone();
     this.trip = {
@@ -600,26 +619,34 @@ export class Mission {
     state.focus = bodyIndex(trip.to.base.body);
     rig.adopt(rig.camera.position, padFrame(trip.to).center);
     if (!modes.go('docking')) return;
-    this.startDock(0);
+    this.startDock(0, trip.from.base.id);
   }
 
   /** A docking attempt from the approach height (pad radii). */
-  private startDock(misses: number) {
+  private startDock(misses: number, fromId?: string) {
     const body = BODIES[bodyIndex(this.base!.base.body)];
     const startAlt = APPROACH_HEIGHT / PAD_RADIUS;
     this.lastLanding = { baseId: this.base!.base.id, gravity: body.gravity, sensitivity: this.d.state.steerSensitivity, autoLand: this.d.state.autoLand, startAlt };
-    this.dock = { state: startDocking(startAlt), startAlt, params: dockingParams(body.gravity), steer: null, auto: false, misses, settle: 0, legT: 0 };
+    this.dock = { state: startDocking(startAlt), startAlt, params: dockingParams(body.gravity), steer: null, auto: false, misses, settle: 0, legT: 0, fromId };
   }
 
   private land() {
     if (!this.base || !this.d.modes.go('baseView')) return;
+    const returning = this.base.base.id === 'cape' && this.dock?.fromId === 'jezero' && this.jezeroTrip;
     this.dock = null;
     // Hand the camera back to the rig (world-up again) where it is now.
     const { rig } = this.d;
     rig.camera.up.set(0, 1, 0);
     rig.adopt(rig.camera.position, padFrame(this.base).center);
     this.frameBase(this.base);
-    this.d.flash(tf('landedOn', this.d.state.lang, { name: this.base.base.name[this.d.state.lang] }));
+    if (returning) {
+      const { summary, trips } = completeJezeroTrip(storage, returning, Date.now(), this.jezeroTrips);
+      this.lastJezeroTrip = summary;
+      this.jezeroTrips = trips;
+      this.jezeroTrip = null;
+    } else {
+      this.d.flash(tf('landedOn', this.d.state.lang, { name: this.base.base.name[this.d.state.lang] }));
+    }
     this.stampPassport(this.base);
     this.d.landed?.(this.base.base.id);
   }
@@ -970,7 +997,7 @@ export class Mission {
       if (d.settle <= 0) {
         if (d.state.outcome === 'landed') this.land();
         else {
-          this.startDock(d.misses + 1);
+          this.startDock(d.misses + 1, d.fromId);
           this.d.flash(t('missedPad', this.d.state.lang));
         }
         if (!this.dock) {
