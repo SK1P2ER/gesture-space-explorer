@@ -21,6 +21,11 @@
   "authoring_sha256": "c8b7f6d3b834119c5af6950510daa6ab574d6e4fb62e9e165c1fe91970fe54ca",
   "site_sha256": "d1c1f600dc44f4d600b7fb1f74e79c7d71a8a11a97e9415c3dee747b781172bd",
   "exporter": "P2.4 Coastal Release export_p24_junction.py + arrival_export.py + app_contract.py",
+  "preview_lite": {
+    "file_bytes": 2053204,
+    "asset_sha256": "beef368fbc89619fc49c6277e119e56c3f46edcccb671192e05c2ca8a9fb8fc5",
+    "derived_from_sha256": "90efcf84f56e0e3b57c463b298788f581b70c1c10607e7f2f2e864b15169656f"
+  },
   "terrain_sampling": {
     "edge_fallbacks": 267,
     "method": "ray-cast resample on the original grid"

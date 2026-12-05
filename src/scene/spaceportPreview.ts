@@ -178,8 +178,12 @@ export class SpaceportPreview {
     const started = performance.now();
     try {
       this.draco.setDecoderPath(`${ASSET_ROOT}draco/`).setWorkerLimit(1);
+      // The optional A/B variant shares navigation and animations with the coastal export.
+      // Only this renderer reads the flag; Ground keeps the audited full model.
+      const model = new URLSearchParams(location.search).get('previewModel') === 'lite'
+        ? 'tanegashima-m03-lite.glb' : 'tanegashima-m03.glb';
       const [response, metadata, vehicleData] = await Promise.all([
-        fetch(`${ASSET_ROOT}tanegashima-m03.glb`, { signal }), fetch(`${ASSET_ROOT}site.json`, { signal }), fetchSpceLineVehicle(ASSET_ROOT, signal),
+        fetch(`${ASSET_ROOT}${model}`, { signal }), fetch(`${ASSET_ROOT}site.json`, { signal }), fetchSpceLineVehicle(ASSET_ROOT, signal),
       ]);
       if (!response.ok) throw new Error(`Spaceport asset: HTTP ${response.status}`);
       if (!metadata.ok) throw new Error(`Spaceport navigation: HTTP ${metadata.status}`);

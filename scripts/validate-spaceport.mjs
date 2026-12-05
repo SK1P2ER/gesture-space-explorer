@@ -126,4 +126,57 @@ for (const box of [...site.colliders,...site.landmarks.map(item=>item.bounds)]) 
 assert.ok(site.colliders.length >= 5);
 for (const landmark of site.landmarks) assert.ok(finite(landmark.eye)&&finite(landmark.target),'Invalid landmark camera');
 assert.deepEqual(site.landing.center, [-175,7.025,85]); assert.equal(site.landing.radius,32); assert.equal(site.landing.approach_seconds,8);
+// The optional Preview variant may simplify static geometry only. It shares the
+// audited export's placement, collision metadata, textures and animation.
+if (!candidate) {
+  const litePath = path('tanegashima-m03-lite.glb');
+  const revision = manifest.preview_lite;
+  assert.ok(revision && existsSync(litePath), 'Preview lite asset and manifest entry must ship together');
+  const lite = readFileSync(litePath);
+  assert.equal(revision.derived_from_sha256, manifest.asset_sha256, 'Preview lite must derive from the current audited export');
+  assert.equal(lite.length, revision.file_bytes, 'Preview lite byte count differs from its manifest');
+  assert.ok(lite.length <= 2_100_000, 'Preview lite exceeds the 2,100,000-byte model budget');
+  assert.ok(lite.length <= asset.length * 0.9, 'Preview lite must save at least 10% of full-model bytes');
+  assert.equal(hash(lite), revision.asset_sha256, 'Preview lite asset hash differs from its manifest');
+  assert.equal(lite.readUInt32LE(0), 0x46546c67, 'Preview lite GLB magic');
+  assert.equal(lite.readUInt32LE(4), 2, 'Preview lite GLB version');
+  assert.equal(lite.readUInt32LE(8), lite.length, 'Truncated Preview lite GLB');
+  const jsonEnd = 20 + lite.readUInt32LE(12);
+  assert.equal(lite.readUInt32LE(16), 0x4e4f534a, 'Preview lite GLB needs a JSON chunk');
+  assert.equal(lite.readUInt32LE(jsonEnd + 4), 0x004e4942, 'Preview lite GLB needs a binary chunk');
+  assert.equal(lite.readUInt32LE(jsonEnd), lite.length - jsonEnd - 8, 'Preview lite binary chunk is truncated');
+  const variant = JSON.parse(lite.subarray(20, jsonEnd).toString());
+  const data = lite.subarray(jsonEnd + 8);
+  assert.equal(variant.buffers.length, 1, 'Preview lite needs one embedded buffer');
+  assert.ok(!variant.buffers[0].uri && variant.buffers[0].byteLength <= data.length, 'Invalid Preview lite buffer');
+  for (const view of variant.bufferViews) {
+    const offset = view.byteOffset ?? 0;
+    assert.ok(view.buffer === 0 && offset >= 0 && offset + view.byteLength <= data.length, 'Preview lite buffer view out of range');
+  }
+  for (const key of ['scene', 'scenes', 'nodes', 'skins', 'animations', 'images', 'materials', 'textures', 'samplers', 'extensionsUsed', 'extensionsRequired']) {
+    assert.deepEqual(variant[key], gltf[key], `Preview lite changed ${key}`);
+  }
+  const meshContract = mesh => mesh.primitives.map(primitive => [primitive.material, primitive.mode,
+    Object.keys(primitive.attributes).sort(), !!primitive.extensions?.KHR_draco_mesh_compression]);
+  assert.deepEqual(variant.meshes.map(meshContract), gltf.meshes.map(meshContract), 'Preview lite changed the compressed primitive contract');
+  const bytesAt = (document, contents, index) => {
+    const view = document.bufferViews[index], offset = view.byteOffset ?? 0;
+    return contents.subarray(offset, offset + view.byteLength);
+  };
+  const pinnedAccessors = new Set([
+    ...gltf.animations.flatMap(clip => clip.samplers.flatMap(sampler => [sampler.input, sampler.output])),
+    ...gltf.skins.map(skin => skin.inverseBindMatrices),
+  ]);
+  const pinnedViews = new Set([
+    ...gltf.images.map(image => image.bufferView),
+    ...[...pinnedAccessors].map(index => {
+      assert.deepEqual(variant.accessors[index], gltf.accessors[index], 'Preview lite changed an animation or skin accessor');
+      return gltf.accessors[index].bufferView;
+    }),
+  ]);
+  for (const index of pinnedViews) {
+    assert.ok(bytesAt(gltf, bin, index).equals(bytesAt(variant, data, index)), 'Preview lite changed animation, skin or texture data');
+  }
+  console.log(`[spaceport] validated Preview lite ${lite.length} bytes (${((1 - lite.length / asset.length) * 100).toFixed(1)}% less)`);
+}
 console.log(`[spaceport] validated (${checkSource ? 'with the source blend' : 'build: shipped files, blend not required'}) ${asset.length} bytes, ${triangles} triangles, ${primitives} primitives, ${manifest.source_samples} source samples: ${fileURLToPath(path('tanegashima-m03.glb'))}`);
