@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.25)
 project(GsePhysics LANGUAGES CXX)
 
 # CI installs the version this file names; a local build must use the same
@@ -15,35 +15,30 @@ endif()
 include(FetchContent)
 find_package(Git REQUIRED)
 
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+# Our defaults for Jolt's options, under our own names; the block below
+# passes each to Jolt under Jolt's name.
+macro(gse_jolt_option name default doc)
+  set(GSE_JOLT_${name} ${default} CACHE BOOL "${doc} (Jolt's ${name})")
+  list(APPEND GSE_JOLT_OPTIONS ${name})
+endmacro()
+
 # Jolt otherwise forces the static MSVC runtime on its own targets. Off, it
 # inherits CMAKE_MSVC_RUNTIME_LIBRARY like the rest of the build.
-set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
-set(CPP_EXCEPTIONS_ENABLED ON CACHE BOOL "" FORCE)
-set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
-set(ENABLE_OBJECT_STREAM OFF CACHE BOOL "" FORCE)
-set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
-set(DEBUG_RENDERER_IN_DISTRIBUTION OFF CACHE BOOL "" FORCE)
-set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
-set(PROFILER_IN_DISTRIBUTION OFF CACHE BOOL "" FORCE)
-set(USE_WASM_SIMD OFF CACHE BOOL "" FORCE)
-set(USE_SSE4_1 OFF CACHE BOOL "" FORCE)
-set(USE_SSE4_2 OFF CACHE BOOL "" FORCE)
-set(USE_AVX OFF CACHE BOOL "" FORCE)
-set(USE_AVX2 OFF CACHE BOOL "" FORCE)
-set(USE_AVX512 OFF CACHE BOOL "" FORCE)
-set(USE_LZCNT OFF CACHE BOOL "" FORCE)
-set(USE_TZCNT OFF CACHE BOOL "" FORCE)
-set(USE_F16C OFF CACHE BOOL "" FORCE)
-set(USE_FMADD OFF CACHE BOOL "" FORCE)
-set(TARGET_HELLO_WORLD OFF CACHE BOOL "" FORCE)
-set(TARGET_PERFORMANCE_TEST OFF CACHE BOOL "" FORCE)
-set(TARGET_SAMPLES OFF CACHE BOOL "" FORCE)
-set(TARGET_UNIT_TESTS OFF CACHE BOOL "" FORCE)
-set(TARGET_VIEWER OFF CACHE BOOL "" FORCE)
+gse_jolt_option(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF "Use the static MSVC runtime library")
+gse_jolt_option(CPP_EXCEPTIONS_ENABLED ON "Enable C++ exceptions")
+gse_jolt_option(INTERPROCEDURAL_OPTIMIZATION OFF "Enable interprocedural optimizations")
+gse_jolt_option(ENABLE_OBJECT_STREAM OFF "Compile the ObjectStream class and RTTI attribute information")
+gse_jolt_option(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF "Enable debug renderer in Debug and Release builds")
+gse_jolt_option(PROFILER_IN_DEBUG_AND_RELEASE OFF "Enable the profiler in Debug and Release builds")
+gse_jolt_option(USE_WASM_SIMD OFF "Enable SIMD for WASM")
+gse_jolt_option(USE_SSE4_1 OFF "Enable SSE4.1")
+gse_jolt_option(USE_SSE4_2 OFF "Enable SSE4.2")
+gse_jolt_option(USE_AVX OFF "Enable AVX")
+gse_jolt_option(USE_AVX2 OFF "Enable AVX2")
+gse_jolt_option(USE_LZCNT OFF "Enable LZCNT")
+gse_jolt_option(USE_TZCNT OFF "Enable TZCNT")
+gse_jolt_option(USE_F16C OFF "Enable F16C")
+gse_jolt_option(USE_FMADD OFF "Enable FMADD")
 
 FetchContent_Declare(
   JoltPhysics
@@ -52,7 +47,30 @@ FetchContent_Declare(
   GIT_SHALLOW TRUE
   SOURCE_SUBDIR Build
 )
-FetchContent_MakeAvailable(JoltPhysics)
+block(PROPAGATE joltphysics_SOURCE_DIR)
+  foreach(name IN LISTS GSE_JOLT_OPTIONS)
+    # The normal variable set below would silently shadow a -D<name>. Only a
+    # value that differs from ours is an error, so an equal cache entry passes.
+    set(plain OFF)
+    set(ours OFF)
+    if(${name})
+      set(plain ON)
+    endif()
+    if(GSE_JOLT_${name})
+      set(ours ON)
+    endif()
+    if(DEFINED CACHE{${name}} AND NOT plain STREQUAL ours)
+      message(FATAL_ERROR "Set GSE_JOLT_${name}, not ${name}, to change Jolt's ${name}.")
+    endif()
+    set(${name} ${ours})
+  endforeach()
+  FetchContent_MakeAvailable(JoltPhysics)
+  # Jolt writes some of these to the cache itself; dropping them leaves the
+  # check above only values passed with -D.
+  foreach(name IN LISTS GSE_JOLT_OPTIONS)
+    unset(${name} CACHE)
+  endforeach()
+endblock()
 execute_process(
   COMMAND "${GIT_EXECUTABLE}" -C "${joltphysics_SOURCE_DIR}" rev-parse HEAD
   OUTPUT_VARIABLE JOLT_PHYSICS_COMMIT
@@ -67,6 +85,7 @@ endif()
 add_library(gse_physics STATIC gse_physics.cpp)
 target_link_libraries(gse_physics PUBLIC Jolt)
 target_compile_features(gse_physics PUBLIC cxx_std_17)
+set_target_properties(gse_physics PROPERTIES CXX_EXTENSIONS OFF)
 
 if(EMSCRIPTEN)
   add_executable(gse_physics_wasm gse_physics_bindings.cpp)
@@ -90,11 +109,13 @@ if(EMSCRIPTEN)
   set_target_properties(gse_physics_wasm PROPERTIES
     OUTPUT_NAME gse_physics
     SUFFIX ".js"
+    CXX_EXTENSIONS OFF
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../public/physics"
   )
 else()
   enable_testing()
   add_executable(gse_physics_native_smoke native_smoke.cpp)
   target_link_libraries(gse_physics_native_smoke PRIVATE gse_physics)
+  set_target_properties(gse_physics_native_smoke PROPERTIES CXX_EXTENSIONS OFF)
   add_test(NAME gse_physics_native_smoke COMMAND gse_physics_native_smoke)
 endif()
