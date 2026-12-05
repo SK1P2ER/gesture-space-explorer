@@ -4,6 +4,7 @@ import { parseSensitivity, type SteerSensitivity } from '../gestures/steer';
 import { parsePassport, type Passport } from '../sim/passport';
 import { safeLocalStorage } from '../quality';
 import type {Lang} from '../data/bodies';
+import { LANDMARK_IDS, type LandmarkId } from './jezeroLandmarks';
 
 // What the app remembers on this device (localStorage). Every access is guarded:
 // storage can be blocked (private mode, sandboxed iframes), and then choices
@@ -40,6 +41,8 @@ export const KEYS = {
   trueScale: 'gse.trueScale',
   autoLand: 'gse.autoLand',
   passport: 'gse.passport',
+  jezeroVisits: 'gse.jezero.visited',
+  jezeroCompletedAt: 'gse.jezero.completedAt',
   steerSensitivity: 'gse.steerSensitivity',
   help: 'gse.help',
   previewHidden: 'gse.previewHidden',
@@ -95,6 +98,40 @@ export function writePassport(p: Passport) {
   } catch {
     // not persisted; the stamps still show for this visit
   }
+}
+
+export function readJezeroVisits(): readonly LandmarkId[] {
+  try {
+    const visited: unknown = JSON.parse(storage?.getItem(KEYS.jezeroVisits) ?? '[]');
+    return Array.isArray(visited) ? LANDMARK_IDS.filter((id) => visited.includes(id)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function readJezeroCompletedAt(): number | null {
+  try {
+    const time = Number(storage?.getItem(KEYS.jezeroCompletedAt));
+    return Number.isSafeInteger(time) && time > 0 && time <= 8.64e15 ? time : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeJezeroVisits(visited: readonly LandmarkId[]) {
+  // An open tab may earn a visit before it receives another tab's storage event.
+  const stored = readJezeroVisits();
+  const merged = LANDMARK_IDS.filter((id) => stored.includes(id) || visited.includes(id));
+  const previousCompletion = readJezeroCompletedAt();
+  const newlyComplete = stored.length < LANDMARK_IDS.length && merged.length === LANDMARK_IDS.length;
+  const completedAt = previousCompletion ?? (newlyComplete ? Date.now() : null);
+  try {
+    storage?.setItem(KEYS.jezeroVisits, JSON.stringify(merged));
+    if (completedAt && !previousCompletion) storage?.setItem(KEYS.jezeroCompletedAt, String(completedAt));
+  } catch {
+    // The current visit can still show progress when storage is unavailable.
+  }
+  return { visited: merged, completedAt };
 }
 
 export function readSensitivity(): SteerSensitivity {

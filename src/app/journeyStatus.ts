@@ -1,8 +1,11 @@
-// SPCE-LINE Orbital Journey (Sprint 2): the journey message for one route, Tanegashima Spaceport ('cape') → Jezero
-// Dome ('jezero'), derived from the mission and scene state each frame. Pure: no DOM, no clock. Elapsed time is used
-// for visual transitions only (the view), never to decide a phase.
+// SPCE-LINE journey messages for the routes from Tanegashima, derived from the mission and scene each frame.
 
 export const JOURNEY_ROUTE = { from: 'cape', to: 'jezero' } as const;
+export const RETURN_ROUTE = { from: 'jezero', to: 'cape' } as const;
+export const MOON_ROUTE = { from: 'cape', to: 'tranquility' } as const;
+export const MOON_RETURN_ROUTE = { from: 'tranquility', to: 'cape' } as const;
+export const JOURNEY_ROUTES = [JOURNEY_ROUTE, RETURN_ROUTE, MOON_ROUTE, MOON_RETURN_ROUTE] as const;
+export type JourneyRoute = typeof JOURNEY_ROUTES[number];
 
 /** departing: countdown and the launch presentation; transit: the flight; preparing: landing and the destination
  * scene getting ready; failed: the destination could not be prepared (recoverable); arrived: the destination is
@@ -23,20 +26,20 @@ export interface JourneySnapshot {
 }
 
 /** Is this snapshot part of the route's departure or flight (the only ways onto the route)? */
-function startsRoute(s: JourneySnapshot) {
-  if (s.mode === 'launch') return s.baseId === JOURNEY_ROUTE.from && s.destinationId === JOURNEY_ROUTE.to;
-  if (s.mode === 'travel') return s.trip?.from === JOURNEY_ROUTE.from && s.trip?.to === JOURNEY_ROUTE.to;
+function startsRoute(s: JourneySnapshot, route: JourneyRoute) {
+  if (s.mode === 'launch') return s.baseId === route.from && s.destinationId === route.to;
+  if (s.mode === 'travel') return s.trip?.from === route.from && s.trip?.to === route.to;
   return false;
 }
 
 /**
- * The phase for a snapshot. `onRoute` says the journey was seen leaving Tanegashima for Jezero (docking and the base
- * view at Jezero alone do not say where the rocket came from). Null: no journey message (other routes, a cancelled
+ * The phase for a snapshot. `onRoute` says the departure or flight was seen before docking and arrival.
+ * Null: no journey message (other routes, a cancelled
  * departure, exploring, leaving).
  */
-export function deriveJourney(s: JourneySnapshot, onRoute: boolean): JourneyPhase | null {
-  if (startsRoute(s)) return s.mode === 'launch' ? 'departing' : 'transit';
-  if (!onRoute || s.baseId !== JOURNEY_ROUTE.to) return null;
+export function deriveJourney(s: JourneySnapshot, onRoute: boolean, route: JourneyRoute = JOURNEY_ROUTE): JourneyPhase | null {
+  if (startsRoute(s, route)) return s.mode === 'launch' ? 'departing' : 'transit';
+  if (!onRoute || s.baseId !== route.to) return null;
   if (s.mode === 'docking') return 'preparing';
   if (s.mode !== 'baseView' || s.horizon) return null;
   if (s.prep === 'ready') return 'arrived';
@@ -44,19 +47,24 @@ export function deriveJourney(s: JourneySnapshot, onRoute: boolean): JourneyPhas
   return 'preparing';
 }
 
-/** Keeps "on the route" across the frames where the snapshot alone can't tell (docking, the base view at Jezero). */
+/** Keeps the route across the frames where the snapshot alone can't tell (docking and arrival). */
 export class JourneyTracker {
-  private onRoute = false;
+  route: JourneyRoute | null = null;
   phase: JourneyPhase | null = null;
+  constructor(private readonly routes: readonly JourneyRoute[] = [JOURNEY_ROUTE, RETURN_ROUTE]) {}
+  /** A saved approach may touch down on its first frame, so restore the route before updating the scene. */
+  restoreApproach(fromId: string | undefined, toId: string) {
+    this.route = this.routes.find(({ from, to }) => from === fromId && to === toId) ?? null;
+  }
   update(s: JourneySnapshot): JourneyPhase | null {
-    if (startsRoute(s)) this.onRoute = true;
-    const phase = deriveJourney(s, this.onRoute);
-    if (phase === null) this.onRoute = false;
+    this.route = this.routes.find((route) => startsRoute(s, route)) ?? this.route;
+    const phase = this.route ? deriveJourney(s, true, this.route) : null;
+    if (phase === null) this.route = null;
     this.phase = phase;
     return phase;
   }
   /** Ends the journey (exploring started): later frames show nothing until the route starts again. */
-  end() { this.onRoute = false; this.phase = null; }
+  end() { this.route = null; this.phase = null; }
 }
 
 export type JourneySim = 'none' | 'slow' | 'fail';
@@ -74,6 +82,7 @@ export class DestinationPrep {
   constructor(readonly sim: JourneySim = 'none', readonly delayMs = 4000) {}
   begin(now: number) { this.state = 'loading'; this.startedAt = now; this.seen = 0; this.attempts++; }
   retry(now: number) { if (this.state === 'failed') this.begin(now); }
+  fail() { if (this.state === 'loading') this.state = 'failed'; }
   reset() { this.state = 'idle'; this.attempts = 0; this.seen = 0; }
   update(now: number, interactive: boolean) {
     if (this.state !== 'loading') return;

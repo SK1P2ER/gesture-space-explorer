@@ -106,6 +106,21 @@ describe('solid-body flight clearance', () => {
     }
     expect(dist(positions[0], positions[2])).toBeLessThan(0.001);
   });
+
+  it('replans an Earth–Moon transfer when its previous bypass no longer clears the bodies', () => {
+    const earth: FlightBody = { center: [13.1108461, 0, -34.91815027], radius: 3.78139735 };
+    const moon: FlightBody = { center: [8.32475242, -0.1942264, -35.71826692], radius: 0.85772213 };
+    const start: V3 = [9.96903632, 2.18553412, -34.75062639];
+    const end: V3 = [9.33015954, -0.18229658, -35.84284481];
+    const oldSide: V3 = norm([-0.76446205, -0.37598198, -0.52367483]);
+    const normalFrom = (point: V3, body: FlightBody) => norm(point.map((v, i) => v - body.center[i]) as V3);
+    const startNormal = normalFrom(start, earth), endNormal = normalFrom(end, moon);
+    const arc = arcBetween(start, startNormal, end, endNormal, [earth, moon], oldSide);
+    assertClear(arc, [earth, moon]);
+    expect(dot(norm(arc.lift!), oldSide)).toBeLessThan(0.99);
+    expect(dot(norm(bezierTangent(arc, 0)), startNormal)).toBeCloseTo(1, 9);
+    expect(dot(norm(bezierTangent(arc, 1)), endNormal)).toBeCloseTo(-1, 9);
+  });
 });
 
 describe('the launch countdown gesture', () => {

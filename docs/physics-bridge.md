@@ -34,7 +34,16 @@ Worlds and bodies have explicit owners. Dispose a body when its local simulation
 
 ## Build and use
 
-The CMake project pins Jolt Physics 5.6.0 to an exact source commit and enables no WebAssembly SIMD requirement. It also pins the Emscripten version in `physics/wasm/.emsdk-version`: CI installs that version, and configuring with any other fails. To change it, edit that file and re-run the physics tests. Install that Emscripten version, CMake 3.24 or newer, and Ninja, then run `npm run physics:test`. This builds the modularized ES module and `.wasm` into ignored `public/physics/` output, then runs the actual Embind module in Node. `npm run physics:native:test` builds the same facade against native Jolt and runs its C++ smoke test without Emscripten.
+The CMake project pins Jolt Physics 5.6.0 to an exact source commit and enables no WebAssembly SIMD requirement. It also pins the Emscripten version in `physics/wasm/.emsdk-version`: CI installs that version, and configuring with any other fails. To change it, edit that file and re-run the physics tests. Install that Emscripten version, CMake 3.25 or newer, and Ninja, then run `npm run physics:test`. This builds the modularized ES module and `.wasm` into ignored `public/physics/` output, then runs the actual Embind module in Node. `npm run physics:native:test` builds the same facade against native Jolt and runs its C++ smoke test without Emscripten.
+
+After the bridge and lifecycle tests pass, CI uploads the generated `gse_physics.js` and `gse_physics.wasm` together as `jolt-physics-wasm`. A separate runner downloads that pair and uses Node.js to create a world, step a collision, and dispose the bodies and world without installing Emscripten or project dependencies. To repeat this check locally, download the artifact from the CI run for the commit you want to test:
+
+```sh
+gh run download <run-id> --name jolt-physics-wasm --dir jolt-physics-wasm
+node tests/physicsWasm.integration.mjs jolt-physics-wasm
+```
+
+Keep the two files from the same run together when testing the bridge.
 
 The Emscripten link reserves a 5 MiB stack with `-sSTACK_SIZE`. Jolt's collision and contact setup needs more stack than the 64 KiB Emscripten default, and under that default the wasm stack overflows silently on ordinary scenes — two bodies at the same position, or a box resting exactly on a box floor, is enough. The overflow corrupts memory and surfaces as an uncatchable `RuntimeError: table index is out of bounds` (or a native abort) on `world.step()`, not as a C++ exception the adapter can decode. Keep the explicit stack reservation, and treat any new `world.step()` crash that is not a decoded native error as a stack-size regression before suspecting the scene.
 

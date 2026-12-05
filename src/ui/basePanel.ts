@@ -135,8 +135,9 @@ export class BasePanel {
     overview.setAttribute('aria-labelledby', 'base-tab-overview');
     const actions = el('div', '', 'base-view-actions');
     actions.append(
-      ...(LAYOUTS[base.id] ? [this.horizonButton(lang), this.goldenButton(lang)] : []),
-      ...(LAYOUTS[base.id] && canBuild ? [this.buildButton(lang)] : []),
+      ...(LAYOUTS[base.id] ? [this.horizonButton(lang, base.id)] : []),
+      ...(base.id === 'jezero' ? [this.goldenButton(lang)] : []),
+      ...(base.id === 'jezero' && canBuild ? [this.buildButton(lang)] : []),
     );
     const details = this.overviewDetails = el('div', '', 'base-details');
     details.id = 'base-details';
@@ -204,8 +205,10 @@ export class BasePanel {
     return b;
   }
 
-  private horizonButton(lang: Lang) {
-    const b = el('button', `🌄 ${t('horizonView', lang)}`, 'chip horizon') as HTMLButtonElement;
+  private horizonButton(lang: Lang, baseId: string) {
+    const key = baseId === 'tranquility' ? 'journey.exploreMoon' : baseId === 'conamara' ? 'iceStationView' :
+      baseId === 'kraken' ? 'shoreStationView' : 'horizonView';
+    const b = el('button', `🌄 ${t(key, lang)}`, 'chip horizon') as HTMLButtonElement;
     b.type = 'button';
     b.addEventListener('click', () => this.emit({ type: 'toggleHorizon' }));
     return b;

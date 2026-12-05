@@ -57,6 +57,73 @@ jobs:
         env:
           CAMERA_LIFECYCLE_ONLY: '^a really hidden tab holds no live camera track'
 
+  normal-map-wasm:
+    name: native (rebuild normal-map WASM)
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      LLVM_VERSION: '23.1.4'
+      LLVM_DISTRIBUTION: clang+llvm-23.1.4-x86_64-pc-windows-msvc
+      LLVM_ARCHIVE_SHA256: 1a3f2f998e230b5791cc4e2bfe11a1f7c07fe42c96ff44f227c9db0bedfaf091
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/${{ env.LLVM_DISTRIBUTION }}.tar.zst
+          key: windows-x64-llvm-${{ env.LLVM_ARCHIVE_SHA256 }}
+      - name: Install pinned Clang and WebAssembly linker
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "$env:LLVM_DISTRIBUTION.tar.zst"
+          if (!(Test-Path -LiteralPath $archive)) {
+            $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VERSION/$env:LLVM_DISTRIBUTION.tar.zst"
+            curl.exe --fail --silent --show-error --location --retry 3 --max-time 180 --output $archive $url
+            if ($LASTEXITCODE -ne 0) { throw 'LLVM download failed' }
+          }
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash -ne $env:LLVM_ARCHIVE_SHA256) {
+            throw 'LLVM archive SHA-256 mismatch'
+          }
+          $llvm = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'normal-map-llvm')
+          $bin = "$env:LLVM_DISTRIBUTION/bin"
+          # The official archive needs a zstd window larger than the Windows tar default.
+          zstd.exe --decompress --long=31 --stdout $archive | tar.exe -xf - --strip-components 1 -C $llvm.FullName `
+            "$bin/clang.exe" "$bin/clang++.exe" "$bin/lld.exe" "$bin/wasm-ld.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'LLVM extraction failed' }
+          $clang = Join-Path $llvm.FullName 'bin/clang++.exe'
+          $version = & $clang --version | Select-Object -First 1
+          if ($LASTEXITCODE -ne 0 -or $version -notlike "clang version $env:LLVM_VERSION *") {
+            throw "Unexpected Clang version: $version"
+          }
+          "WASM_CXX=$clang" >> $env:GITHUB_ENV
+      - run: npm ci
+      - name: Rebuild and test the shipped kernel
+        shell: pwsh
+        run: |
+          $wasm = 'public/native/normal-map-v1.wasm'
+          $expected = (Get-FileHash -Algorithm SHA256 -LiteralPath $wasm).Hash
+          $outputDir = Split-Path -Parent (Resolve-Path -LiteralPath $wasm).Path
+          Remove-Item -LiteralPath $wasm
+          if (!(Get-ChildItem -LiteralPath $outputDir -Force | Select-Object -First 1)) {
+            [IO.Directory]::Delete($outputDir, $false)
+          }
+          node scripts/build-native.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Normal-map rebuild failed' }
+          $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $wasm).Hash
+          if ($actual -ne $expected) {
+            throw "Rebuilt normal-map WASM differs: expected $expected, got $actual"
+          }
+          Write-Output "Verified normal-map WASM SHA-256: $actual"
+          npm test -- tests/nativeNormalMap.test.ts tests/normalMapAsync.test.ts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: normal-map-wasm
+          path: public/native/normal-map-v1.wasm
+          if-no-files-found: error
+
   physics-wasm:
     name: physics (Emscripten/Jolt integration)
     runs-on: ubuntu-latest
@@ -68,6 +135,12 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: physics/.cache/wasm
+          key: physics-wasm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('physics/wasm/.emsdk-version', 'scripts/build-physics.mjs') }}-${{ hashFiles('physics/wasm/CMakeLists.txt', 'physics/wasm/*.cpp', 'physics/wasm/*.hpp') }}
+          restore-keys: |
+            physics-wasm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('physics/wasm/.emsdk-version', 'scripts/build-physics.mjs') }}-
       - name: Build and test the Emscripten module
         shell: bash
         run: |
@@ -80,3 +153,29 @@ jobs:
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           npm run physics:test
           node --expose-gc tests/physicsWasm.lifecycle.mjs
+        env:
+          GSE_PHYSICS_BUILD_DIR: ${{ github.workspace }}/physics/.cache
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jolt-physics-wasm
+          path: |
+            public/physics/gse_physics.js
+            public/physics/gse_physics.wasm
+          if-no-files-found: error
+
+  physics-wasm-consumer:
+    name: physics (consume Jolt WASM artifact)
+    needs: physics-wasm
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: jolt-physics-wasm
+          path: ${{ runner.temp }}/jolt-physics-wasm
+      - name: Run the downloaded physics module with Node.js
+        run: node tests/physicsWasm.integration.mjs "$RUNNER_TEMP/jolt-physics-wasm"

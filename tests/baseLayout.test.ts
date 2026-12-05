@@ -1,10 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { along, footprint, layoutProblems, onSphere, pathLength, polygonsOverlap, PAD_CLEARANCE, type BaseLayout } from '../src/data/baseLayout';
 import { JEZERO } from '../src/data/baseLayouts/jezero';
+import { CONAMARA, KRAKEN, OUTER_STATION_POSES } from '../src/data/baseLayouts/outerStations';
+import { TRANQUILITY } from '../src/data/baseLayouts/tranquility';
 
 describe('base layouts (data, not code)', () => {
   it('Jezero is sound: nothing on the pad, no overlaps, tunnels and paths clear', () => {
     expect(layoutProblems(JEZERO)).toEqual([]);
+  });
+
+  it('keeps the Tranquility deck, approach and antenna clear of the landing area', () => {
+    expect(layoutProblems(TRANQUILITY)).toEqual([]);
+  });
+
+  it.each([
+    ['Conamara', CONAMARA, OUTER_STATION_POSES.conamara, 'ice-drill'],
+    ['Kraken', KRAKEN, OUTER_STATION_POSES.kraken, 'shore-terminal'],
+  ] as const)('keeps the %s buildings, routes and visitor viewpoint clear of the pad', (_name, layout, pose, hero) => {
+    expect(layoutProblems(layout)).toEqual([]);
+    expect(layout.modules.find(module => module.id === hero)).toMatchObject({ x: pose.centre[0], z: pose.centre[2] });
+    const eye = [pose.centre[0] + Math.cos(pose.yaw) * pose.distance, pose.centre[2] + Math.sin(pose.yaw) * pose.distance];
+    expect(Math.hypot(...eye)).toBeGreaterThan(PAD_CLEARANCE);
+    expect(Math.hypot(...eye)).toBeLessThan(layout.terrainRadius);
   });
 
   it('catches a module on the pad, overlapping modules, a blocked tunnel and a path through a building', () => {

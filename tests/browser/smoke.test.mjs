@@ -135,6 +135,66 @@ test('the picker stays open through phone rotation and ground download completio
   }
 });
 
+test('Jezero return: a mobile passenger can rotate, auto-land at Tanegashima, and keep one trip', async () => {
+  await open({ path: '/?base=jezero&lang=my', phone: true, viewport: { width: 393, height: 663 } });
+  await page.locator('#base-panel').waitFor();
+  const plan = page.locator('#plan-tanegashima-return');
+  if (!await plan.isVisible()) await page.locator('.base-sheet-handle').tap();
+  await plan.tap();
+  await page.locator('.picker-card[data-screen="select"] .picker-confirm').tap();
+  await page.locator('.picker-card[data-screen="confirm"] .picker-confirm').tap();
+  await page.locator('.flight-card .skip').tap();
+  await page.locator('[data-landing-stage="approach"]').waitFor({ timeout: 90000 });
+  await page.setViewportSize({ width: 944, height: 340 });
+  await page.locator('.auto-land').tap();
+  await page.locator('[data-landing-stage="descent"]').waitFor();
+  await page.locator('#journey-explore').waitFor({ timeout: 90000 });
+  await page.locator('#journey-explore').tap();
+  await page.locator('#spaceport-ground-canvas').waitFor();
+  await page.locator('#journey-arrival').waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('gse.jezero.trip.')).length), 1);
+});
+
+for (const baseId of ['conamara', 'kraken']) {
+  test(`Station save: Continue restores the ${baseId} surface and returning to orbit clears it`, async () => {
+    const checkpoint = { version: 1, savedAt: Date.now(), time: Date.UTC(2026, 0, 1), lang: 'en', baseId,
+      destinationId: null, stacked: true, fuel: 0, phase: 'base', outpostExplore: true, view: 'globe' };
+    await open({ path: `/?base=${baseId}&lang=en`, phone: true, storage: { 'gse.mission.v1': JSON.stringify(checkpoint) } });
+    await page.locator('#resume-mission-continue').tap();
+    await page.locator('#return-orbit').tap();
+    await page.waitForFunction(id => {
+      const saved = JSON.parse(localStorage.getItem('gse.mission.v1'));
+      return saved?.baseId === id && saved.outpostExplore === undefined;
+    }, baseId);
+    await page.locator('#return-orbit').waitFor({ state: 'hidden' });
+  });
+}
+
+test('Passport reopens Jezero and Moon records from the previous production build', async () => {
+  const jezero = { id: 'saved-jezero', outbound: true, landmarks: ['habitat'], arrivedAt: Date.UTC(2026, 10, 4) };
+  const moon = { id: 'saved-moon', observed: true, observations: ['earth'], arrivedAt: Date.UTC(2026, 10, 5) };
+  await open({ storage: {
+    'gse.jezero.latestTrip': JSON.stringify(jezero),
+    ['gse.jezero.trip.' + jezero.id]: JSON.stringify(jezero),
+    ['gse.moon.trip.' + moon.id]: JSON.stringify(moon),
+  } });
+  await page.locator('#passport').click();
+  const jezeroEntry = page.locator('#passport-panel details[data-trip-id="saved-jezero"]');
+  const moonEntry = page.locator('#passport-panel details[data-trip-id="saved-moon"]');
+  await moonEntry.locator('summary').click();
+  await moonEntry.getByRole('button', { name: 'Earth View', exact: true }).click();
+  await page.locator('#moon-observation-earth[aria-pressed="true"]').waitFor();
+  await page.locator('#moon-postcard-create').click();
+  await page.locator('#moon-postcard-download[href^="blob:"]').waitFor();
+  await page.locator('#moon-postcard .postcard-close').click();
+  await page.locator('#moon-explore-back-to-passport').click();
+  assert.equal(await moonEntry.getAttribute('open'), '');
+  assert.equal(await jezeroEntry.count(), 1, 'the legacy latest trip and its archive entry share one Passport record');
+  await jezeroEntry.locator('summary').click();
+  await jezeroEntry.locator('.passport-trip-postcard').click();
+  await page.locator('#jezero-postcard-download[href^="blob:"]').waitFor();
+});
+
 test('defaults a first visit to Japanese, while a language link still wins', async () => {
   await open({ savedLanguage: null });
   await statusKind('keyboard');
@@ -254,6 +314,190 @@ test('missions: choose a destination and launch from the base panel', async () =
   await page.locator('#base-panel .launch').click();
   // The countdown, then the trip: the mission overlay says where the rocket is going.
   await page.waitForFunction(() => /Tranquility/.test(document.querySelector('#mission-overlay')?.textContent ?? ''), null, { timeout: 60000 });
+});
+
+test('Tanegashima → Tranquility: Picker, flight resume, landing and Return to orbit', async () => {
+  // Use a fixed astronomical date and the app's own skip controls. The real
+  // clock, flight checkpoint and docking simulation run without test overrides.
+  await open({ path: '/?site=ground&base=tanegashima&flags=picker3d&lang=en&date=2026-12-03' });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await statusKind('keyboard');
+  await page.locator('#scene[data-site-view="ground"][data-site-detail="ready"]').waitFor({ state: 'attached' });
+  await page.locator('#spaceport-ground-canvas').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: /Choose a destination/ }).click();
+  const picker = page.locator('#destination-picker');
+  await picker.locator('.picker-target[data-base="tranquility"]').click();
+  await picker.getByRole('button', { name: /Confirm destination/ }).click();
+  const launch = picker.getByRole('button', { name: /Launch/ });
+  await launch.waitFor({ state: 'visible' });
+  assert.match(await picker.locator('.picker-route').textContent(), /From: Tanegashima[^\n]*\nTo: Tranquility Base/);
+  const countdown = page.locator('#mission-overlay .count');
+  assert.equal(await countdown.isVisible(), false, 'Confirm must not start the countdown');
+  await launch.click();
+  await countdown.waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Skip launch' }).click();
+
+  const flight = page.locator('#mission-overlay .flying');
+  await flight.waitFor({ state: 'visible' });
+  assert.match(await flight.textContent(), /Tranquility Base/);
+  // Read the checkpoint written by the app, so reload is guaranteed to use a
+  // saved mid-flight state and can be checked for progress without dev hooks.
+  const beforeReload = await (await page.waitForFunction(() => {
+    const saved = JSON.parse(localStorage.getItem('gse.mission.v1'));
+    return saved?.phase === 'travel' && saved.trip.elapsed >= 2 ? saved : null;
+  })).jsonValue();
+  assert.equal(beforeReload.trip.fromId, 'cape');
+  assert.equal(beforeReload.trip.toId, 'tranquility');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const resume = page.getByRole('button', { name: 'Continue mission' });
+  await resume.waitFor({ state: 'visible' });
+  const resumeSummary = page.locator('#resume-mission-summary');
+  assert.equal(await resumeSummary.textContent(), 'In flight to Tranquility Base.');
+  for (const [lang, title, summary] of [
+    ['my', 'သိမ်းထားသော ခရီး', 'Tranquility စခန်း သို့ ပျံသန်းနေဆဲပါ။'],
+    ['ja', '保存したミッション', '静かの基地へ飛行中です。'],
+    ['en', 'Saved mission', 'In flight to Tranquility Base.'],
+  ]) {
+    await page.keyboard.press('l');
+    await page.locator(`html[lang="${lang}"]`).waitFor();
+    assert.equal(await page.locator('#resume-mission').getAttribute('aria-label'), title);
+    assert.equal(await resumeSummary.textContent(), summary);
+  }
+  await resume.click();
+  await flight.waitFor({ state: 'visible' });
+  assert.match(await flight.textContent(), /Tranquility Base/);
+  assert.equal(await countdown.isVisible(), false, 'Continue must not restart the countdown');
+  assert.equal(await page.getByRole('button', { name: 'Skip launch' }).isVisible(), false, 'Continue must not replay the launch animation');
+  const resumed = await page.evaluate(() => JSON.parse(localStorage.getItem('gse.mission.v1')));
+  assert.equal(resumed.phase, 'travel');
+  assert.equal(resumed.time, beforeReload.time);
+  assert.deepEqual([resumed.trip.fromId, resumed.trip.toId, resumed.trip.seconds],
+    ['cape', 'tranquility', beforeReload.trip.seconds]);
+  assert.ok(resumed.trip.elapsed >= beforeReload.trip.elapsed, 'Continue must preserve flight progress');
+
+  await page.locator('#mission-overlay .skip').click();
+  const autoLand = page.getByRole('button', { name: /Auto-land/ });
+  await autoLand.waitFor({ state: 'visible' });
+  if ((await autoLand.getAttribute('aria-pressed')) !== 'true') await autoLand.click();
+  const arrival = page.locator('#journey-arrival');
+  await arrival.getByRole('heading', { name: 'Tranquility Base', exact: true }).waitFor({ timeout: 60000 });
+  await arrival.getByRole('button', { name: 'Explore Tranquility Base', exact: true }).click();
+  const returnToOrbit = page.getByRole('button', { name: /Return to orbit/ });
+  await returnToOrbit.waitFor({ state: 'visible' });
+  assert.match(await page.locator('#explore-title').textContent(), /Lunar observation deck/);
+  await page.getByRole('button', { name: 'Earth View', exact: true }).waitFor();
+  await page.waitForURL(url => url.searchParams.get('view') === 'horizon');
+  await returnToOrbit.click();
+  const base = page.locator('#base-panel h2', { hasText: 'Tranquility Base' });
+  await base.waitFor({ state: 'visible' });
+  await page.waitForURL(url => url.searchParams.get('base') === 'tranquility' && !url.searchParams.has('view'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await resume.waitFor({ state: 'visible' });
+  assert.equal(await resumeSummary.textContent(), 'At Tranquility Base.');
+  await resume.click();
+  await base.waitFor({ state: 'visible' });
+  assert.equal(await returnToOrbit.isVisible(), false, 'Continue must stay in orbit after returning from the surface');
+  assert.equal(new URL(page.url()).searchParams.has('view'), false);
+});
+
+test('saved mission names the landing, surface or planned destination', async () => {
+  await open({ phone: true, viewport: { width: 844, height: 390 } });
+  await page.addInitScript(() => {
+    // The previous mission can save on pagehide. Seed the next case after
+    // navigation, before the app reads its checkpoint.
+    const fixture = sessionStorage.getItem('resume-test-fixture');
+    if (fixture) {
+      localStorage.setItem('gse.mission.v1', fixture);
+      sessionStorage.removeItem('resume-test-fixture');
+    }
+    // Capture the initial card at insertion, before its per-frame render can fill it in.
+    const observer = new MutationObserver(() => {
+      const offer = document.getElementById('resume-mission');
+      if (!offer) return;
+      window.initialResumeOffer = {
+        label: offer.getAttribute('aria-label'),
+        summary: offer.querySelector('#resume-mission-summary').textContent,
+        buttons: [...offer.querySelectorAll('button')].map(button => button.textContent),
+      };
+      observer.disconnect();
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
+  const base = { version: 1, savedAt: Date.now(), time: Date.UTC(2026, 11, 3),
+    lang: 'en', baseId: 'cape', destinationId: null, phase: 'base', stacked: true, fuel: 1 };
+  const dock = { state: { x: 0, z: 0, alt: 1, vx: 0, vz: 0, t: 0, outcome: null },
+    auto: false, misses: 0, settle: 0, legT: 0 };
+  const cases = [
+    { lang: 'ja', checkpoint: { ...base, baseId: 'tranquility', phase: 'docking', dock },
+      summary: '静かの基地に着陸中です。' },
+    { lang: 'my', checkpoint: { ...base, baseId: 'kraken', outpostExplore: true },
+      summary: 'Kraken ကမ်းခြေ ရဲ့ မျက်နှာပြင်ကို လေ့လာနေပါတယ်။', surface: true },
+    { lang: 'ja', checkpoint: { ...base, baseId: 'tranquility', lunarExplore: true },
+      summary: '静かの基地の地表を探索中です。', surface: true },
+    { lang: 'en', checkpoint: { ...base, baseId: 'jezero', lastLandmarkId: null },
+      summary: 'Exploring the surface at Jezero Dome.', surface: true },
+    { lang: 'en', checkpoint: { ...base, view: 'spaceport', destinationId: 'tranquility' },
+      summary: 'On the ground at Tanegashima Spaceport. Selected destination: Tranquility Base.' },
+  ];
+  for (const { lang, checkpoint, summary, surface } of cases) {
+    // Seed supported saved states so the copy can be tested without waiting for approach or landing.
+    await page.evaluate(value => sessionStorage.setItem('resume-test-fixture', JSON.stringify(value)), checkpoint);
+    await page.goto(`${baseURL}/?lang=${lang}`, { waitUntil: 'domcontentloaded' });
+    const continueMission = page.locator('#resume-mission-continue');
+    await continueMission.waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#resume-mission-summary').textContent(), summary);
+    assert.equal(await page.locator('#resume-mission').getAttribute('aria-describedby'), 'resume-mission-summary');
+    assert.deepEqual(await page.evaluate(() => window.initialResumeOffer), {
+      label: await page.locator('#resume-mission').getAttribute('aria-label'),
+      summary,
+      buttons: await page.locator('#resume-mission button').allTextContents(),
+    });
+    const bounds = await continueMission.boundingBox();
+    assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 390, 'Continue must fit in landscape');
+    if (surface) {
+      await continueMission.click();
+      await page.waitForURL(url => url.searchParams.get('view') === 'horizon' && url.searchParams.get('base') === checkpoint.baseId);
+      await page.locator('body.horizon').waitFor();
+    }
+  }
+});
+
+test('Launch Preview recovers after connectivity drops during the model download', async () => {
+  await open({ path: '/?site=ground&base=tanegashima&lang=en', viewport: { width: 844, height: 390 }, phone: true });
+  await statusKind('keyboard');
+  await page.locator('#scene[data-site-view="ground"][data-site-detail="ready"]').waitFor({ state: 'attached' });
+  const context = page.context();
+  const modelUrl = '**/spaceport/tanegashima-m03.glb';
+  let dropped = false;
+  await page.route(modelUrl, async route => {
+    if (dropped) return route.continue();
+    dropped = true;
+    await context.setOffline(true);
+    await route.abort('internetdisconnected');
+  });
+  try {
+    const preview = page.locator('#spaceport-view');
+    const retry = preview.locator('[data-ui="spaceport-retry"]');
+    const play = preview.locator('[data-ui="spaceport-play"]');
+    await page.locator('[data-ui="spaceport-entry"]').tap();
+    await retry.waitFor({ state: 'visible' });
+    assert.ok(dropped, 'the model request must trigger the simulated disconnect');
+    assert.equal(await page.evaluate(() => navigator.onLine), false);
+    assert.equal(await play.isDisabled(), true);
+
+    await context.setOffline(false);
+    await retry.tap();
+    await page.waitForFunction(() => !document.querySelector('[data-ui="spaceport-play"]')?.disabled);
+    assert.equal(await retry.isVisible(), false);
+    await play.tap();
+    await page.waitForFunction(() => document.querySelector('[data-ui="spaceport-play"]')?.dataset.state === 'pause');
+    await preview.locator('[data-ui="spaceport-close"]').tap();
+    await preview.waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#spaceport-ground-canvas').isVisible(), true);
+  } finally {
+    await context.setOffline(false);
+    await page.unroute(modelUrl);
+  }
 });
 
 test('Builder (?flags=build): opens at Jezero and closes again', async () => {

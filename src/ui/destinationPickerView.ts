@@ -908,6 +908,8 @@ export class DestinationPickerView {
   }
 
   /** The control focus goes to on a new screen: never the one whose activation would repeat the step just taken. */
+  focusCardOnOpen() { this.pendingFocus = 'card'; }
+
   private focusTarget(screen: PickerScreen, selected: string | null): HTMLElement {
     // Screen 3: Back ("Change destination"), not Launch: a second Enter must not launch.
     if (screen === 'confirm') return this.back;

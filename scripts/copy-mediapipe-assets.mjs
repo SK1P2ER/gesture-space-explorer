@@ -38,8 +38,8 @@ await mkdir(wasmDest, { recursive: true });
 await cp(wasmSrc, wasmDest, { recursive: true });
 
 // --- Model --------------------------------------------------------------
-// The model is not in the npm package. It is committed under assets/models/
-// so installs and builds need no network. Missing → download once, verified.
+// Copy the checked-in model from assets/models/. If it is missing, download it
+// and verify its digest before use.
 const modelSrc = join(root, 'assets', 'models', MODEL_FILE);
 if (!existsSync(modelSrc)) {
   console.log(`[copy-mediapipe-assets] downloading ${MODEL_FILE} ...`);

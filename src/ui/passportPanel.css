@@ -1,0 +1,89 @@
+#passport-panel {
+  box-sizing: border-box;
+  max-height: calc(100dvh - 32px - var(--sat, 0px) - var(--sab, 0px));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-padding-top: 52px;
+  background: #111b2a;
+}
+body:has(#passport-panel:not([hidden])) #clean-view { visibility: hidden; }
+#passport-panel .head { position: sticky; top: 0; z-index: 1; background: #111b2a; }
+#passport-panel .head .close { min-width: 44px; min-height: 44px; }
+#passport-panel .passport-field-guide { grid-column: 1 / -1; min-width: 0; padding-top: 8px; }
+#passport-panel #passport-jezero-progress {
+  margin: 0 0 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: .8rem;
+  font-weight: 650;
+  color: var(--fg);
+}
+#passport-panel .passport-landmarks { display: grid; gap: 5px; }
+#passport-jezero-milestone { margin: 0 0 8px; color: #9ce4ca; font-size: .8rem; font-weight: 650; overflow-wrap: anywhere; }
+#passport-jezero-milestone time { font-weight: 500; }
+#passport-panel .passport-landmarks button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .18);
+  color: var(--fg);
+  font: inherit;
+  font-size: .82rem;
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+}
+#passport-panel .passport-landmarks button[data-suggested='true']:enabled {
+  border-color: #9fe3f5;
+  background: #253f52;
+  font-weight: 700;
+}
+#passport-panel .passport-landmarks button:enabled:hover { border-color: #d2f1ff; }
+#passport-panel .passport-landmarks button:focus-visible { outline: 2px solid #d2f1ff; outline-offset: 2px; }
+#passport-panel .passport-landmarks button:disabled { cursor: default; }
+#passport-panel .passport-landmark-name { min-width: 0; overflow-wrap: anywhere; }
+#passport-panel .passport-landmark-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: .72rem;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+#passport-panel .passport-landmarks button[data-visited='true'] .passport-landmark-status { color: #9ce4ca; }
+#passport-panel .passport-journeys {
+  margin: 8px 0 14px;
+  color: var(--fg); font-size: .82rem; overflow-wrap: anywhere;
+}
+#passport-panel .passport-journeys h3 { margin: 12px 0 6px; font: inherit; font-weight: 700; }
+#passport-panel .passport-journeys ol { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+#passport-panel .passport-journeys details { min-width: 0; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px; background: rgba(0, 0, 0, .16); }
+#passport-panel .passport-journeys details[open] { padding-bottom: 8px; }
+#passport-panel :is(#passport-latest-jezero-trip, #passport-latest-moon-trip) { border-color: #7591ae; background: #20334b; }
+#passport-panel .passport-journeys > details:not(:first-child) { margin-top: 8px; }
+#passport-panel .passport-journeys summary { box-sizing: border-box; min-height: 44px; padding: 7px 0; align-content: center; color: #b8ebfa; cursor: pointer; }
+#passport-panel .passport-journeys :is(summary, button):focus-visible { outline: 2px solid #d2f1ff; outline-offset: 2px; }
+#passport-panel .passport-journeys p { margin: 0 0 5px; }
+#passport-panel .passport-journeys :is(.jezero-trip-progress, .lunar-trip-progress, .previous-trip-overview > span) { color: var(--muted); }
+#passport-panel .passport-journeys :is(.jezero-trip-route, .lunar-trip-route) { font-weight: 700; }
+#passport-panel .passport-journeys .lunar-trip-views-label { margin-top: 8px; color: var(--muted); }
+#passport-panel .lunar-trip-views { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 6px; margin: 0; padding: 0; }
+#passport-panel .lunar-trip-views li { list-style: none; min-width: 0; }
+#passport-panel .passport-moon-view {
+  width: 100%; min-height: 44px; padding: 6px 10px; border: 1px solid #7591ae; border-radius: 8px;
+  color: #e1f1fd; background: #253f52; font: inherit; overflow-wrap: anywhere; cursor: pointer;
+}
+#passport-panel .passport-moon-view:enabled:hover { border-color: #d2f1ff; }
+#passport-panel .passport-moon-view:disabled { opacity: .6; cursor: default; }
+#passport-panel .passport-journeys .previous-trip-overview { display: grid; gap: 2px; margin-top: 3px; padding-inline-start: 16px; color: var(--fg); }
+#passport-panel :is(#passport-latest-jezero-trip, #passport-latest-moon-trip) time { display: block; padding-inline-start: 16px; color: var(--muted); }
+#passport-panel .passport-trip-postcard {
+  min-height: 44px; margin-top: 3px; padding: 6px 10px;
+  border: 1px solid #7591ae; border-radius: 8px; color: #e1f1fd; background: #253f52;
+  font: inherit; cursor: pointer;
+}
