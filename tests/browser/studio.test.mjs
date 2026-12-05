@@ -27,7 +27,11 @@ async function open(path, { width = 1280, height = 800, lang = 'en' } = {}) {
   await context.addInitScript((lang) => {
     localStorage.setItem('gse.quality', 'low');
     localStorage.setItem('gse.lang', lang);
-    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('test: no camera', 'NotAllowedError'); };
+    window.__cameraRequests = 0;
+    navigator.mediaDevices.getUserMedia = async () => {
+      window.__cameraRequests++;
+      throw new DOMException('test: no camera', 'NotAllowedError');
+    };
     // Raw counters: draw calls per WebGL context, the contexts created, listeners on window and document.
     const draws = new Map(), contexts = new Set(), listeners = { window: 0, document: 0 };
     for (const fn of ['drawElements', 'drawArrays', 'drawArraysInstanced', 'drawElementsInstanced']) {
@@ -401,3 +405,229 @@ for (const [width, height, arrangement] of [[1280, 800, 'arc'], [780, 590, 'arc'
     }
   });
 }
+
+test('planetarium previews Mars and inspects Jezero over the live scene without committing a trip', async () => {
+  const { context, page, errors } = await open('/?flags=planetarium&lang=my', { width: 1280, height: 800 });
+  try {
+    await shown(page);
+    assert.equal(await page.locator('body').evaluate((b) => b.classList.contains('planetarium')), true);
+    assert.equal((await ui(page)).orbsIn, 'system');
+    assert.equal((await ui(page)).base, 'cape');
+    assert.equal(await page.evaluate(() => window.__cameraRequests), 0, 'camera is opt-in');
+    await page.locator('#hand-control').click();
+    await page.waitForFunction(() => window.__cameraRequests === 1 && document.querySelector('#status').dataset.kind === 'keyboard');
+    const before = await pose(page, 'rig');
+    const mars = await orb(page, 'jezero');
+    await feed(page, 200, { pose: 'point', pointer: mars });
+    assert.equal((await ui(page)).preview, null);
+    assert.equal((await ui(page)).hover, 'jezero');
+    await page.waitForFunction(() => Number(document.querySelector('.picker-target[data-base="jezero"]').style.getPropertyValue('--p')) > 0);
+    await feed(page, 350, { pose: 'point', pointer: mars });
+    await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+    await page.locator('.picker-marker').waitFor();
+    assert.equal(await page.locator(target('jezero')).getAttribute('aria-pressed'), 'true');
+    assert.equal(samePose(before, await pose(page, 'rig')), false);
+    assert.equal((await ui(page)).destination, null);
+    await feed(page, 500, { pose: 'point', pointer: await orb(page, '@inspect') });
+    await page.locator('.picker-marker').waitFor({ state: 'hidden' });
+    assert.equal((await ui(page)).preview, 'jezero');
+    assert.equal((await ui(page)).destination, null);
+    await page.keyboard.press('Escape');
+    await page.locator('.picker-marker').waitFor();
+
+    const orbit = await pose(page, 'rig');
+    const retained = await page.evaluate(() => {
+      const a = window.__app;
+      const rotate = { type: 'rotate', dx: .3, dy: .1 };
+      if (a.trackingDeps.keep(rotate)) a.bus.emit(rotate);
+      return a.trackingDeps.keep(rotate);
+    });
+    assert.equal(retained, true);
+    await frames(page, 5);
+    assert.equal(samePose(orbit, await pose(page, 'rig')), false);
+    assert.equal((await ui(page)).preview, 'jezero');
+
+    await feed(page, 250, { pose: 'point', pointer: await orb(page, 'kraken') });
+    assert.equal((await ui(page)).hover, 'kraken');
+    for (const viewport of [{ width: 320, height: 568 }, { width: 740, height: 370 }, { width: 360, height: 740 }]) {
+      await page.setViewportSize(viewport);
+      await frames(page, 8);
+      const card = await page.locator('.picker-card').boundingBox();
+      const dock = await page.locator('.picker-dock-surface').boundingBox();
+      assert.ok(card && dock && card.height > 0 && dock.height > 0);
+      for (const box of [card, dock]) {
+        assert.ok(box.x >= 0 && box.x + box.width <= viewport.width && box.y >= 0 && box.y + box.height <= viewport.height);
+      }
+      assert.ok(card.y + card.height <= dock.y || dock.x + dock.width <= card.x);
+      assert.equal((await ui(page)).targets.filter((id) => !id.startsWith('@')).length, 4);
+      assert.equal((await ui(page)).hover, null, 'resizing clears a partial pointing dwell');
+    }
+    const mobileSheet = page.locator('.picker-sheet-toggle');
+    assert.equal(await mobileSheet.getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.locator('.picker-facts').isVisible(), false);
+    const handle = await page.locator('.picker-info-name').boundingBox();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2 - 42);
+    await page.mouse.up();
+    await page.locator('.picker-sheet-toggle[aria-expanded="true"]').waitFor();
+    assert.equal(await page.locator('.picker-facts').isVisible(), true);
+    const box = await mobileSheet.boundingBox();
+    const touch = await context.newCDPSession(page);
+    const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 55 }] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touch.detach();
+    await page.locator('.picker-sheet-toggle[aria-expanded="false"]').waitFor();
+    await mobileSheet.click();
+    await page.locator('.picker-sheet-toggle[aria-expanded="true"]').waitFor();
+    await mobileSheet.click();
+    await page.locator('.picker-sheet-toggle[aria-expanded="false"]').waitFor();
+    await page.locator('.picker-inspect').focus();
+    await page.keyboard.press('Enter');
+    await page.locator('.picker-inspect').filter({ hasText: 'ဂြိုဟ်မြင်ကွင်းသို့ ပြန်ရန်' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.picker-inspect').filter({ hasText: 'နေရာကို အနီးကပ်ကြည့်ရန်' }).waitFor();
+    assert.equal(await page.locator('.picker-confirm').isVisible(), false);
+    await showHand(page);
+    await thumbFor(page, 650);
+    assert.equal((await ui(page)).destination, null, 'a thumb cannot confirm from the browsing sheet');
+    await feed(page, 500, { pose: 'point', pointer: await orb(page, '@journey') });
+    await page.locator('.picker-confirm').waitFor();
+    assert.equal(await page.locator('.picker-inspect').isVisible(), false);
+    await showHand(page);
+    await thumbFor(page, 600);
+    await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
+    assert.equal((await ui(page)).mode, 'baseView');
+    assert.equal((await ui(page)).destination, 'jezero');
+    assert.equal(await page.locator(target('kraken')).isEnabled(), true);
+    await page.locator(target('kraken')).click();
+    await page.waitForFunction(() => window.__app.flow.preview === 'kraken');
+    assert.equal((await ui(page)).destination, 'jezero');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('planetarium requires a visible thumb release after confirmation, even if tracking is lost', async () => {
+  const { context, page, errors } = await open('/?flags=planetarium');
+  try {
+    await shown(page);
+    await page.locator(target('jezero')).click();
+    await page.locator('.picker-plan').click();
+    await showHand(page);
+    await thumbFor(page, 600);
+    await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
+    await noHand(page, 500);
+    await page.evaluate(() => window.__app.trackingDeps.stopped());
+    await thumbFor(page, 700);
+    assert.equal((await ui(page)).mode, 'baseView', 'reacquiring the same thumb must not start the launch');
+
+    await page.locator('#menu').click();
+    await showHand(page);
+    await thumbFor(page, 650);
+    assert.equal((await ui(page)).mode, 'baseView', 'settings owns the interaction while open');
+    await page.keyboard.press('Escape');
+    await thumbFor(page, 650);
+    assert.equal((await ui(page)).mode, 'baseView', 'a hold started under settings does not transfer to Launch');
+
+    // An observed release and a separate hold may launch.
+    await showHand(page);
+    await thumbFor(page, 600);
+    assert.equal((await ui(page)).mode, 'launch');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('planetarium keeps confirmation and launch fully visible at 320 pixels', async () => {
+  const { context, page, errors } = await open('/?flags=planetarium&lang=my', { width: 320, height: 568, lang: 'my' });
+  try {
+    await shown(page);
+    await page.locator(target('jezero')).click();
+    await page.locator('.picker-plan').click();
+    const action = page.locator('.picker-confirm');
+    const checkActionFits = async () => {
+      const button = await action.boundingBox();
+      const card = await page.locator('.picker-card').boundingBox();
+      assert.ok(button && card && button.y >= card.y && button.y + button.height <= card.y + card.height,
+        `Action should fit inside the card: ${JSON.stringify({ button, card })}`);
+    };
+    await action.waitFor();
+    await frames(page, 3);
+    await checkActionFits();
+    await action.click();
+    await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
+    await frames(page, 3);
+    await checkActionFits();
+    assert.equal((await ui(page)).mode, 'baseView');
+    assert.equal((await ui(page)).destination, 'jezero');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('Jezero Planetarium offers a base return and clears the webcam preview', async () => {
+  const { context, page, errors } = await open('/?flags=planetarium&base=jezero&lang=en', { height: 720 });
+  try {
+    await shown(page);
+    assert.equal(await page.locator('#tanegashima-views').isVisible(), false);
+    assert.equal(await page.locator(target('cape')).isVisible(), true);
+    assert.equal(await page.locator(target('jezero')).count(), 0);
+    assert.match(await page.locator('#destination-picker .picker-back').textContent(), /Back to base/);
+
+    const preview = page.locator('#preview');
+    // Show the production preview geometry without opening a webcam.
+    await preview.evaluate((element) => { element.hidden = false; });
+    await preview.waitFor({ state: 'visible' });
+    await frames(page, 20);
+    const cardBox = await page.locator('#destination-picker .picker-card').boundingBox();
+    const previewBox = await preview.boundingBox();
+    assert.ok(cardBox && previewBox && cardBox.y + cardBox.height <= previewBox.y - 8,
+      `The Planetarium card must clear the webcam preview: ${JSON.stringify({ cardBox, previewBox })}`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('Tanegashima switcher restores base controls and opens the existing 3D launch preview', async () => {
+  const { context, page, errors } = await open('/?flags=planetarium&base=tanegashima&lang=ja', { lang: 'ja' });
+  try {
+    await shown(page);
+    const nav = page.locator('#tanegashima-views');
+    const worlds = nav.getByRole('button', { name: '惑星・衛星' });
+    const port = nav.getByRole('button', { name: '種子島宇宙港' });
+    assert.equal(await worlds.getAttribute('aria-pressed'), 'true');
+    await page.locator(target('jezero')).click();
+    await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+    await port.click();
+    await page.locator('#base-panel').waitFor();
+    assert.equal(await port.getAttribute('aria-pressed'), 'true');
+    assert.equal((await ui(page)).base, 'cape');
+    assert.equal((await ui(page)).destination, null);
+    await page.setViewportSize({ width: 360, height: 740 });
+    const entry = page.getByRole('button', { name: '打ち上げプレビュー · 3D' });
+    await entry.click();
+    const dialog = page.locator('#spaceport-view[open]');
+    await dialog.waitFor();
+    assert.equal(await dialog.getByRole('slider').isVisible(), true);
+    await dialog.getByRole('button', { name: /打ち上げを再生/ }).waitFor();
+    await page.locator('#spaceport-play:enabled').waitFor();
+    await dialog.getByRole('button', { name: 'ミッションに戻る' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await port.getAttribute('aria-pressed'), 'true');
+    await worlds.click();
+    await shown(page);
+    assert.equal(await worlds.getAttribute('aria-pressed'), 'true');
+    assert.equal((await ui(page)).preview, 'jezero');
+    assert.equal((await ui(page)).destination, null);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});

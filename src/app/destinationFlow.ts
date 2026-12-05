@@ -80,6 +80,11 @@ export class DestinationFlow {
       this.go('select');
       return 'select';
     }
+    return this.close();
+  }
+
+  /** Leave the picker from any step, preserving an accepted trip. */
+  close(): 'closed' | 'ground' {
     if (this.screen === 'closed') return 'closed';
     this.preview = null;
     const ground = this.fromGround;

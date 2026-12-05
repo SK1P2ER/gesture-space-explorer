@@ -51,6 +51,16 @@ const WORDS = {
     map: 'မျက်နှာပြင်မြေပုံ', mapGenerated: 'အရောင်ဖြင့် သရုပ်ဖော်ပုံ', details: 'အသေးစိတ်', see: 'ဘာတွေမြင်ရမလဲ', close: 'ပိတ်ရန်',
     paused: 'အသေးစိတ်ကြည့်နေစဉ် လက်ဟန်ဖြင့် ရွေးချယ်ခြင်းနှင့် အတည်ပြုခြင်းကို ခဏရပ်ထားပါသည်။' },
 } satisfies Record<Lang, Record<string, string>>;
+const DOCK_WORDS = {
+  en: { browse: 'Choose a world', chooseHelp: 'Select a planet or moon below to explore its destination.', confirm: 'Confirm destination', plan: 'Plan a trip', explore: 'Back to exploring', expand: 'Show details', collapse: 'Hide details', manual: 'Select a world below · Drag to orbit', close: '← Spaceport', inspect: 'View site up close', orbit: '← Back to orbit', hand: '👆 Hold to select · ✋ Move to orbit · 🤏 Move to zoom' },
+  my: { browse: 'ဂြိုဟ် သို့မဟုတ် လ ရွေးပါ', chooseHelp: 'သွားကြည့်မယ့်နေရာကို အောက်ကတန်းမှာ ရွေးပါ။', confirm: 'ခရီးဆုံးနေရာ အတည်ပြုရန်', plan: 'ခရီးစဉ် စီစဉ်ရန်', explore: '← ပြန်လည်စူးစမ်းရန်', expand: 'အသေးစိတ်ပြရန်', collapse: 'အသေးစိတ်ပိတ်ရန်', manual: 'အောက်က ဂြိုဟ်ကို ရွေးပါ · ဆွဲပြီး လှည့်ပါ', close: '← စခန်းသို့', inspect: 'နေရာကို အနီးကပ်ကြည့်ရန်', orbit: '← ဂြိုဟ်မြင်ကွင်းသို့ ပြန်ရန်', hand: '👆 ညွှန်ထားပြီး ရွေးပါ · ✋ လက်ရွှေ့ပြီး လှည့်ပါ · 🤏 အနီးအဝေး ချိန်ပါ' },
+  ja: { browse: '惑星・衛星を選択', chooseHelp: '下の一覧から探索する天体を選んでください。', confirm: '行き先を確定', plan: '旅程を計画', explore: '探索に戻る', expand: '詳細を表示', collapse: '詳細を閉じる', manual: '下から天体を選択 · ドラッグで旋回', close: '← 基地へ', inspect: '地点を拡大', orbit: '← 軌道から見る', hand: '👆 指して選択 · ✋ 手を動かして旋回 · 🤏 ズーム' },
+} satisfies Record<Lang, Record<string, string>>;
+const PORT_WORDS = {
+  en: { group: 'Explorer view', worlds: 'Worlds', spaceport: 'Tanegashima Spaceport' },
+  my: { group: 'မြင်ကွင်း ရွေးရန်', worlds: 'ဂြိုဟ်များ', spaceport: 'Tanegashima စခန်း' },
+  ja: { group: '表示の切り替え', worlds: '惑星・衛星', spaceport: '種子島宇宙港' },
+} satisfies Record<Lang, Record<string, string>>;
 const myDigits = (s: string) => s.replace(/\d/g, (d) => '၀၁၂၃၄၅၆၇၈၉'[Number(d)]);
 
 /**
@@ -99,10 +109,20 @@ export interface PickerFrame {
   dt: number;
   /** SPIKE: the studio draws this frame (its own scene and camera; the studio layout). Free mode's screens only. */
   studio?: boolean;
+  dock?: boolean;
+  portMode?: 'worlds' | 'spaceport';
+  inspecting?: boolean;
+  journeyOpen?: boolean;
+  handControl?: boolean;
+  marker?: { x: number; y: number; z: number } | null;
 }
 export interface PickerActions {
   choose(baseId: string): void;
   confirm(screen: PickerScreen): void;
+  inspect(): void;
+  plan(): void;
+  openPort(): void;
+  openWorlds(): void;
   /** Screen 1 → 2 (from the base view or the ground view). */
   open(): void;
   /** Screen 1's shortcut → screen 3 (never launches). */
@@ -154,6 +174,14 @@ function orbMaterial(fallback: { value: number }) {
 export class DestinationPickerView {
   readonly root = document.createElement('section');
   private readonly card = document.createElement('div');
+  private readonly inspect = document.createElement('button');
+  private readonly marker = document.createElement('button');
+  private readonly dockSurface = document.createElement('div');
+  private markerHit: PickerTarget | null = null;
+  private readonly plan = document.createElement('button');
+  private readonly sheetToggle = document.createElement('button');
+  private sheetExpanded = false;
+  private sheetDestination: string | null = null;
   private readonly cardName = document.createElement('p');
   private readonly cardState = document.createElement('p');
   private readonly confirm = document.createElement('button');
@@ -175,7 +203,7 @@ export class DestinationPickerView {
   private readonly info = document.createElement('div');
   private readonly thumb = document.createElement('div');
   private readonly thumbCaption = document.createElement('span');
-  private readonly infoName = document.createElement('p');
+  private readonly infoName = document.createElement('h2');
   private readonly facts = document.createElement('ul');
   private readonly detailsBtn = document.createElement('button');
   /** "What you'll see": a modal sheet over the card (the card keeps its size: nothing in the stage moves). */
@@ -192,6 +220,9 @@ export class DestinationPickerView {
   private infoKey = '';
   private sheetKey = '';
   /** Screen 1's way in (the base view or the ground view): an optional saved/journey line and the Choose button. */
+  private readonly portNavigation = document.createElement('nav');
+  private readonly portWorlds = document.createElement('button');
+  private readonly portBase = document.createElement('button');
   private readonly entryBox = document.createElement('div');
   private readonly entrySaved = document.createElement('p');
   private readonly entryJourney = document.createElement('button');
@@ -209,6 +240,7 @@ export class DestinationPickerView {
   private readonly items = new Map<string, Item>();
   private targets: PickerTarget[] = [];
   private cardRect: Rect | null = null;
+  private placedCard: Rect | null = null;
   private bandsCache: Rect[] = [];
   private measuredAt = -Infinity;
   private layoutKey = '';
@@ -256,6 +288,11 @@ export class DestinationPickerView {
     // focus moved to (Confirm → Back, Choose → the card). Element listeners on the picker's own elements only.
     const noRepeat = (e: KeyboardEvent) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); } };
     this.root.addEventListener('keydown', noRepeat, true);
+    this.root.addEventListener('keydown', (e) => {
+      if (this.root.dataset.dock !== 'true' || e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      e.preventDefault();
+      if (!e.repeat) this.back.click();
+    });
     this.entryBox.addEventListener('keydown', noRepeat, true);
     this.hint.className = 'picker-hint';
     // Back always in the same slot (top-left), with the step beside it.
@@ -313,12 +350,66 @@ export class DestinationPickerView {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.closeDetails(true); }
       else if (e.key === 'Tab') { e.preventDefault(); this.sheetClose.focus(); }
     });
+    this.inspect.type = this.marker.type = 'button';
+    this.inspect.className = 'picker-inspect';
+    this.marker.className = 'picker-marker';
+    this.inspect.hidden = this.marker.hidden = this.dockSurface.hidden = true;
+    this.dockSurface.className = 'picker-dock-surface';
+    this.dockSurface.setAttribute('aria-hidden', 'true');
+    this.inspect.addEventListener('click', actions.inspect);
+    this.plan.type = this.sheetToggle.type = 'button';
+    this.plan.className = 'picker-plan';
+    this.sheetToggle.className = 'picker-sheet-toggle';
+    this.plan.hidden = this.sheetToggle.hidden = true;
+    this.plan.addEventListener('click', actions.plan);
+    let drag: { id: number; startY: number; direction: number } | null = null;
+    let ignoreDragClick = false;
+    this.sheetToggle.addEventListener('click', () => {
+      if (!ignoreDragClick) this.sheetExpanded = !this.sheetExpanded;
+      ignoreDragClick = false;
+    });
+    this.sheetToggle.addEventListener('keydown', () => { ignoreDragClick = false; });
+    this.card.addEventListener('pointerdown', (e) => {
+      ignoreDragClick = false;
+      if (innerWidth > 680 || this.sheetToggle.hidden || !e.isPrimary || e.button !== 0 ||
+          !(e.target instanceof HTMLElement) || !e.target.closest('.picker-sheet-toggle, .picker-info-name')) return;
+      drag = { id: e.pointerId, startY: e.clientY, direction: 0 };
+      e.target.setPointerCapture(e.pointerId);
+    });
+    this.card.addEventListener('pointermove', (e) => {
+      if (drag?.id !== e.pointerId) return;
+      const dy = e.clientY - drag.startY;
+      if (Math.abs(dy) >= 24) drag.direction = Math.sign(dy);
+    });
+    this.card.addEventListener('pointerup', (e) => {
+      if (drag?.id !== e.pointerId) return;
+      const dy = e.clientY - drag.startY;
+      const direction = Math.abs(dy) >= 24 ? Math.sign(dy) : drag.direction;
+      drag = null;
+      if (!direction) return;
+      ignoreDragClick = true;
+      this.sheetExpanded = direction < 0;
+    });
+    this.card.addEventListener('lostpointercapture', (e) => {
+      if (drag?.id === e.pointerId) drag = null;
+    });
+    this.marker.addEventListener('click', () => { actions.inspect(); this.inspect.focus({ preventScroll: true }); });
+    this.root.append(this.dockSurface, this.marker);
     this.row.append(this.detailsBtn, this.toggle);
-    this.card.append(this.top, this.chip, this.led, this.selLabel, this.cardName, this.info, this.route, this.cardState, this.confirm, this.row, this.list, this.hint, this.sheet);
+    this.card.append(this.sheetToggle, this.top, this.chip, this.led, this.selLabel, this.cardName, this.info, this.route, this.cardState, this.inspect, this.plan, this.confirm, this.row, this.list, this.hint, this.sheet);
     this.root.append(this.card);
     this.studioTitle.className = 'picker-studio-title';
     this.studioTitle.hidden = true;
     this.root.insertBefore(this.studioTitle, this.card);
+    this.portNavigation.id = 'tanegashima-views';
+    this.portNavigation.hidden = true;
+    this.portWorlds.type = this.portBase.type = 'button';
+    this.portWorlds.setAttribute('aria-controls', this.root.id);
+    this.portBase.setAttribute('aria-controls', 'base-panel');
+    this.portWorlds.addEventListener('click', actions.openWorlds);
+    this.portBase.addEventListener('click', actions.openPort);
+    this.portNavigation.append(this.portWorlds, this.portBase);
+    document.querySelector('header.hud.top')?.insertBefore(this.portNavigation, document.querySelector('#status'));
     this.entryBox.id = 'picker-entry';
     this.entryBox.hidden = true;
     this.entrySaved.className = 'picker-saved';
@@ -339,7 +430,16 @@ export class DestinationPickerView {
   get object3d(): THREE.Object3D { return this.group; }
   /** The on-screen targets the input logic picks from (CSS px); none while the text list is open. */
   get currentTargets(): readonly PickerTarget[] {
-    return this.root.hidden || !this.list.hidden || this.hitOff || this.measuredViewport !== `${innerWidth}x${innerHeight}` ? [] : this.targets;
+    if (this.root.hidden || !this.list.hidden || this.hitOff || this.measuredViewport !== `${innerWidth}x${innerHeight}`) return [];
+    const targets = this.markerHit ? [...this.targets, this.markerHit] : [...this.targets];
+    if (!this.plan.hidden && this.plan.dataset.open === 'false') {
+      const rect = this.plan.getBoundingClientRect();
+      const card = this.card.getBoundingClientRect();
+      if (rect.height > 0 && rect.top >= card.top && rect.bottom <= card.bottom) {
+        targets.push({ baseId: '@journey', x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2, r: 26 });
+      }
+    }
+    return targets;
   }
   get listOpen() { return !this.list.hidden; }
   get detailsOpen() { return !this.sheet.hidden; }
@@ -448,6 +548,15 @@ export class DestinationPickerView {
   }
 
   update(f: PickerFrame, now: number) {
+    this.portNavigation.hidden = !f.portMode;
+    if (f.portMode) {
+      const words = PORT_WORDS[f.lang];
+      this.portNavigation.setAttribute('aria-label', words.group);
+      this.setText(this.portWorlds, words.worlds);
+      this.setText(this.portBase, words.spaceport);
+      this.portWorlds.setAttribute('aria-pressed', String(f.portMode === 'worlds'));
+      this.portBase.setAttribute('aria-pressed', String(f.portMode === 'spaceport'));
+    }
     this.updateEntry(f, now);
     const show = f.active && f.currentBase !== null;
     // While the picker owns the screen the planet labels step aside (removing the class restores whatever they were).
@@ -457,7 +566,9 @@ export class DestinationPickerView {
       this.group.visible = false;
       return;
     }
+    this.root.dataset.dock = String(!!f.dock);
     const w = WORDS[f.lang];
+    const dockWords = DOCK_WORDS[f.lang];
     const all = pickerDestinations(f.currentBase).map((d) => d.baseId);
     for (const id of all) {
       const body = baseById(id).body;
@@ -468,10 +579,10 @@ export class DestinationPickerView {
     const studio = !!f.studio && f.screen !== 'guided';
     this.studioOn = studio;
     this.hitOff = studio && f.screen === 'confirm';
-    const ids = studio ? all : f.screen === 'confirm' && f.confirmed ? [f.confirmed] : all;
+    const ids = studio || f.dock ? all : f.screen === 'confirm' && f.confirmed ? [f.confirmed] : all;
     const changed = f.generation !== this.lastGeneration || f.screen !== this.lastScreen;
     if (changed) this.screenChange(f);
-    const key = `${ids.join()}|${f.lang}|${innerWidth}x${innerHeight}|${f.fromGround}|${f.screen}|${studio}`;
+    const key = `${ids.join()}|${f.lang}|${innerWidth}x${innerHeight}|${f.fromGround}|${f.screen}|${studio}|${!!f.dock}`;
     if (key !== this.layoutKey || now - this.measuredAt > MEASURE_MS) {
       this.layoutKey = key; this.measuredAt = now;
       this.measuredViewport = `${innerWidth}x${innerHeight}`;
@@ -488,7 +599,7 @@ export class DestinationPickerView {
       // place, the bottom of the free area. Guided keeps its own card.
       const phonePortrait = innerWidth <= 640 && innerHeight >= innerWidth;
       const shortLandscape = innerWidth > innerHeight && innerHeight <= 500;
-      const phone = !studio && f.screen !== 'guided' && (phonePortrait || shortLandscape);
+      const phone = !f.dock && !studio && f.screen !== 'guided' && (phonePortrait || shortLandscape);
       const mobile = phone ? this.layoutPhone(ids, phonePortrait, f.screen === 'confirm') : null;
       if (mobile) {
         this.card.dataset.phone = phonePortrait ? 'portrait' : 'landscape';
@@ -497,7 +608,8 @@ export class DestinationPickerView {
         this.cardRect = mobile.card;
       } else {
         delete this.card.dataset.phone;
-        if (studio) this.layoutStudio(all, heights.full);
+        if (f.dock) this.layoutDock(all);
+        else if (studio) this.layoutStudio(all, heights.full);
         else {
           const flowCard = f.screen !== 'guided';
           const size = (h: number) => ({ width: flowCard ? Math.min(440, innerWidth - 24) : 320, minWidth: 220, height: h, preferBottom: flowCard });
@@ -530,8 +642,6 @@ export class DestinationPickerView {
       if (item.button.disabled !== (on && this.hitOff)) item.button.disabled = on && this.hitOff;
     }
     if (this.group.visible) this.placeOrbs(f);
-    // Opened from screen 1's buttons (which are now gone), or a new screen: focus goes into the card or selected planet.
-    if (this.pendingFocus === 'card') { this.pendingFocus = null; this.focusTarget(f.screen, f.selected).focus({ preventScroll: true }); }
 
     // The card. Guided (option A): the choice, its state, Guided's Confirm, All destinations (Back only from the ground
     // view). Screen 2: Back, the preview, 👍 Confirm destination, All destinations. Screen 3: Back (change), the
@@ -540,8 +650,27 @@ export class DestinationPickerView {
     const label = (id: string) => { const b = baseById(id); return `${b.name[f.lang]} · ${BODIES.find((x) => x.id === b.body)!.name[f.lang]}`; };
     const sel = f.selected ? baseById(f.selected) : null;
     const name = sel ? label(sel.id) : w.none;
-    const owed = sel && f.waitingRelease;
-    const stateText = s === 'select' && f.refused ? w.refused : owed ? (confirmScreen ? w.release3 : w.release) : sel && f.confirmProgress > 0 ? w.holding : '';
+    const showGestureStatus = sel && (!f.dock || f.handControl);
+    const gestureStatus = f.waitingRelease ? (confirmScreen ? w.release3 : w.release) : f.confirmProgress > 0 ? w.holding : '';
+    const stateText = s === 'select' && f.refused ? w.refused : showGestureStatus ? gestureStatus : '';
+    if (this.sheetDestination !== f.selected) {
+      this.sheetDestination = f.selected;
+      this.sheetExpanded = false;
+    }
+    const planning = !!f.dock && !!f.journeyOpen;
+    const collapsed = !!f.dock && !!sel && !confirmScreen && !planning && !this.sheetExpanded;
+    this.card.dataset.browsing = String(!!f.dock && !sel);
+    this.card.dataset.sheetCollapsed = String(collapsed);
+    this.card.dataset.planning = String(planning);
+    this.sheetToggle.hidden = !f.dock || !sel || confirmScreen || planning;
+    this.sheetToggle.setAttribute('aria-expanded', String(!collapsed));
+    this.setText(this.sheetToggle, collapsed ? dockWords.expand : dockWords.collapse);
+    this.plan.hidden = !f.dock || !sel || confirmScreen || !!f.inspecting;
+    this.plan.dataset.open = String(planning);
+    this.plan.setAttribute('aria-expanded', String(planning));
+    this.setText(this.plan, planning ? dockWords.explore : dockWords.plan);
+    this.inspect.hidden = !f.dock || !sel || confirmScreen || planning;
+    this.setText(this.inspect, f.inspecting ? dockWords.orbit : dockWords.inspect);
     const keyboard = this.coarse && !this.coarse.matches;
     const hint = confirmScreen ? (keyboard ? w.keyboard3 : w.hint3) : keyboard ? w.keyboard : w.gesture;
     this.setText(this.cardName, confirmScreen ? '' : name);
@@ -555,20 +684,23 @@ export class DestinationPickerView {
     this.card.style.setProperty('--charge', String(charge));
     this.card.dataset.charging = String(charge > 0);
     this.card.dataset.motion = f.reducedMotion ? 'reduced' : 'full';
-    this.setText(this.confirm, s === 'select' ? w.confirmDest : f.confirmLabel);
+    this.confirm.hidden = !!f.dock && (!sel || (!confirmScreen && !planning));
+    this.setText(this.confirm, s === 'select' ? (f.dock ? dockWords.confirm : w.confirmDest) : f.confirmLabel);
     if (this.confirm.disabled !== !sel) this.confirm.disabled = !sel;
     const allText = `${w.all} (${f.lang === 'my' ? myDigits(String(all.length)) : all.length}) ${listOpen ? '▴' : '▾'}`;
     this.setText(this.toggle, allText);
-    this.row.hidden = confirmScreen;
+    this.row.hidden = confirmScreen && !f.dock;
     const backText = confirmScreen ? w.change : f.fromGround || f.currentBase === 'cape' ? w.back : w.backBase;
-    this.setText(this.back, backText);
-    this.back.hidden = s === 'guided' && !f.fromGround;
-    const stepText = s === 'guided' ? '' : w.step.replace('{n}', f.lang === 'my' ? myDigits(confirmScreen ? '3' : '2') : confirmScreen ? '3' : '2');
+    const closeDockToSpaceport = f.dock && f.currentBase === 'cape' && !f.fromGround && !confirmScreen;
+    this.setText(this.back, f.dock && f.inspecting ? dockWords.orbit : closeDockToSpaceport ? dockWords.close : backText);
+    this.back.hidden = (s === 'guided' && !f.fromGround) || planning || !!(f.dock && f.inspecting);
+    const stepText = f.dock ? '' : s === 'guided' ? '' : w.step.replace('{n}', f.lang === 'my' ? myDigits(confirmScreen ? '3' : '2') : confirmScreen ? '3' : '2');
     this.setText(this.step, stepText);
     this.top.hidden = this.back.hidden && !stepText;
     this.selLabel.hidden = true; // screen 2's info block names the choice
     this.setText(this.selLabel, w.selectedLabel);
-    this.chip.hidden = this.led.hidden = this.route.hidden = !confirmScreen;
+    this.chip.hidden = this.route.hidden = !confirmScreen;
+    this.led.hidden = !confirmScreen || !!f.dock;
     if (confirmScreen) {
       this.setText(this.led, w.led);
       this.renderRouteLeg(this.routeLegs[0], w.from, f.currentBase, f.lang);
@@ -576,10 +708,67 @@ export class DestinationPickerView {
       // The live status speaks once: its words are set when screen 3 opens (screenChange) and only then.
       if (!this.chip.textContent) this.chip.textContent = w.confirmed;
     }
-    this.setText(this.hint, hint);
+    this.setText(this.hint, f.dock
+      ? (confirmScreen ? (f.handControl ? w.hint3 : '')
+        : planning ? (f.handControl ? w.gesture : '')
+        : f.handControl ? dockWords.hand : sel ? dockWords.manual : dockWords.chooseHelp)
+      : hint);
     this.card.dataset.screen = s;
     this.renderList(all, f);
     this.placeCard(listOpen);
+    // Move focus only after the new screen's card controls are visible.
+    if (this.pendingFocus === 'card') { this.pendingFocus = null; this.focusTarget(f.screen, f.selected).focus({ preventScroll: true }); }
+    this.plan.dataset.hover = String(f.hover === '@journey');
+    this.plan.style.setProperty('--p', String(Math.round(f.focusProgress * 100)));
+    this.updateMarker(f, !planning && !confirmScreen && !listOpen && this.sheet.hidden && sel ? sel.name[f.lang] : null);
+  }
+
+  private layoutDock(ids: string[]) {
+    const narrow = innerWidth <= 680;
+    const pad = narrow ? 12 : 20;
+    const obstacles = this.obstacles(false);
+    const bottom = Math.min(innerHeight - pad,
+      ...obstacles.filter((r) => r.top > innerHeight * .72).map((r) => r.top - 8));
+    const top = Math.max(pad, ...obstacles.filter((r) => r.top < innerHeight * .16).map((r) => r.bottom + 8));
+    const row = { left: pad, top: bottom - 94, right: narrow ? innerWidth - pad : Math.min(innerWidth - 348, 560), bottom };
+    const slot = (row.right - row.left) / ids.length;
+    const r = Math.min(26, slot * .28);
+    this.targets = ids.map((baseId, i) => ({ baseId, x: row.left + (i + .5) * slot, y: row.top + 29, r }));
+    this.dockSurface.style.transform = `translate(${row.left}px, ${row.top}px)`;
+    this.dockSurface.style.width = `${row.right - row.left}px`;
+    this.dockSurface.style.height = `${row.bottom - row.top}px`;
+    const cardLeft = narrow ? pad : innerWidth - pad - 310;
+    const cardRight = innerWidth - pad;
+    let cardBottom = narrow ? row.top - 10 : bottom;
+    const preview = document.querySelector<HTMLElement>('#preview');
+    if (preview && !preview.hidden && getComputedStyle(preview).visibility !== 'hidden') {
+      const rect = preview.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 && rect.right > cardLeft && rect.left < cardRight && rect.top > top + 10) {
+        cardBottom = Math.min(cardBottom, rect.top - 10);
+      }
+    }
+    const cardTop = Math.max(top, cardBottom - (narrow ? Math.min(420, innerHeight * .56) : 390));
+    this.cardRect = { left: cardLeft, right: cardRight, top: cardTop, bottom: cardBottom };
+    this.bandsCache = [this.cardRect];
+    delete this.card.dataset.compact;
+  }
+
+  private updateMarker(f: PickerFrame, label: string | null) {
+    this.dockSurface.hidden = !f.dock;
+    const point = f.marker;
+    const x = point ? (point.x + 1) * innerWidth / 2 : 0;
+    const y = point ? (1 - point.y) * innerHeight / 2 : 0;
+    const card = this.placedCard ?? this.cardRect;
+    const overlapsCard = card && x > card.left - 55 && x < card.right + 55 && y > card.top - 24 && y < card.bottom + 24;
+    const show = !!(f.dock && label && point && Math.abs(point.z) < 1 && x > 56 && x < innerWidth - 56 &&
+      y > 72 && y < innerHeight - 95 && !overlapsCard && !this.targets.some((t) => Math.hypot(x - t.x, y - t.y) < 84));
+    this.marker.hidden = !show;
+    this.markerHit = show ? { baseId: '@inspect', x, y, r: 24 } : null;
+    if (show) {
+      this.marker.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -50%)`;
+      this.marker.dataset.state = f.hover === '@inspect' ? 'hover' : '';
+      this.setText(this.marker, label!);
+    }
   }
 
   private layoutPhone(ids: string[], portrait: boolean, confirmation: boolean) {
@@ -686,7 +875,7 @@ export class DestinationPickerView {
     const node = body ? this.nodes.find((x) => x.body.id === body.id) : undefined;
     const generated = node?.surface.baseState === 'fallback';
     const kind = mapKind(body?.textures.map, generated);
-    const key = `${id}|${f.lang}|${kind}`;
+    const key = `${id}|${f.lang}|${kind}|${!!f.dock}`;
     if (key !== this.infoKey) {
       this.infoKey = key;
       if (base && body) {
@@ -720,7 +909,7 @@ export class DestinationPickerView {
         this.thumbCaption.textContent = '';
         this.thumb.removeAttribute('aria-label');
         this.thumb.removeAttribute('role');
-        this.infoName.textContent = w.none;
+        this.infoName.textContent = f.dock ? DOCK_WORDS[f.lang].browse : w.none;
         this.facts.replaceChildren();
       }
     }
@@ -790,9 +979,11 @@ export class DestinationPickerView {
     // inside the band that holds it and then scrolls; it never reaches into what lies below the band.
     const band = this.bandsCache.find((b) => r.left >= b.left - 1 && r.right <= b.right + 1 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1) ?? r;
     const h = this.card.scrollHeight + (this.card.offsetHeight - this.card.clientHeight);
-    const top = !this.card.dataset.phone && (listOpen || h > r.bottom - r.top) ? Math.max(band.top, r.bottom - h) : r.top;
+    const top = !this.card.dataset.phone && (this.root.dataset.dock === 'true' || listOpen || h > r.bottom - r.top) ? Math.max(band.top, r.bottom - h) : r.top;
+    this.placedCard = { ...r, top };
     const maxH = `${Math.round(r.bottom - top)}px`;
-    const height = this.card.dataset.phone ? maxH : '';
+    const narrowDockPass = this.root.dataset.dock === 'true' && this.card.dataset.screen === 'confirm' && innerWidth <= 680;
+    const height = this.card.dataset.phone || narrowDockPass ? maxH : '';
     const place = `${Math.round(r.left)},${Math.round(top)},${Math.round(r.right - r.left)},${maxH},${height}`;
     if (this.card.dataset.place === place) return;
     this.card.dataset.place = place;
@@ -847,12 +1038,13 @@ export class DestinationPickerView {
       it.haloMaterial.opacity = selected ? 1 : hovered ? 0.55 : 0.35;
       it.halo.scale.setScalar(rw * (selected ? ds : 0.97));
       // SPIKE (studio): the label clears the enlarged planet and its ring (drawn up to 1.14 r × 1.12).
-      const labelY = Math.round(this.studioOn ? t.y + t.r * 1.28 + 4 : t.y + t.r + 4);
-      const place = `${Math.round(t.x)},${labelY},${Math.round(t.r * 3)}`;
+      const labelY = Math.round(f.dock ? t.y + 22 : this.studioOn ? t.y + t.r * 1.28 + 4 : t.y + t.r + 4);
+      const place = `${Math.round(t.x)},${labelY},${Math.round(t.r * 3)},${!!f.dock}`;
       if (place !== it.place) {
         it.place = place;
+        it.button.style.setProperty('--orb-ring', `${Math.round(t.r * 2 + 10)}px`);
         it.button.style.transform = `translate(-50%, 0) translate(${Math.round(t.x)}px, ${labelY}px)`;
-        it.button.style.maxWidth = `${Math.round(t.r * 3)}px`;
+        it.button.style.maxWidth = f.dock ? `${Math.floor((this.targets[1].x - this.targets[0].x) - 4)}px` : `${Math.round(t.r * 3)}px`;
       }
       const body = BODIES.find((b) => b.id === baseById(t.baseId).body)!;
       const state = selected ? (confirming ? 'confirming' : 'selected') : hovered ? 'hover' : 'idle';
@@ -873,11 +1065,14 @@ export class DestinationPickerView {
   }
 
   private updateEntry(f: PickerFrame, now: number) {
-    const show = f.entry.canOpen && !f.active;
-    if (this.entryBox.hidden === show) this.entryBox.hidden = !show;
+    const show = f.entry.canOpen && !f.active && (!f.portMode || !!(f.entry.journey || f.entry.saved));
+    this.entryBox.hidden = !show;
+    this.entry.hidden = !!f.portMode;
+    if (this.pendingFocus === 'entry' && (f.portMode === 'spaceport' || show)) {
+      this.pendingFocus = null;
+      (f.portMode === 'spaceport' ? this.portBase : this.entry).focus({ preventScroll: true });
+    }
     if (!show) return;
-    // Back from the picker: focus returns to the way in (the Back button it was on is gone).
-    if (this.pendingFocus === 'entry') { this.pendingFocus = null; this.entry.focus({ preventScroll: true }); }
     const w = WORDS[f.lang];
     const label = (id: string) => { const b = baseById(id); return `${b.name[f.lang]} · ${BODIES.find((x) => x.id === b.body)!.name[f.lang]}`; };
     this.setText(this.entry, w.open);
@@ -934,6 +1129,7 @@ export class DestinationPickerView {
     this.items.clear();
     this.root.remove();
     this.entryBox.remove();
+    this.portNavigation.remove();
     document.body.classList.remove('picker-active');
   }
 }
