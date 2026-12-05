@@ -691,7 +691,8 @@ export class DestinationPickerView {
     this.setText(this.toggle, allText);
     this.row.hidden = confirmScreen && !f.dock;
     const backText = confirmScreen ? w.change : f.fromGround || f.currentBase === 'cape' ? w.back : w.backBase;
-    this.setText(this.back, f.dock && f.inspecting ? dockWords.orbit : f.dock && !f.fromGround && !confirmScreen ? dockWords.close : backText);
+    const closeDockToSpaceport = f.dock && f.currentBase === 'cape' && !f.fromGround && !confirmScreen;
+    this.setText(this.back, f.dock && f.inspecting ? dockWords.orbit : closeDockToSpaceport ? dockWords.close : backText);
     this.back.hidden = (s === 'guided' && !f.fromGround) || planning || !!(f.dock && f.inspecting);
     const stepText = f.dock ? '' : s === 'guided' ? '' : w.step.replace('{n}', f.lang === 'my' ? myDigits(confirmScreen ? '3' : '2') : confirmScreen ? '3' : '2');
     this.setText(this.step, stepText);
@@ -736,9 +737,18 @@ export class DestinationPickerView {
     this.dockSurface.style.transform = `translate(${row.left}px, ${row.top}px)`;
     this.dockSurface.style.width = `${row.right - row.left}px`;
     this.dockSurface.style.height = `${row.bottom - row.top}px`;
-    const cardBottom = narrow ? row.top - 10 : bottom;
+    const cardLeft = narrow ? pad : innerWidth - pad - 310;
+    const cardRight = innerWidth - pad;
+    let cardBottom = narrow ? row.top - 10 : bottom;
+    const preview = document.querySelector<HTMLElement>('#preview');
+    if (preview && !preview.hidden && getComputedStyle(preview).visibility !== 'hidden') {
+      const rect = preview.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 && rect.right > cardLeft && rect.left < cardRight && rect.top > top + 10) {
+        cardBottom = Math.min(cardBottom, rect.top - 10);
+      }
+    }
     const cardTop = Math.max(top, cardBottom - (narrow ? Math.min(420, innerHeight * .56) : 390));
-    this.cardRect = { left: narrow ? pad : innerWidth - pad - 310, right: innerWidth - pad, top: cardTop, bottom: cardBottom };
+    this.cardRect = { left: cardLeft, right: cardRight, top: cardTop, bottom: cardBottom };
     this.bandsCache = [this.cardRect];
     delete this.card.dataset.compact;
   }

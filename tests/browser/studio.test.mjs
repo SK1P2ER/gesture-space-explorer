@@ -571,6 +571,30 @@ test('planetarium keeps confirmation and launch fully visible at 320 pixels', as
   }
 });
 
+test('Jezero Planetarium offers a base return and clears the webcam preview', async () => {
+  const { context, page, errors } = await open('/?flags=planetarium&base=jezero&lang=en', { height: 720 });
+  try {
+    await shown(page);
+    assert.equal(await page.locator('#tanegashima-views').isVisible(), false);
+    assert.equal(await page.locator(target('cape')).isVisible(), true);
+    assert.equal(await page.locator(target('jezero')).count(), 0);
+    assert.match(await page.locator('#destination-picker .picker-back').textContent(), /Back to base/);
+
+    const preview = page.locator('#preview');
+    // Show the production preview geometry without opening a webcam.
+    await preview.evaluate((element) => { element.hidden = false; });
+    await preview.waitFor({ state: 'visible' });
+    await frames(page, 20);
+    const cardBox = await page.locator('#destination-picker .picker-card').boundingBox();
+    const previewBox = await preview.boundingBox();
+    assert.ok(cardBox && previewBox && cardBox.y + cardBox.height <= previewBox.y - 8,
+      `The Planetarium card must clear the webcam preview: ${JSON.stringify({ cardBox, previewBox })}`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test('Tanegashima switcher restores base controls and opens the existing 3D launch preview', async () => {
   const { context, page, errors } = await open('/?flags=planetarium&base=tanegashima&lang=ja', { lang: 'ja' });
   try {
