@@ -411,7 +411,42 @@ body.planetarium #mission-hud { display: none; }
 }
 #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] .picker-details { display: none; }
 @media (orientation: landscape) and (max-height: 500px) {
-  #destination-picker[data-dock="true"] .picker-card[data-screen] { display: flex; }
+  #destination-picker[data-dock="true"] .picker-card[data-screen] {
+    display: flex;
+    padding: 8px 10px;
+    gap: 5px;
+  }
+  #destination-picker[data-dock="true"] .picker-card[data-screen] :is(.picker-info, .picker-route) {
+    min-height: 0;
+    overflow-y: auto;
+    flex: 0 1 auto;
+  }
+  #destination-picker[data-dock="true"] .picker-card[data-screen] .picker-info {
+    --thumb: 44px;
+    gap: 2px 8px;
+  }
+  #destination-picker[data-dock="true"] .picker-card[data-screen] .picker-info-name {
+    font-size: .95rem;
+    line-height: 1.3;
+  }
+  #destination-picker[data-dock="true"] .picker-card[data-screen] .picker-route {
+    padding: 6px 10px;
+    line-height: 1.35;
+  }
+  #destination-picker[data-dock="true"] .picker-card[data-screen] .picker-route-base {
+    font-size: .95rem;
+  }
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] .picker-row {
+    display: none;
+  }
+  #destination-picker[data-dock="true"] .picker-card[data-screen] :is(.picker-plan, .picker-inspect, .picker-confirm) {
+    flex-shrink: 0;
+  }
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] .picker-confirm {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+  }
 }
 
 #destination-picker[data-dock="true"] .picker-top { flex: none; }
@@ -435,6 +470,27 @@ body.planetarium #mission-hud { display: none; }
 #destination-picker[data-dock="true"] :is(.picker-details, .picker-all) { background: transparent; }
 @media (max-width: 680px) {
   #destination-picker[data-dock="true"] .picker-card { padding: 10px 12px; gap: 5px; }
+  #destination-picker[data-dock="true"] .picker-card[data-browsing="true"] .picker-hint {
+    min-height: 0;
+    overflow-y: auto;
+    flex: 0 1 auto;
+  }
+}
+@media (max-width: 380px) {
+  #destination-picker[data-dock="true"] .picker-card { padding: 8px 10px; gap: 4px; }
+  #destination-picker[data-dock="true"] .picker-card[data-sheet-collapsed="true"] .picker-info {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  #destination-picker[data-dock="true"] .picker-card[data-sheet-collapsed="true"] .picker-info-name {
+    font-size: .95rem;
+    line-height: 1.35;
+  }
+  #destination-picker[data-dock="true"] .picker-card[data-sheet-collapsed="true"] :is(.picker-inspect, .picker-plan) {
+    font-size: .76rem;
+    line-height: 1.3;
+    padding: 4px 6px;
+  }
 }
 
 #destination-picker[data-dock="true"] .picker-sheet-toggle,

@@ -725,7 +725,8 @@ export class DestinationPickerView {
 
   private layoutDock(ids: string[]) {
     const narrow = innerWidth <= 680;
-    const pad = narrow ? 12 : 20;
+    const shortLandscape = !narrow && innerHeight <= 500;
+    const pad = narrow || shortLandscape ? 12 : 20;
     const obstacles = this.obstacles(false);
     const bottom = Math.min(innerHeight - pad,
       ...obstacles.filter((r) => r.top > innerHeight * .72).map((r) => r.top - 8));
@@ -739,15 +740,21 @@ export class DestinationPickerView {
     this.dockSurface.style.height = `${row.bottom - row.top}px`;
     const cardLeft = narrow ? pad : innerWidth - pad - 310;
     const cardRight = innerWidth - pad;
-    let cardBottom = narrow ? row.top - 10 : bottom;
+    const cardObstacles = narrow ? obstacles : obstacles.filter((o) => o.right > cardLeft && o.left < cardRight);
+    const cardTopLimit = narrow
+      ? top
+      : Math.max(pad, ...cardObstacles.filter((o) => o.bottom < innerHeight * .4).map((o) => o.bottom + 8));
+    let cardBottom = narrow
+      ? row.top - 10
+      : Math.min(innerHeight - pad, ...cardObstacles.filter((o) => o.top > innerHeight * .5).map((o) => o.top - 8));
     const preview = document.querySelector<HTMLElement>('#preview');
     if (preview && !preview.hidden && getComputedStyle(preview).visibility !== 'hidden') {
       const rect = preview.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0 && rect.right > cardLeft && rect.left < cardRight && rect.top > top + 10) {
+      if (rect.width > 0 && rect.height > 0 && rect.right > cardLeft && rect.left < cardRight && rect.top > cardTopLimit + 10) {
         cardBottom = Math.min(cardBottom, rect.top - 10);
       }
     }
-    const cardTop = Math.max(top, cardBottom - (narrow ? Math.min(420, innerHeight * .56) : 390));
+    const cardTop = Math.max(cardTopLimit, cardBottom - (narrow ? Math.min(420, innerHeight * .56) : 390));
     this.cardRect = { left: cardLeft, right: cardRight, top: cardTop, bottom: cardBottom };
     this.bandsCache = [this.cardRect];
     delete this.card.dataset.compact;
