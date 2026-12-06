@@ -625,6 +625,38 @@ body.planetarium #mission-hud { display: none; }
     flex-shrink: 0;
   }
 }
+/* The narrowest phones (320–380 px): Back and the confirmed chip's line would leave the From / To route about 30 px, so
+   Back's arrow moves beside Launch, and the confirmed chip and the route's planet names (the planet row already shows
+   the planet) are hidden visually only: both stay in the accessibility tree, the chip as the screen's live
+   announcement. The route keeps the one flexible row, so it shrinks and scrolls only when even this does not fit. */
+@media (max-width: 380px) {
+  body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] {
+    grid-template-areas: "route route" "state state" "back launch" "hint hint";
+    grid-template-rows: minmax(0, 1fr) auto auto auto;
+    row-gap: 0;
+    padding-block: 5px;
+  }
+  body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-route { grid-area: route; padding: 3px 10px; }
+  body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-state { grid-area: state; margin-top: 4px; }
+  body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-top { grid-area: back; margin-top: 5px; align-self: stretch; }
+  body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-top .picker-back { height: 100%; }
+  body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-confirm { grid-area: launch; margin-top: 5px; min-height: 44px; }
+  body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-hint { grid-area: hint; margin-top: 4px; }
+  body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-confirmed,
+  body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] .picker-route-planet {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] .picker-route-base { font-size: 1rem; }
+  /* Burmese base names are the longest: a little smaller keeps the route within the room 320 px leaves. */
+  body.tanegashima-switcher #destination-picker[data-dock="true"]:lang(my) .picker-card[data-screen="confirm"] .picker-route-base { font-size: .9rem; }
+}
 
 #tanegashima-views {
   position: fixed;
