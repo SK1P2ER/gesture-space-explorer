@@ -88,6 +88,13 @@ body.mission-active #gesture-flash { top: auto; bottom: calc(22px + var(--sab));
   body.mission-active #gesture-flash { bottom: calc(285px + var(--sab)); font-size: .75rem; }
   #version { display: none; }
 }
+/* Burmese on the narrowest phones (320 px): "🖐 လက်ဟန် ထိန်းချုပ်မှု ဖွင့်ရန်" filled the hand-control pill to the pixel, and
+   on the CI runner (Linux Chromium, Roboto) it took a second line, the header grew 19 px and squeezed the dock card
+   below it. Some room in hand: the header's and the pill's side padding give it about 14 px. */
+@media (max-width: 380px) {
+  :root:lang(my) header.hud.top { padding-inline: 8px; }
+  :root:lang(my) #hand-control { padding-inline: 6px; }
+}
 @media (max-height: 500px) {
   header.hud.top { top: calc(10px + var(--sat)); padding: 8px 12px; }
   #mission-hud { width: 124px; top: calc(var(--header-bottom) + 8px); padding: 8px 10px; font-size: .65rem; }
