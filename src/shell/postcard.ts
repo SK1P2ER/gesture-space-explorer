@@ -11,7 +11,7 @@ import { route } from './screens/format';
 // All text is drawn with fillText: nothing is parsed as HTML. 1600 × 1000, a PNG.
 
 const W = 1600, H = 1000, PHOTO = 1000;
-const FONT = "system-ui, 'Myanmar Text', 'Noto Sans Myanmar', Padauk, 'Hiragino Sans', 'Yu Gothic UI', Meiryo, 'Noto Sans JP', sans-serif";
+const FONT = "'Noto Sans Myanmar', system-ui, 'Myanmar Text', Padauk, 'Hiragino Sans', 'Yu Gothic UI', Meiryo, 'Noto Sans JP', sans-serif";
 const INK = '#1d2433', MUTED = '#5d6577', PAPER = '#f5f0e6', ACCENT = '#07657f', STAMP = '#c2502a';
 
 /** How much of the free area the photo keeps, around its centre (where the camera frames the world). */

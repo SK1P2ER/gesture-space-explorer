@@ -48,7 +48,7 @@ header.hud.top {
   position: fixed; top: calc(24px + var(--sat)); right: calc(24px + var(--sar)); z-index: 25;
   max-width: 200px; min-height: 40px; padding: 10px 14px;
   color: var(--fg); background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
-  font: 500 .76rem/1.4 system-ui, 'Myanmar Text', sans-serif; cursor: pointer;
+  font: 500 .76rem/1.4 'Noto Sans Myanmar', system-ui, 'Myanmar Text', sans-serif; cursor: pointer;
 }
 #clean-view:hover { background: #142337; }
 #clean-view[hidden] { display: none; }

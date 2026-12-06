@@ -1,6 +1,7 @@
 import { MOON_OBSERVATION_NAME, type MoonObservationId } from '../app/moonObservations';
 import type { Lang } from '../data/bodies';
 import { t } from './i18n';
+import { myanmarFontReady } from './myanmarFont';
 import { photoFileName, toPng } from './photo';
 import { PostcardDialog } from './postcardDialog';
 import { dateLabel } from './timeFormat';
@@ -16,6 +17,7 @@ async function renderMoonPostcard(source: HTMLCanvasElement, title: string, plac
   if (!ctx) throw new Error('Postcard canvas is unavailable');
   // Copy the WebGL pixels before yielding. The full frame keeps the selected target in view on narrow screens.
   ctx.drawImage(source, 0, 0, width, sceneHeight);
+  await myanmarFontReady(lang);
   await document.fonts.ready;
 
   ctx.fillStyle = '#101c2e';

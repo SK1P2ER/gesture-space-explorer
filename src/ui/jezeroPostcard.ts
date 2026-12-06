@@ -3,6 +3,7 @@ import { baseById } from '../data/bases';
 import type { Lang } from '../data/bodies';
 import { t } from './i18n';
 import { jezeroTripCopy } from './jezeroTripView';
+import { myanmarFontReady } from './myanmarFont';
 import { photoFileName, toPng } from './photo';
 import { dateLabel } from './timeFormat';
 import { PostcardDialog } from './postcardDialog';
@@ -16,6 +17,7 @@ async function renderPostcard(copy: PostcardCopy, lang: Lang) {
   const artwork = new Image();
   artwork.src = ART;
   await artwork.decode();
+  await myanmarFontReady(lang);
   await document.fonts.ready;
 
   const canvas = document.createElement('canvas');

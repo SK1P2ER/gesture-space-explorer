@@ -35,7 +35,7 @@ export function snapshot(source: HTMLCanvasElement, watermark: string | null): H
   ctx.drawImage(source, 0, 0);
   if (watermark) {
     const size = Math.round(Math.max(12, copy.height * 0.022));
-    ctx.font = `600 ${size}px system-ui, 'Hiragino Sans', 'Yu Gothic UI', 'Myanmar Text', sans-serif`;
+    ctx.font = `600 ${size}px 'Noto Sans Myanmar', system-ui, 'Hiragino Sans', 'Yu Gothic UI', 'Myanmar Text', sans-serif`;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
     ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';

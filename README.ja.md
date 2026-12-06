@@ -293,6 +293,7 @@ npm run build && npm run preview
 - 衛星の位置：[JPL Horizons](https://ssd.jpl.nasa.gov/horizons/)に合わせて算出。月はJ. Meeus『Astronomical Algorithms』第47章による
 - [MediaPipe](https://github.com/google-ai-edge/mediapipe)：Apache 2.0
 - [Three.js](https://threejs.org/)：MIT
+- [Noto Sans Myanmar](https://github.com/notofonts/myanmar) v27（`public/fonts/` に同梱）：**SIL Open Font License 1.1**（`public/fonts/OFL.txt` を参照）
 - 惑星のデータ：NASA。表面重力：[NASA Planetary Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/)、[Sun Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html)
 - 軌道：E. M. Standish, [Keplerian Elements for Approximate Positions of the Major Planets](https://ssd.jpl.nasa.gov/planets/approx_pos.html), JPL（表1、1800〜2050年に有効）
 - 自転軸と自転速度：Archinal et al., *Report of the IAU Working Group on Cartographic Coordinates and Rotational Elements: 2015*, Celest. Mech. Dyn. Astr. 130:22 (2018)

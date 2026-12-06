@@ -401,6 +401,9 @@ body.planetarium #mission-hud { display: none; }
   color: #142435;
   font-weight: 750;
 }
+/* The Burmese Inspect label (182 px in Noto Sans Myanmar) is a hair wider than a 230 px slim card leaves inside the
+   default 12 px padding; a second line would push Plan out of the card at 560x320. */
+#destination-picker[data-dock="true"]:lang(my) .picker-card[data-slim][data-screen="select"] .picker-inspect { padding-inline: 8px; }
 #destination-picker[data-dock="true"] .picker-card[data-screen="select"] .picker-confirm:not(:disabled) {
   background: linear-gradient(90deg, #27506a calc(var(--hold, 0) * 1%), #16283c 0);
   border: 1px solid #a3badb52;
@@ -677,6 +680,11 @@ body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[dat
 body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-slim][data-screen="confirm"] .picker-route-base { font-size: 1rem; }
 /* Burmese base names are the longest: a little smaller keeps the route within the room 320 px leaves. */
 body.tanegashima-switcher #destination-picker[data-dock="true"]:lang(my) .picker-card[data-slim][data-screen="confirm"] .picker-route-base { font-size: .9rem; }
+/* Even so "Tanegashima …" takes two lines beside its label at 320 px (three route lines in all): the Burmese line
+   height (1.6) would leave the last one 11 px short. A fixed 20 px line (also for the label and the name inside it,
+   whose own line boxes would otherwise push each line past it) fits all three; the glyphs reach 21 px, which a two-line
+   name's marks never use in the same column. */
+body.tanegashima-switcher #destination-picker[data-dock="true"]:lang(my) .picker-card[data-slim][data-screen="confirm"] .picker-route-leg { line-height: 20px; }
 
 #tanegashima-views {
   position: fixed;
@@ -699,7 +707,7 @@ body.tanegashima-switcher #destination-picker[data-dock="true"]:lang(my) .picker
   background: transparent;
   border: 1px solid transparent;
   border-radius: 9px;
-  font: 650 .82rem/1.4 system-ui, 'Myanmar Text', sans-serif;
+  font: 650 .82rem/1.4 'Noto Sans Myanmar', system-ui, 'Myanmar Text', sans-serif;
   cursor: pointer;
 }
 #tanegashima-views button[aria-pressed="true"] {
