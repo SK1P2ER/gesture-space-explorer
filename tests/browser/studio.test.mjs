@@ -718,8 +718,9 @@ test('planetarium keeps dock CTAs apart while the short-landscape card overflows
     }
     return problems.map((p) => `${label}: ${p}`);
   };
-  // 667x320 holds its whole card now (the test below); 568x320 is still too short for it.
-  for (const [width, height, lang] of [[740, 340, 'my'], [568, 320, 'en'], [568, 320, 'ja'], [568, 320, 'my']]) {
+  // 667x320 and 568x320 in English and Japanese hold their whole card now (the test below); Burmese at 568x320 is
+  // still too short for screen 2's four rows.
+  for (const [width, height, lang] of [[740, 340, 'my'], [568, 320, 'my']]) {
     const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width, height, lang });
     try {
       await shown(page);
@@ -759,12 +760,13 @@ test('planetarium gives a short landscape phone under 680px the side card, whole
     };
   });
   const overlaps = (a, b) => a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1;
-  const check = (m, label, expected) => {
+  const check = (m, label, expected, rowScrolls = false) => {
     const problems = [];
     if (m.scrollTop !== 0) problems.push(`card scrolled to ${m.scrollTop}`);
     // Under its edge, at most the card's bottom padding and a few pixels of screen 2's last row (Details, All
     // destinations: Burmese's taller header leaves 667x320 about 15px short of four 44px rows).
-    if (m.hidden > 16) problems.push(`card hides ${m.hidden}px`);
+    // rowScrolls: Burmese at 568x320, whose screen 2 keeps Details and All destinations below the fold.
+    if (m.hidden > 16 && !rowScrolls) problems.push(`card hides ${m.hidden}px`);
     for (const name of expected) {
       const b = m.ctas[name];
       if (!b) problems.push(`${name} not shown`);
@@ -776,8 +778,9 @@ test('planetarium gives a short landscape phone under 680px the side card, whole
     if (m.others.timebar && m.others.dock && overlaps(m.others.timebar, m.others.dock)) problems.push('time pill overlaps the dock');
     return problems.map((p) => `${label}: ${p}`);
   };
-  const cases = [[667, 320, 'en', false], [667, 320, 'en', true], [667, 320, 'ja', true], [667, 320, 'my', false], [667, 320, 'my', true], [640, 360, 'my', true]];
-  for (const [width, height, lang, preview] of cases) {
+  const cases = [[667, 320, 'en', false], [667, 320, 'en', true], [667, 320, 'ja', true], [667, 320, 'my', false], [667, 320, 'my', true], [640, 360, 'my', true],
+    [568, 320, 'en', true], [568, 320, 'ja', false], [568, 320, 'my', true, true]];
+  for (const [width, height, lang, preview, rowScrolls] of cases) {
     const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width, height, lang });
     try {
       await shown(page);
@@ -786,11 +789,11 @@ test('planetarium gives a short landscape phone under 680px the side card, whole
       if (preview) await page.locator('#preview').evaluate((el) => { el.hidden = false; });
       await frames(page, 12);
       const where = `${width}x${height} ${lang}${preview ? ' with preview' : ''}`;
-      const problems = check(await measure(page), `${where} select`, ['inspect', 'plan']);
+      const problems = check(await measure(page), `${where} select`, ['inspect', 'plan'], rowScrolls);
       await page.locator('#destination-picker .picker-plan').evaluate((el) => el.click());
       await page.locator('#destination-picker .picker-confirm').waitFor();
       await frames(page, 12);
-      problems.push(...check(await measure(page), `${where} planning`, ['plan', 'confirm']));
+      problems.push(...check(await measure(page), `${where} planning`, ['plan', 'confirm'], rowScrolls));
       await page.locator('#destination-picker .picker-confirm').evaluate((el) => el.click());
       await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
       await frames(page, 12);
