@@ -718,9 +718,9 @@ test('planetarium keeps dock CTAs apart while the short-landscape card overflows
     }
     return problems.map((p) => `${label}: ${p}`);
   };
-  // 667x320 and 568x320 in English and Japanese hold their whole card now (the test below); Burmese at 568x320 is
-  // still too short for screen 2's four rows.
-  for (const [width, height, lang] of [[740, 340, 'my'], [568, 320, 'my']]) {
+  // 667x320 and 568x320 hold their planning card now (the test below); Burmese with the camera preview at 740x340
+  // still overflows on both screens.
+  for (const [width, height, lang] of [[740, 340, 'my']]) {
     const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width, height, lang });
     try {
       await shown(page);

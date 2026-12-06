@@ -450,6 +450,15 @@ body.planetarium #mission-hud { display: none; }
   #destination-picker[data-dock="true"] .picker-card[data-screen] :is(.picker-plan, .picker-inspect, .picker-confirm) {
     flex-shrink: 0;
   }
+  /* Details and All destinations keep one row: in a side card narrower than the two labels (568px, or wider fonts),
+     each label wraps inside its own button instead of the row taking a second 44px line. */
+  #destination-picker[data-dock="true"] .picker-card[data-screen] .picker-row { flex-wrap: nowrap; }
+  #destination-picker[data-dock="true"] .picker-card[data-screen] .picker-row > :is(.picker-details, .picker-all) {
+    min-width: 0;
+    padding-inline: 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] .picker-confirm {
     position: sticky;
     bottom: 0;
