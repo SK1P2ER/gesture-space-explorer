@@ -48,27 +48,48 @@ FetchContent_Declare(
   SOURCE_SUBDIR Build
 )
 block(PROPAGATE joltphysics_SOURCE_DIR)
+  # Jolt declares cmake_minimum_required(VERSION 3.20), which predates CMP0126
+  # (3.21). Keep our normal variables intact if Jolt writes matching cache entries.
+  set(CMAKE_POLICY_DEFAULT_CMP0126 NEW)
+  # Keep Jolt static to match the static gse_physics facade, even if a parent
+  # project sets BUILD_SHARED_LIBS=ON.
+  set(_gse_had_build_shared_libs OFF)
+  if(DEFINED CACHE{BUILD_SHARED_LIBS})
+    set(_gse_had_build_shared_libs ON)
+  endif()
+  set(BUILD_SHARED_LIBS OFF)
+  set(_gse_preexisting_cache)
   foreach(name IN LISTS GSE_JOLT_OPTIONS)
-    # The normal variable set below would silently shadow a -D<name>. Only a
-    # value that differs from ours is an error, so an equal cache entry passes.
-    set(plain OFF)
+    # The normal variable set below would silently shadow a -D<name>. Compare
+    # against the cache entry itself (not a shadowed normal variable) and fail
+    # only when a pre-existing cache entry disagrees with ours.
     set(ours OFF)
-    if(${name})
-      set(plain ON)
-    endif()
     if(GSE_JOLT_${name})
       set(ours ON)
     endif()
-    if(DEFINED CACHE{${name}} AND NOT plain STREQUAL ours)
-      message(FATAL_ERROR "Set GSE_JOLT_${name}, not ${name}, to change Jolt's ${name}.")
+    if(DEFINED CACHE{${name}})
+      list(APPEND _gse_preexisting_cache "${name}")
+      set(_gse_cached_value "$CACHE{${name}}")
+      set(plain OFF)
+      if(_gse_cached_value)
+        set(plain ON)
+      endif()
+      if(NOT plain STREQUAL ours)
+        message(FATAL_ERROR "Set GSE_JOLT_${name}, not ${name}, to change Jolt's ${name}.")
+      endif()
     endif()
     set(${name} ${ours})
   endforeach()
   FetchContent_MakeAvailable(JoltPhysics)
-  # Jolt writes some of these to the cache itself; dropping them leaves the
-  # check above only values passed with -D.
+  # Jolt writes some of these to the cache itself; drop only the entries Jolt
+  # added so we neither pollute a shared cache nor wipe a parent's own entries.
+  if(NOT _gse_had_build_shared_libs)
+    unset(BUILD_SHARED_LIBS CACHE)
+  endif()
   foreach(name IN LISTS GSE_JOLT_OPTIONS)
-    unset(${name} CACHE)
+    if(NOT "${name}" IN_LIST _gse_preexisting_cache)
+      unset(${name} CACHE)
+    endif()
   endforeach()
 endblock()
 execute_process(

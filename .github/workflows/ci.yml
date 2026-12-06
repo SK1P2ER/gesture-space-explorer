@@ -177,9 +177,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: physics/.cache/wasm
-          key: physics-wasm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('physics/wasm/.emsdk-version', 'scripts/build-physics.mjs') }}-${{ hashFiles('physics/wasm/CMakeLists.txt', 'physics/wasm/*.cpp', 'physics/wasm/*.hpp') }}
+          key: physics-wasm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('physics/wasm/.emsdk-version', 'scripts/build-physics.mjs') }}-${{ hashFiles('physics/wasm/CMakeLists.txt', 'physics/wasm/*.cpp', 'physics/wasm/*.hpp') }}
           restore-keys: |
-            physics-wasm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('physics/wasm/.emsdk-version', 'scripts/build-physics.mjs') }}-
+            physics-wasm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('physics/wasm/.emsdk-version', 'scripts/build-physics.mjs') }}-
       - name: Build and test the Emscripten module
         shell: bash
         run: |
@@ -218,3 +218,62 @@ jobs:
           path: ${{ runner.temp }}/jolt-physics-wasm
       - name: Run the downloaded physics module with Node.js
         run: node tests/physicsWasm.integration.mjs "$RUNNER_TEMP/jolt-physics-wasm"
+
+  physics-native:
+    name: physics (native C++ smoke, ${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux
+            os: ubuntu-latest
+          - label: windows-msvc
+            os: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache@v4
+        with:
+          path: physics/.cache/native
+          key: physics-native-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-physics.mjs', 'physics/wasm/CMakeLists.txt', 'physics/wasm/*.cpp', 'physics/wasm/*.hpp') }}
+          restore-keys: |
+            physics-native-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-physics.mjs') }}-
+      - name: Install Ninja
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+      - name: Build and test native physics (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          npm run physics:native:test
+          node tests/physicsCmake.integration.mjs "$GSE_PHYSICS_BUILD_DIR/native"
+        env:
+          GSE_PHYSICS_BUILD_DIR: ${{ github.workspace }}/physics/.cache
+      - name: Build and test native physics (Windows MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'MSVC not found' }
+          $batch = Join-Path $env:RUNNER_TEMP 'physics-native.cmd'
+          @"
+          @echo off
+          call "$vs\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          call npm run physics:native:test
+          if errorlevel 1 exit /b 1
+          node tests/physicsCmake.integration.mjs "%GSE_PHYSICS_BUILD_DIR%\native"
+          exit /b %errorlevel%
+          "@ | Set-Content -LiteralPath $batch -Encoding ascii
+          & cmd.exe /d /c $batch
+          exit $LASTEXITCODE
+        env:
+          GSE_PHYSICS_BUILD_DIR: ${{ github.workspace }}/physics/.cache
