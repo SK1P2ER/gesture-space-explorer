@@ -718,9 +718,10 @@ test('planetarium keeps dock CTAs apart while the short-landscape card overflows
     }
     return problems.map((p) => `${label}: ${p}`);
   };
-  // 667x320 and 568x320 hold their planning card now (the test below); Burmese with the camera preview at 740x340
-  // still overflows on both screens.
-  for (const [width, height, lang] of [[740, 340, 'my']]) {
+  // Phone sizes hold their planning card now (the test below), so the overflow comes from a shorter view: Burmese at
+  // 600x280 overflows on both screens by 20px or more with Windows and Ubuntu fonts alike (at 310 Ubuntu's shorter
+  // Burmese header lets the planning card fit).
+  for (const [width, height, lang] of [[600, 280, 'my']]) {
     const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width, height, lang });
     try {
       await shown(page);
@@ -744,7 +745,7 @@ test('planetarium keeps dock CTAs apart while the short-landscape card overflows
   }
 });
 
-test('planetarium gives a short landscape phone under 680px the side card, whole, with or without the camera preview', async () => {
+test('planetarium gives a short landscape phone the whole side card, with or without the camera preview', async () => {
   // Below 680px wide the dock used to stack as on a portrait phone, which left a short landscape view a sliver of a
   // card under the orbs with every CTA out of it. Here each screen's card shows its CTAs and route unscrolled, clear
   // of the orbs, the header and the camera preview.
@@ -786,7 +787,9 @@ test('planetarium gives a short landscape phone under 680px the side card, whole
   const cases = [[667, 320, 'en', false], [667, 320, 'en', true], [667, 320, 'ja', true], [667, 320, 'my', false], [667, 320, 'my', true], [640, 360, 'my', true],
     [568, 320, 'en', true], [568, 320, 'ja', false], [568, 320, 'my', true, true],
     // 560px: a side card under 240px (the width wider fonts leave at 568px); 600px: Burmese on a card under 280px.
-    [560, 320, 'my', true, true], [600, 320, 'my', false, true]];
+    [560, 320, 'my', true, true], [600, 320, 'my', false, true],
+    // Wider than 700px the preview used to stay at the bottom, under the card, and cut a Burmese route short.
+    [720, 360, 'my', true], [740, 340, 'my', true], [812, 375, 'my', true]];
   for (const [width, height, lang, preview, rowScrolls] of cases) {
     const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width, height, lang });
     try {
@@ -863,8 +866,10 @@ test('planetarium keeps Plan and Launch visible without scrolling in 844x390 lan
       await frames(page, 12);
       const cardBox = await page.locator('.picker-card').boundingBox();
       const previewBox = await preview.boundingBox();
-      assert.ok(cardBox && previewBox && cardBox.y + cardBox.height <= previewBox.y - 8,
-        `${lang} Launch with preview: card must clear #preview: ${JSON.stringify({ cardBox, previewBox })}`);
+      // The preview takes the top-right corner while the dock is open (destinationPicker.css): clear of it, by 8px.
+      const clear = cardBox && previewBox && (cardBox.y + cardBox.height <= previewBox.y - 8 || previewBox.y + previewBox.height <= cardBox.y - 8
+        || cardBox.x + cardBox.width <= previewBox.x - 8 || previewBox.x + previewBox.width <= cardBox.x - 8);
+      assert.ok(clear, `${lang} Launch with preview: card must clear #preview: ${JSON.stringify({ cardBox, previewBox })}`);
       await checkVisibleInCard(action, 'Launch (with preview)');
 
       await action.click();
