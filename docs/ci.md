@@ -9,7 +9,8 @@ The `CI` workflow runs for pull requests and pushes to `main` and `hotfix/**`. T
 | Status check | When | What it runs |
 |---|---|---|
 | `check (typecheck, unit tests, build)` | On every CI run | Installs dependencies from the lockfile, then runs TypeScript checks, unit tests, and the production build. |
-| `smoke (browser, production build)` | After `check` passes | Builds the app and installs Chromium, then runs production browser smoke and the hidden-tab camera lifecycle case. |
+| `smoke 1/2` and `smoke 2/2 (browser, production build)` | After `check` passes | Each builds the app and installs Chromium, then runs its half of production browser smoke (`SMOKE_SHARD=k/2`, split by estimated time in `tests/browser/smoke.test.mjs`); shard 1 also runs the hidden-tab camera lifecycle case. |
+| `smoke (browser, production build)` | After both smoke shards finish | Passes only if every smoke shard passed: one stable check name for branch protection. |
 | `physics (consume Jolt WASM artifact)` | After the physics build and tests pass | Downloads the matched `jolt-physics-wasm` artifact from the build job and runs the bridge smoke test on a fresh Node.js runner. |
 | `physics (Emscripten/Jolt integration)` | On every CI run | Restores a CMake/Ninja build cache keyed by runner, pinned Emscripten version, and physics build inputs; builds the WASM module, runs the bridge smoke test, and checks the Jolt lifecycle and memory stability. |
 | `native (rebuild normal-map WASM)` | On every CI run | Rebuilds the normal-map kernel with pinned LLVM, compares it to the shipped file by SHA-256, runs the kernel and worker tests, and uploads the rebuilt `normal-map-wasm` artifact. |

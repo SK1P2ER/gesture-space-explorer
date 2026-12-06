@@ -3,6 +3,7 @@
 // against the dev server, the production build, or a deployed preview:
 //   node --test --test-concurrency=1 tests/browser/smoke.test.mjs                 # dev server
 //   npm run build; SMOKE_PREVIEW=1 node --test ... tests/browser/smoke.test.mjs   # the built app
+//   SMOKE_SHARD=1/2 ... runs one of n shards (as CI does); unset, every case runs
 //   SMOKE_URL=https://<preview>.vercel.app node --test ... tests/browser/smoke.test.mjs
 //     (with VERCEL_AUTOMATION_BYPASS_SECRET set if the preview has Deployment Protection)
 // PLAYWRIGHT_MODULE may point at a playwright-core install; Chromium must already be installed.
@@ -11,7 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { after, afterEach, before, test } from 'node:test';
+import { after, afterEach, before, test as rawTest } from 'node:test';
 import sharp from 'sharp';
 import { warmUp } from './helpers/warmup.mjs';
 
@@ -19,6 +20,27 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODUL
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const version = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 let server, baseURL, browser, page, problems;
+
+// SMOKE_SHARD=k/n runs the k-th of n shards (CI runs them as parallel jobs); unset, every case runs. Cases are dealt
+// in file order to the shard with the least estimated time so far, so the split only changes when this file does.
+// Estimates (seconds, from CI) for the slow cases; any other case counts as 5.
+const SLOW_CASES = [
+  ['Tanegashima → Tranquility:', 75], ['Jezero return:', 65], ['AstroLife: board, fly', 50], ['opt-in Launch Preview', 40],
+  ['AstroLife releases a late camera grant', 35], ['Launch Preview recovers', 30], ['AstroLife: book', 25],
+  ['AstroLife accessibility basics', 20], ['missions:', 15], ['saved mission names', 15], ['AstroLife (?flags=astrolife)', 15],
+  ['AstroLife: the passport holds', 15], ['the picker stays open', 10], ['Mars with every flag off', 10],
+];
+const shardSpec = process.env.SMOKE_SHARD?.match(/^(\d+)\/(\d+)$/);
+if (process.env.SMOKE_SHARD && !(shardSpec && +shardSpec[1] >= 1 && +shardSpec[1] <= +shardSpec[2])) {
+  throw new Error(`SMOKE_SHARD must look like 1/2, got ${process.env.SMOKE_SHARD}`);
+}
+const shardLoads = shardSpec ? Array(+shardSpec[2]).fill(0) : null;
+function test(name, fn) {
+  if (!shardLoads) return rawTest(name, fn);
+  const k = shardLoads.indexOf(Math.min(...shardLoads));
+  shardLoads[k] += SLOW_CASES.find(([prefix]) => name.startsWith(prefix))?.[1] ?? 5;
+  if (k === +shardSpec[1] - 1) return rawTest(name, fn);
+}
 
 before(async () => {
   if (process.env.SMOKE_URL) {
