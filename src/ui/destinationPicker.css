@@ -191,6 +191,14 @@ body.picker-active #labels { visibility: hidden; }
    Pause stays in Settings). The camera / hand-control status stays, and so does the footer (Photo, Passport,
    Settings), as it is: one row, so a compact form would save no height. */
 body.destination-flow :is(header.hud.top h1, #timebar, #clean-view, #mission-hud) { display: none !important; }
+/* A short landscape phone with the planetarium dock: the time pill would land on the dock's orbs (no free corner is
+   left between the header, the dock and its card), so it steps aside the same way while the dock is open, and so does
+   the clean-view button: its corner takes the camera preview, which would otherwise cut the card's column short
+   (the card's side lies under the header, so the preview's new corner costs it no height). */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 700px) {
+  body.picker-active:has(#destination-picker[data-dock="true"]) :is(#timebar, #clean-view) { display: none !important; }
+  body.picker-active:has(#destination-picker[data-dock="true"]) #preview { top: calc(12px + var(--sat)); bottom: auto; }
+}
 body.photo-mode #destination-picker, body.clean-view #destination-picker, body.photo-mode #picker-entry, body.clean-view #picker-entry { visibility: hidden; }
 
 /* Keep the larger thumbnail and usable Close control on the restored presentation. */
@@ -508,7 +516,7 @@ body.planetarium #mission-hud { display: none; }
 #destination-picker[data-dock="true"] .picker-card[data-browsing="true"] .picker-hint { order: 1; }
 #destination-picker[data-dock="true"] .picker-card[data-browsing="true"] :is(.picker-row, .picker-list) { order: 2; }
 #destination-picker[data-dock="true"] :is(.picker-details, .picker-all) { background: transparent; }
-@media (max-width: 680px) {
+@media (max-width: 680px) and (orientation: portrait), (max-width: 680px) and (min-height: 501px) {
   #destination-picker[data-dock="true"] .picker-card { padding: 10px 12px; gap: 5px; }
   #destination-picker[data-dock="true"] .picker-card[data-browsing="true"] .picker-hint {
     min-height: 0;
@@ -565,7 +573,7 @@ body.planetarium #mission-hud { display: none; }
   mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 0);
   pointer-events: none;
 }
-@media (max-width: 680px) {
+@media (max-width: 680px) and (orientation: portrait), (max-width: 680px) and (min-height: 501px) {
   #destination-picker[data-dock="true"] .picker-sheet-toggle:not([hidden]) {
     display: block;
     cursor: grab;

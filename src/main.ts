@@ -17,7 +17,7 @@ import { createState } from './app/state';
 import { KEYS, readJezeroCompletedAt, readJezeroVisits, resetIfAsked, storage, writeLanguage } from './app/settings';
 import {readCheckpoint,writeCheckpoint} from './app/checkpoint';
 import {ResumeMission} from './ui/resumeMission';
-import { DestinationPicker, pickerDestinations, pickerIntents } from './app/destinationPicker';
+import { DestinationPicker, dockNarrow, pickerDestinations, pickerIntents } from './app/destinationPicker';
 import { padFrame } from './scene/bases';
 import { StudioStage } from './scene/studioStage';
 import { DestinationFlow, type FlowMission } from './app/destinationFlow';
@@ -890,7 +890,7 @@ function updateDestinationCamera(dt: number) {
   const first = !previewKey;
   previewRig.reducedMotion = reducedMotion.matches;
   if (previewRig.camera.aspect !== rig.camera.aspect) previewRig.resize(rig.camera.aspect);
-  const narrow = innerWidth <= 680;
+  const narrow = dockNarrow(innerWidth, innerHeight);
   previewRig.setInsets({ top: 0, left: 0, right: narrow ? 0 : Math.min(.36, 360 / innerWidth), bottom: narrow ? .48 : .15 });
   if (previewKey !== key) {
     previewKey = key;

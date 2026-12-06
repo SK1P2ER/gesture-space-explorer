@@ -107,6 +107,15 @@ export function layoutTargets(baseIds: readonly string[], band: { left: number; 
 export interface Rect { left: number; top: number; right: number; bottom: number }
 
 /**
+ * The planetarium dock's stacked phone layout (card above the planet row, full width): a narrow window, unless it is
+ * a phone on its side (short landscape), which keeps the card beside the planets. Its CSS twin is
+ * `(max-width: 680px) and (orientation: portrait), (max-width: 680px) and (min-height: 501px)`.
+ */
+export function dockNarrow(width: number, height: number) {
+  return width <= 680 && !(width > height && height <= 500);
+}
+
+/**
  * The picker's whole layout in one free band of the page: the card (selected destination, Confirm, All destinations)
  * always gets a place; the orbs take the room above it (portrait) or beside it (a short landscape band). The band that
  * gives the largest orbs wins (ties: the larger band). With no room for orbs the card still shows (the list remains).

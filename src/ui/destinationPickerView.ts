@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { baseById } from '../data/bases';
 import { BODIES, type Lang } from '../data/bodies';
 import type { BodyNode } from '../planets/planet';
-import { ellipseCompensation, layoutPicker, layoutTargets, orbDrawScale, orbLook, pickerDestinations, type PickerTarget, type Rect } from '../app/destinationPicker';
+import { dockNarrow, ellipseCompensation, layoutPicker, layoutTargets, orbDrawScale, orbLook, pickerDestinations, type PickerTarget, type Rect } from '../app/destinationPicker';
 import { t as i18n } from './i18n';
 import { studioLayout } from './studioLayout';
 import { BASE_LAYER } from '../scene/baseKit/baseLighting';
@@ -371,7 +371,7 @@ export class DestinationPickerView {
     this.sheetToggle.addEventListener('keydown', () => { ignoreDragClick = false; });
     this.card.addEventListener('pointerdown', (e) => {
       ignoreDragClick = false;
-      if (innerWidth > 680 || this.sheetToggle.hidden || !e.isPrimary || e.button !== 0 ||
+      if (!dockNarrow(innerWidth, innerHeight) || this.sheetToggle.hidden || !e.isPrimary || e.button !== 0 ||
           !(e.target instanceof HTMLElement) || !e.target.closest('.picker-sheet-toggle, .picker-info-name')) return;
       drag = { id: e.pointerId, startY: e.clientY, direction: 0 };
       e.target.setPointerCapture(e.pointerId);
@@ -519,12 +519,17 @@ export class DestinationPickerView {
    * gap, across the full width and beside any tall column on the left or right.
    */
   /** The page's own HTML panels and controls on screen (what the picker never covers). */
-  private obstacles(scene = true): DOMRect[] {
+  private obstacles(scene = true, footerItems = false): DOMRect[] {
     // The footer is a full-width row; its visible items (the place name, Photo, Passport, Settings) are what occupy space.
     // The Japan marker is anchored to the 3D scene: left out where a place must not depend on the scene.
+    // footerItems: each footer row as its own items, so the empty end of a row stays free (the dock's side card).
+    const shown = (e: Element) => !(e as HTMLElement).hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
     return [...document.querySelectorAll<HTMLElement>(`header.hud, #mission-hud, #base-panel, #info, footer.hud > *, #timebar, #resume-mission, #mission-overlay .mission-card, #photo-toast, .spaceport-navigation, #clean-view${scene ? ', #japan-site-marker' : ''}`)]
-      .filter((e) => !e.hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden')
-      .map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+      .filter(shown)
+      .flatMap((e) => footerItems && e.parentElement?.matches('footer.hud') && e.children.length
+        ? [...e.children].filter(shown).map((c) => c.getBoundingClientRect())
+        : [e.getBoundingClientRect()])
+      .filter((r) => r.width > 0 && r.height > 0);
   }
 
   private bands(scene = true): Rect[] {
@@ -724,7 +729,7 @@ export class DestinationPickerView {
   }
 
   private layoutDock(ids: string[]) {
-    const narrow = innerWidth <= 680;
+    const narrow = dockNarrow(innerWidth, innerHeight);
     const shortLandscape = !narrow && innerHeight <= 500;
     const pad = narrow || shortLandscape ? 12 : 20;
     const obstacles = this.obstacles(false);
@@ -740,18 +745,20 @@ export class DestinationPickerView {
     this.dockSurface.style.height = `${row.bottom - row.top}px`;
     const cardLeft = narrow ? pad : innerWidth - pad - 310;
     const cardRight = innerWidth - pad;
-    const cardObstacles = narrow ? obstacles : obstacles.filter((o) => o.right > cardLeft && o.left < cardRight);
-    const cardTopLimit = narrow
+    const cardObstacles = narrow ? obstacles : this.obstacles(false, true).filter((o) => o.right > cardLeft && o.left < cardRight);
+    let cardTopLimit = narrow
       ? top
-      : Math.max(pad, ...cardObstacles.filter((o) => o.bottom < innerHeight * .4).map((o) => o.bottom + 8));
+      : Math.max(pad, ...cardObstacles.filter((o) => o.bottom < innerHeight * .5).map((o) => o.bottom + 8));
     let cardBottom = narrow
       ? row.top - 10
       : Math.min(innerHeight - pad, ...cardObstacles.filter((o) => o.top > innerHeight * .5).map((o) => o.top - 8));
     const preview = document.querySelector<HTMLElement>('#preview');
     if (preview && !preview.hidden && getComputedStyle(preview).visibility !== 'hidden') {
       const rect = preview.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0 && rect.right > cardLeft && rect.left < cardRight && rect.top > cardTopLimit + 10) {
-        cardBottom = Math.min(cardBottom, rect.top - 10);
+      if (rect.width > 0 && rect.height > 0 && rect.right > cardLeft && rect.left < cardRight) {
+        // Below the card's top it ends the card; in the top corner (a short landscape phone's dock) it starts it.
+        if (rect.top > cardTopLimit + 10) cardBottom = Math.min(cardBottom, rect.top - 10);
+        else if (!narrow && rect.bottom < innerHeight * .5) cardTopLimit = Math.max(cardTopLimit, rect.bottom + 10);
       }
     }
     const cardTop = Math.max(cardTopLimit, cardBottom - (narrow ? Math.min(420, innerHeight * .56) : 390));
@@ -1005,7 +1012,7 @@ export class DestinationPickerView {
     const top = !this.card.dataset.phone && (this.root.dataset.dock === 'true' || listOpen || h > r.bottom - r.top) ? Math.max(band.top, r.bottom - h) : r.top;
     this.placedCard = { ...r, top };
     const maxH = `${Math.round(r.bottom - top)}px`;
-    const narrowDockPass = this.root.dataset.dock === 'true' && this.card.dataset.screen === 'confirm' && innerWidth <= 680;
+    const narrowDockPass = this.root.dataset.dock === 'true' && this.card.dataset.screen === 'confirm' && dockNarrow(innerWidth, innerHeight);
     const height = this.card.dataset.phone || narrowDockPass ? maxH : '';
     const place = `${Math.round(r.left)},${Math.round(top)},${Math.round(r.right - r.left)},${maxH},${height}`;
     if (this.card.dataset.place === place) return;
