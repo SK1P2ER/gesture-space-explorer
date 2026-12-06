@@ -719,8 +719,9 @@ test('planetarium keeps dock CTAs apart while the short-landscape card overflows
     return problems.map((p) => `${label}: ${p}`);
   };
   // Phone sizes hold their planning card now (the test below), so the overflow comes from a shorter view: Burmese at
-  // 600x310 overflows on both screens, with or without the camera preview.
-  for (const [width, height, lang] of [[600, 310, 'my']]) {
+  // 600x280 overflows on both screens by 20px or more with Windows and Ubuntu fonts alike (at 310 Ubuntu's shorter
+  // Burmese header lets the planning card fit).
+  for (const [width, height, lang] of [[600, 280, 'my']]) {
     const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width, height, lang });
     try {
       await shown(page);
