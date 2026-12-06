@@ -756,6 +756,8 @@ test('planetarium gives a short landscape phone under 680px the side card, whole
       card: box(card), scrollTop: card.scrollTop, hidden: card.scrollHeight - card.clientHeight,
       ctas: Object.fromEntries(['inspect', 'plan', 'confirm'].map((n) => [n, box(q(`.picker-${n}`))]).filter(([, b]) => b)),
       route: box(route) ? { scrollHeight: route.scrollHeight, clientHeight: route.clientHeight } : null,
+      // For a failure message: what bounded the card (footer items, as the dock layout counts them).
+      footer: [...document.querySelectorAll('footer.hud > * > *')].map(box).filter(Boolean).map((b) => [b.x, b.y, b.x + b.width, b.y + b.height].map(Math.round)),
       others: { dock: box(q('.picker-dock-surface')), header: box(document.querySelector('header.hud')), preview: box(document.querySelector('#preview')), timebar: box(document.querySelector('#timebar')) },
     };
   });
@@ -766,7 +768,8 @@ test('planetarium gives a short landscape phone under 680px the side card, whole
     // Under its edge, at most the card's bottom padding and a few pixels of screen 2's last row (Details, All
     // destinations: Burmese's taller header leaves 667x320 about 15px short of four 44px rows).
     // rowScrolls: Burmese at 568x320, whose screen 2 keeps Details and All destinations below the fold.
-    if (m.hidden > 16 && !rowScrolls) problems.push(`card hides ${m.hidden}px`);
+    const round = (b) => b && [b.x, b.y, b.x + b.width, b.y + b.height].map(Math.round);
+    if (m.hidden > 16 && !rowScrolls) problems.push(`card hides ${m.hidden}px: ${JSON.stringify({ card: round(m.card), header: round(m.others.header), preview: round(m.others.preview), dock: round(m.others.dock), footer: m.footer })}`);
     for (const name of expected) {
       const b = m.ctas[name];
       if (!b) problems.push(`${name} not shown`);
