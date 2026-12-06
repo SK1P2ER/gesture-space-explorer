@@ -708,7 +708,7 @@ export class DestinationPickerView {
       // The live status speaks once: its words are set when screen 3 opens (screenChange) and only then.
       if (!this.chip.textContent) this.chip.textContent = w.confirmed;
     }
-    this.setText(this.hint, f.dock
+    this.setPhrases(this.hint, f.dock
       ? (confirmScreen ? (f.handControl ? w.hint3 : '')
         : planning ? (f.handControl ? w.gesture : '')
         : f.handControl ? dockWords.hand : sel ? dockWords.manual : dockWords.chooseHelp)
@@ -841,6 +841,19 @@ export class DestinationPickerView {
   }
 
   private setText(e: HTMLElement, text: string) { if (e.textContent !== text) e.textContent = text; }
+
+  /** The same text as setText, each " · "-separated phrase in its own span, so CSS can wrap a hint between phrases only
+   *  (Burmese would otherwise break inside a word). */
+  private setPhrases(e: HTMLElement, text: string) {
+    if (e.textContent === text) return;
+    const parts = text ? text.split(' · ') : [];
+    e.replaceChildren(...parts.flatMap((part, i) => {
+      const span = document.createElement('span');
+      span.className = 'picker-phrase';
+      span.textContent = part;
+      return i ? [' · ', span] : [span];
+    }));
+  }
 
   private createRouteLeg() {
     const row = document.createElement('span');
