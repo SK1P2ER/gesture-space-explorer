@@ -642,7 +642,7 @@ body.planetarium #mission-hud { display: none; }
     flex-shrink: 0;
   }
 }
-/* The narrowest cards (a 320–380 px phone, or a short landscape side card under 260 px: Burmese at 568 px): Back and
+/* The narrowest cards (a 320–380 px phone, or a short landscape side card under 280 px: 568–600 px): Back and
    the confirmed chip's line would leave the From / To route about 30 px, so Back's arrow moves beside Launch, and the
    confirmed chip and the route's planet names (the planet row already shows the planet) are hidden visually only: both
    stay in the accessibility tree, the chip as the screen's live announcement. The route keeps the one flexible row, so

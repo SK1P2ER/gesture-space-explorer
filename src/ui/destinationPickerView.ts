@@ -736,12 +736,13 @@ export class DestinationPickerView {
     const items = narrow ? obstacles : this.obstacles(false, true);
     const cardRight = innerWidth - pad;
     let cardLeft = narrow ? pad : innerWidth - pad - 310;
-    if (!narrow) {
+    if (shortLandscape) {
       // Footer items reaching in from the left under the card's column (Settings, on a 568px phone on its side) would
-      // end the card at the footer: when it can stay 240px wide, the card starts after them and reaches the bottom.
+      // end the card at the footer: when it can stay 220px wide (its buttons wrap their labels, see data-slim and the
+      // short-landscape row in destinationPicker.css), the card starts after them and reaches the bottom.
       const under = items.filter((o) => o.top > innerHeight * .5 && o.right > cardLeft && o.left < cardRight);
       const after = Math.max(...under.map((o) => o.right + 8));
-      if (under.length && under.every((o) => o.left < cardLeft) && cardRight - after >= 240) cardLeft = after;
+      if (under.length && under.every((o) => o.left < cardLeft) && cardRight - after >= 220) cardLeft = after;
     }
     // The planet row ends where the footer starts; beside the card, where any footer item under the row starts (a
     // Burmese place name sits higher than the threshold below).
@@ -778,7 +779,7 @@ export class DestinationPickerView {
     this.bandsCache = [this.cardRect];
     delete this.card.dataset.compact;
     // The narrowest cards take the compact confirm layout (destinationPicker.css, data-slim).
-    if (narrow ? innerWidth <= 380 : cardRight - cardLeft < 260) this.card.dataset.slim = 'true';
+    if (narrow ? innerWidth <= 380 : cardRight - cardLeft < 280) this.card.dataset.slim = 'true';
     else delete this.card.dataset.slim;
   }
 
