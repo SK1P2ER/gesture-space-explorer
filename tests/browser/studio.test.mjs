@@ -584,6 +584,103 @@ test('planetarium keeps confirmation and launch fully visible at 320 pixels', as
   }
 });
 
+// The confirm route may shrink and scroll in its slot; placeCard counts its hidden part, so the card grows upward and both
+// base names are readable without scrolling the route. 320x568 has no room above the card yet (HUD panel), so it is not
+// covered here.
+test('planetarium shows both From / To base names above Launch at 360x640 (EN / JA / MY)', async () => {
+  for (const [width, height] of [[360, 640]]) {
+    for (const lang of ['en', 'ja', 'my']) {
+      const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width, height, lang });
+      try {
+        await shown(page);
+        await page.locator(target('jezero')).click();
+        await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+        await page.locator('.picker-plan').click();
+        const action = page.locator('.picker-confirm');
+        await action.waitFor();
+        await action.click();
+        await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
+        await frames(page, 6);
+        const m = await page.evaluate(() => {
+          const route = document.querySelector('#destination-picker .picker-route');
+          const card = document.querySelector('#destination-picker .picker-card');
+          const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+          const r = route.getBoundingClientRect();
+          const inner = { top: r.top + route.clientTop, bottom: r.top + route.clientTop + route.clientHeight };
+          const bases = [...route.querySelectorAll('.picker-route-leg:not([hidden]) .picker-route-base')].map((e) => ({ text: e.textContent, ...box(e) }));
+          return { inner, bases, routeTop: route.scrollTop, cardTop: card.scrollTop,
+            route: box(route), confirm: box(document.querySelector('#destination-picker .picker-confirm')), card: box(card) };
+        });
+        const where = `${width}x${height} ${lang}`;
+        assert.equal(m.bases.length, 2, `${where}: both From and To legs are shown`);
+        assert.equal(m.routeTop, 0, `${where}: the route must stay unscrolled`);
+        for (const b of m.bases) {
+          assert.ok(b.y >= m.inner.top - 0.5 && b.y + b.h <= m.inner.bottom + 0.5,
+            `${where}: base name "${b.text}" must be fully visible in the route: ${JSON.stringify(m)}`);
+        }
+        assert.equal(m.cardTop, 0, `${where}: the card must stay unscrolled`);
+        assert.ok(m.route.y + m.route.h <= m.confirm.y + 0.5, `${where}: the route must end above Launch: ${JSON.stringify(m)}`);
+        assert.ok(m.confirm.y >= m.card.y - 0.5 && m.confirm.y + m.confirm.h <= Math.min(m.card.y + m.card.h, height) + 0.5,
+          `${where}: Launch must stay inside the card and viewport: ${JSON.stringify(m)}`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+});
+
+// In a294b77 every dock CTA was `position: sticky; bottom: 0`, so once the card scrolled, CTAs below the scrollport pinned
+// on top of each other; 3063bd5 keeps sticky for the confirm screen's Launch only. 844x390 never overflows, so these short
+// landscapes (with the webcam preview's geometry) force it, and the overflow itself is asserted so the check is never vacuous.
+// Verified to fail on a294b77 and pass on 12e94ed (desktop Chromium, 2026-12-06).
+test('planetarium keeps dock CTAs apart while the short-landscape card overflows', async () => {
+  const measure = (page) => page.evaluate(() => {
+    const card = document.querySelector('#destination-picker .picker-card');
+    const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
+    const ctas = {};
+    for (const name of ['inspect', 'plan', 'confirm']) {
+      const e = card.querySelector(`.picker-${name}`);
+      if (e && !e.hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden') ctas[name] = box(e);
+    }
+    return { scrollHeight: card.scrollHeight, clientHeight: card.clientHeight, ctas };
+  });
+  const overlaps = (a, b) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
+  const check = async (page, label, expected) => {
+    const m = await measure(page);
+    const problems = [];
+    if (!(m.scrollHeight > m.clientHeight)) problems.push(`no overflow (${m.scrollHeight} <= ${m.clientHeight}): the check would be vacuous`);
+    for (const name of expected) if (!m.ctas[name]) problems.push(`${name} not visible`);
+    const names = Object.keys(m.ctas);
+    for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) {
+      if (overlaps(m.ctas[names[i]], m.ctas[names[j]])) problems.push(`${names[i]} overlaps ${names[j]}: ${JSON.stringify(m.ctas)}`);
+    }
+    return problems.map((p) => `${label}: ${p}`);
+  };
+  for (const [width, height, lang] of [[740, 340, 'my'], [667, 320, 'en'], [667, 320, 'ja'], [667, 320, 'my']]) {
+    const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width, height, lang });
+    try {
+      await shown(page);
+      await page.locator(target('jezero')).click();
+      await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+      await page.locator('#preview').evaluate((el) => { el.hidden = false; });
+      await page.locator('#preview').waitFor({ state: 'visible' });
+      await frames(page, 12);
+      const where = `${width}x${height} ${lang}`;
+      const problems = await check(page, `${where} select`, ['inspect', 'plan']);
+      // A DOM click: with the bug, another CTA may sit on top of Plan and a pointer click would wait for it.
+      await page.locator('#destination-picker .picker-plan').evaluate((el) => el.click());
+      await page.locator('#destination-picker .picker-confirm').waitFor();
+      await frames(page, 12);
+      problems.push(...await check(page, `${where} planning`, ['plan', 'confirm']));
+      assert.deepEqual(problems, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test('planetarium keeps Plan and Launch visible without scrolling in 844x390 landscape (EN / JA / MY)', async () => {
   for (const lang of ['en', 'ja', 'my']) {
     const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width: 844, height: 390, lang });
