@@ -985,7 +985,10 @@ export class DestinationPickerView {
     // Anchored at its slot's bottom: taller than planned (a list opened, more lines in a language), the card grows upward
     // inside the band that holds it and then scrolls; it never reaches into what lies below the band.
     const band = this.bandsCache.find((b) => r.left >= b.left - 1 && r.right <= b.right + 1 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1) ?? r;
-    const h = this.card.scrollHeight + (this.card.offsetHeight - this.card.clientHeight);
+    // The confirm route may shrink and scroll inside its slot (min-height: 0), which hides its overflow from the card's
+    // scrollHeight; count it, so the card grows upward to show the whole route before the route has to scroll.
+    const routeHidden = this.route.isConnected ? Math.max(0, this.route.scrollHeight - this.route.clientHeight) : 0;
+    const h = this.card.scrollHeight + routeHidden + (this.card.offsetHeight - this.card.clientHeight);
     const top = !this.card.dataset.phone && (this.root.dataset.dock === 'true' || listOpen || h > r.bottom - r.top) ? Math.max(band.top, r.bottom - h) : r.top;
     this.placedCard = { ...r, top };
     const maxH = `${Math.round(r.bottom - top)}px`;
