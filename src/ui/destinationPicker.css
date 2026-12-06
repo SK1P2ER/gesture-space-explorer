@@ -441,6 +441,8 @@ body.planetarium #mission-hud { display: none; }
   }
   #destination-picker[data-dock="true"] .picker-card[data-screen] :is(.picker-plan, .picker-inspect, .picker-confirm) {
     flex-shrink: 0;
+  }
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] .picker-confirm {
     position: sticky;
     bottom: 0;
     z-index: 1;

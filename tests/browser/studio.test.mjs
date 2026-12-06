@@ -609,8 +609,14 @@ test('planetarium keeps Plan and Launch visible without scrolling in 844x390 lan
         }
       };
 
+      const inspect = page.locator('.picker-inspect');
       const plan = page.locator('.picker-plan');
+      await checkVisibleInCard(inspect, 'Inspect');
       await checkVisibleInCard(plan, 'Plan');
+      const inspectBox = await inspect.boundingBox();
+      const planBox = await plan.boundingBox();
+      assert.ok(inspectBox && planBox && inspectBox.y + inspectBox.height <= planBox.y + 0.5,
+        `${lang} Inspect and Plan must not overlap: ${JSON.stringify({ inspectBox, planBox })}`);
       await plan.click();
       const action = page.locator('.picker-confirm');
       await action.waitFor();
