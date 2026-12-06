@@ -630,6 +630,58 @@ test('planetarium shows both From / To base names above Launch at 360x640 (EN / 
   }
 });
 
+// Short landscape hid every card hint, and the dock's state line stays empty until a hold starts: with hand control the
+// confirm screen showed no gesture instruction at all. The 👍 hold-to-launch hint now stays, beside Back,
+// and every line of the route (Burmese included) stays readable.
+test('planetarium shows the 👍 hold-to-launch hint and the whole route in 844x390 landscape with hand control (EN / JA / MY)', async () => {
+  for (const lang of ['en', 'ja', 'my']) {
+    for (const preview of [false, true]) {
+      const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width: 844, height: 390, lang });
+      try {
+        await shown(page);
+        // Hand control as the tracker reports it once it runs (src/app/tracking.ts); no camera is used.
+        await page.evaluate(() => { window.__app.state.status = { kind: 'tracking', delegate: 'GPU' }; });
+        await frames(page, 4);
+        await page.locator(target('jezero')).click();
+        await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+        await page.locator('.picker-plan').click();
+        await page.locator('.picker-confirm').waitFor();
+        await showHand(page);
+        await thumbFor(page, 600);
+        await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
+        await showHand(page); // released: the steady instruction shows
+        if (preview) await page.locator('#preview').evaluate((el) => { el.hidden = false; });
+        await frames(page, 12);
+        const m = await page.evaluate(() => {
+          const q = (s) => document.querySelector(`#destination-picker ${s}`);
+          const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+          const hint = q('.picker-hint'), card = q('.picker-card'), route = q('.picker-route');
+          const hb = box(hint);
+          const top = document.elementFromPoint(hb.x + hb.w / 2, hb.y + hb.h / 2);
+          const splitPhrases = [...hint.querySelectorAll('.picker-phrase')].filter((p) => p.getClientRects().length > 1).map((p) => p.textContent);
+          return { text: hint.textContent, splitPhrases, display: getComputedStyle(hint).display, hint: hb, confirm: box(q('.picker-confirm')),
+            card: box(card), cardScroll: card.scrollTop, onTop: !!top && hint.contains(top),
+            route: { scroll: route.scrollHeight, client: route.clientHeight, ...box(route) } };
+        });
+        const where = `${lang}${preview ? ' with preview' : ''}`;
+        assert.match(m.text, /👍/, `${where}: the hint holds the hold-to-launch instruction`);
+        assert.deepEqual(m.splitPhrases, [], `${where}: the hint wraps between phrases only, never inside one`);
+        assert.notEqual(m.display, 'none', `${where}: the hint must be shown: ${JSON.stringify(m)}`);
+        const apart = (a, b) => a.x + a.w <= b.x + 0.5 || b.x + b.w <= a.x + 0.5 || a.y + a.h <= b.y + 0.5 || b.y + b.h <= a.y + 0.5;
+        assert.ok(m.hint.h > 0 && apart(m.hint, m.confirm) && apart(m.hint, m.route), `${where}: the hint overlaps neither Launch nor the route: ${JSON.stringify(m)}`);
+        assert.ok(m.hint.y >= m.card.y - 0.5 && m.hint.y + m.hint.h <= Math.min(m.card.y + m.card.h, 390) + 0.5,
+          `${where}: the hint fits in the card and viewport: ${JSON.stringify(m)}`);
+        assert.equal(m.cardScroll, 0, `${where}: the card stays unscrolled`);
+        assert.ok(m.onTop, `${where}: nothing covers the hint: ${JSON.stringify(m)}`);
+        assert.ok(m.route.scroll <= m.route.client + 1, `${where}: making room for the hint must not clip the route: ${JSON.stringify(m)}`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+});
+
 // In a294b77 every dock CTA was `position: sticky; bottom: 0`, so once the card scrolled, CTAs below the scrollport pinned
 // on top of each other; 3063bd5 keeps sticky for the confirm screen's Launch only. 844x390 never overflows, so these short
 // landscapes (with the webcam preview's geometry) force it, and the overflow itself is asserted so the check is never vacuous.

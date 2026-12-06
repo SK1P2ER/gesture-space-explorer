@@ -447,6 +447,46 @@ body.planetarium #mission-hud { display: none; }
     bottom: 0;
     z-index: 1;
   }
+  /* The dock's state line is empty until a hold starts, so with hand control the 👍 hold-to-launch instruction is the
+     only one there: keep it under Launch instead of letting it give way with the other short-landscape hints. */
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] .picker-hint:not(:empty) {
+    display: block;
+    flex-shrink: 0;
+  }
+  /* Room for that line and the route: Back becomes its arrow and shares the confirmed chip's line (as the narrow
+     portrait switcher does). The route keeps the one flexible row, so it is what shrinks and scrolls last. */
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    align-content: start;
+    gap: 5px 8px;
+  }
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > * { grid-column: 1 / -1; }
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-top { grid-area: 1 / 1; }
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-confirmed { grid-area: 1 / 2; justify-self: start; align-self: center; }
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-top .picker-back {
+    width: 44px;
+    padding: 0;
+    text-align: center;
+    font-size: 0;
+  }
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-top .picker-back::before { content: '←'; font-size: 1rem; }
+  /* With hand control the 👍 instruction takes the chip's place beside Back, so the route keeps its lines (Burmese
+     needs all of them). The chip stays in the accessibility tree: it is the screen's one live announcement. */
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-hint:not(:empty) { grid-area: 1 / 2; align-self: center; }
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-hint .picker-phrase { white-space: nowrap; }
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"]:has(> .picker-hint:not(:empty)) > .picker-confirmed {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 #destination-picker[data-dock="true"] .picker-top { flex: none; }
