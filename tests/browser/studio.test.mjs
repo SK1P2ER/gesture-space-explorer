@@ -585,14 +585,15 @@ test('planetarium keeps confirmation and launch fully visible at 320 pixels', as
 });
 
 // The confirm route may shrink and scroll in its slot; placeCard counts its hidden part, so the card grows upward and both
-// base names are readable without scrolling the route. 320x568 has no room above the card yet (HUD panel), so it is not
-// covered here.
-test('planetarium shows both From / To base names above Launch at 360x640 (EN / JA / MY)', async () => {
-  for (const [width, height] of [[360, 640]]) {
-    for (const lang of ['en', 'ja', 'my']) {
+// base names are readable without scrolling the route. At 380 px and below Back moves beside Launch and the route drops
+// the planet names, so even 320x568 (Burmese, hand control off: the least room) shows the whole route.
+test('planetarium shows the whole From / To route above Launch on narrow phones (EN / JA / MY)', async () => {
+  for (const [width, height] of [[320, 568], [360, 640]]) {
+    for (const [lang, hand] of [['en', false], ['ja', false], ['my', false], ['my', true]]) {
       const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width, height, lang });
       try {
         await shown(page);
+        if (hand) await page.evaluate(() => { window.__app.state.status = { kind: 'tracking', delegate: 'GPU' }; });
         await page.locator(target('jezero')).click();
         await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
         await page.locator('.picker-plan').click();
@@ -608,10 +609,18 @@ test('planetarium shows both From / To base names above Launch at 360x640 (EN / 
           const r = route.getBoundingClientRect();
           const inner = { top: r.top + route.clientTop, bottom: r.top + route.clientTop + route.clientHeight };
           const bases = [...route.querySelectorAll('.picker-route-leg:not([hidden]) .picker-route-base')].map((e) => ({ text: e.textContent, ...box(e) }));
-          return { inner, bases, routeTop: route.scrollTop, cardTop: card.scrollTop,
-            route: box(route), confirm: box(document.querySelector('#destination-picker .picker-confirm')), card: box(card) };
+          return { inner, bases, routeTop: route.scrollTop, cardTop: card.scrollTop, scroll: route.scrollHeight, client: route.clientHeight,
+            route: box(route), confirm: box(document.querySelector('#destination-picker .picker-confirm')), card: box(card),
+            back: box(document.querySelector('#destination-picker .picker-back')),
+            planets: [...route.querySelectorAll('.picker-route-leg:not([hidden]) .picker-route-planet')]
+              .map((e) => ({ text: e.textContent, display: getComputedStyle(e).display })) };
         });
-        const where = `${width}x${height} ${lang}`;
+        const where = `${width}x${height} ${lang}${hand ? ' hand control' : ''}`;
+        assert.ok(m.scroll <= m.client + 1, `${where}: the route must not be clipped: ${JSON.stringify(m)}`);
+        assert.ok(m.planets.length === 2 && m.planets.every((p) => p.text.trim() && p.display !== 'none'),
+          `${where}: planet names stay in the accessibility tree: ${JSON.stringify(m.planets)}`);
+        assert.ok(m.back.w > 0 && m.back.y >= m.card.y - 0.5 && m.back.y + m.back.h <= m.card.y + m.card.h + 0.5,
+          `${where}: Back stays visible in the card: ${JSON.stringify(m)}`);
         assert.equal(m.bases.length, 2, `${where}: both From and To legs are shown`);
         assert.equal(m.routeTop, 0, `${where}: the route must stay unscrolled`);
         for (const b of m.bases) {
