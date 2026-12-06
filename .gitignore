@@ -37,3 +37,5 @@ public/spaceport/draco/draco_wasm_wrapper.js
 
 # screenshot suite output (baselines in __screens__/<platform>/ are committed)
 tests/browser/__screens__/_out/
+# Failure screenshots from the browser tests (FAIL_SCREENSHOTS)
+test-results/
