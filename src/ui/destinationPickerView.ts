@@ -733,19 +733,32 @@ export class DestinationPickerView {
     const shortLandscape = !narrow && innerHeight <= 500;
     const pad = narrow || shortLandscape ? 12 : 20;
     const obstacles = this.obstacles(false);
+    const items = narrow ? obstacles : this.obstacles(false, true);
+    const cardRight = innerWidth - pad;
+    let cardLeft = narrow ? pad : innerWidth - pad - 310;
+    if (shortLandscape) {
+      // Footer items reaching in from the left under the card's column (Settings, on a 568px phone on its side) would
+      // end the card at the footer: when it can stay 220px wide (its buttons wrap their labels, see data-slim and the
+      // short-landscape row in destinationPicker.css), the card starts after them and reaches the bottom.
+      const under = items.filter((o) => o.top > innerHeight * .5 && o.right > cardLeft && o.left < cardRight);
+      const after = Math.max(...under.map((o) => o.right + 8));
+      if (under.length && under.every((o) => o.left < cardLeft) && cardRight - after >= 220) cardLeft = after;
+    }
+    // The planet row ends where the footer starts; beside the card, where any footer item under the row starts (a
+    // Burmese place name sits higher than the threshold below).
     const bottom = Math.min(innerHeight - pad,
-      ...obstacles.filter((r) => r.top > innerHeight * .72).map((r) => r.top - 8));
+      ...obstacles.filter((r) => r.top > innerHeight * .72).map((r) => r.top - 8),
+      ...(narrow ? [] : items.filter((r) => r.top > innerHeight * .5 && r.left < cardLeft).map((r) => r.top - 8)));
     const top = Math.max(pad, ...obstacles.filter((r) => r.top < innerHeight * .16).map((r) => r.bottom + 8));
-    const row = { left: pad, top: bottom - 94, right: narrow ? innerWidth - pad : Math.min(innerWidth - 348, 560), bottom };
+    // Beside the card: 26px clear of it with the 12px edge, 18px with the 20px one (the card 310px wide: innerWidth - 348).
+    const row = { left: pad, top: bottom - 94, right: narrow ? innerWidth - pad : Math.min(cardLeft - 38 + pad, 560), bottom };
     const slot = (row.right - row.left) / ids.length;
     const r = Math.min(26, slot * .28);
     this.targets = ids.map((baseId, i) => ({ baseId, x: row.left + (i + .5) * slot, y: row.top + 29, r }));
     this.dockSurface.style.transform = `translate(${row.left}px, ${row.top}px)`;
     this.dockSurface.style.width = `${row.right - row.left}px`;
     this.dockSurface.style.height = `${row.bottom - row.top}px`;
-    const cardLeft = narrow ? pad : innerWidth - pad - 310;
-    const cardRight = innerWidth - pad;
-    const cardObstacles = narrow ? obstacles : this.obstacles(false, true).filter((o) => o.right > cardLeft && o.left < cardRight);
+    const cardObstacles = narrow ? obstacles : items.filter((o) => o.right > cardLeft && o.left < cardRight);
     let cardTopLimit = narrow
       ? top
       : Math.max(pad, ...cardObstacles.filter((o) => o.bottom < innerHeight * .5).map((o) => o.bottom + 8));
@@ -765,6 +778,9 @@ export class DestinationPickerView {
     this.cardRect = { left: cardLeft, right: cardRight, top: cardTop, bottom: cardBottom };
     this.bandsCache = [this.cardRect];
     delete this.card.dataset.compact;
+    // The narrowest cards take the compact confirm layout (destinationPicker.css, data-slim).
+    if (narrow ? innerWidth <= 380 : cardRight - cardLeft < 280) this.card.dataset.slim = 'true';
+    else delete this.card.dataset.slim;
   }
 
   private updateMarker(f: PickerFrame, label: string | null) {
