@@ -191,13 +191,17 @@ body.picker-active #labels { visibility: hidden; }
    Pause stays in Settings). The camera / hand-control status stays, and so does the footer (Photo, Passport,
    Settings), as it is: one row, so a compact form would save no height. */
 body.destination-flow :is(header.hud.top h1, #timebar, #clean-view, #mission-hud) { display: none !important; }
-/* A short landscape phone with the planetarium dock: the time pill would land on the dock's orbs (no free corner is
-   left between the header, the dock and its card), so it steps aside the same way while the dock is open, and so does
-   the clean-view button: its corner takes the camera preview, which would otherwise cut the card's column short
-   (the card's side lies under the header, so the preview's new corner costs it no height). */
-@media (orientation: landscape) and (max-height: 500px) and (max-width: 700px) {
-  body.picker-active:has(#destination-picker[data-dock="true"]) :is(#timebar, #clean-view) { display: none !important; }
+/* A phone on its side with the planetarium dock: the camera preview takes the top-right corner from the clean-view
+   button (which steps aside while the dock is open, as in the destination flow), because at the bottom it would cut the
+   card's column short; the card's side lies under the header, so the preview's new corner costs it no height.
+   Up to 700px wide the time pill would also land on the dock's orbs (no free corner is left between the header, the
+   dock and its card), so it steps aside too; wider, it keeps its place at the top centre. */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.picker-active:has(#destination-picker[data-dock="true"]) #clean-view { display: none !important; }
   body.picker-active:has(#destination-picker[data-dock="true"]) #preview { top: calc(12px + var(--sat)); bottom: auto; }
+}
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 700px) {
+  body.picker-active:has(#destination-picker[data-dock="true"]) #timebar { display: none !important; }
 }
 body.photo-mode #destination-picker, body.clean-view #destination-picker, body.photo-mode #picker-entry, body.clean-view #picker-entry { visibility: hidden; }
 
