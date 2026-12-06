@@ -555,26 +555,89 @@ test('planetarium keeps confirmation and launch fully visible at 320 pixels', as
   try {
     await shown(page);
     await page.locator(target('jezero')).click();
+    await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+    await frames(page, 3);
+    const checkFitsWithoutScroll = async (locator, label) => {
+      const scrollTop = await page.locator('.picker-card').evaluate((el) => el.scrollTop);
+      assert.equal(scrollTop, 0, `${label} should be visible without scrolling the card`);
+      const button = await locator.boundingBox();
+      const card = await page.locator('.picker-card').boundingBox();
+      assert.ok(button && card && button.y >= card.y - 0.5 && button.y + button.height <= card.y + card.height + 0.5,
+        `${label} should fit inside the visible card: ${JSON.stringify({ button, card })}`);
+    };
+    await checkFitsWithoutScroll(page.locator('.picker-inspect'), 'Inspect');
+    await checkFitsWithoutScroll(page.locator('.picker-plan'), 'Plan');
     await page.locator('.picker-plan').click();
     const action = page.locator('.picker-confirm');
-    const checkActionFits = async () => {
-      const button = await action.boundingBox();
-      const card = await page.locator('.picker-card').boundingBox();
-      assert.ok(button && card && button.y >= card.y && button.y + button.height <= card.y + card.height,
-        `Action should fit inside the card: ${JSON.stringify({ button, card })}`);
-    };
     await action.waitFor();
     await frames(page, 3);
-    await checkActionFits();
+    await checkFitsWithoutScroll(action, 'Confirm');
     await action.click();
     await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
     await frames(page, 3);
-    await checkActionFits();
+    await checkFitsWithoutScroll(action, 'Launch');
     assert.equal((await ui(page)).mode, 'baseView');
     assert.equal((await ui(page)).destination, 'jezero');
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
+  }
+});
+
+test('planetarium keeps Plan and Launch visible without scrolling in 844x390 landscape (EN / JA / MY)', async () => {
+  for (const lang of ['en', 'ja', 'my']) {
+    const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width: 844, height: 390, lang });
+    try {
+      await shown(page);
+      await page.locator(target('jezero')).click();
+      await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+      await frames(page, 4);
+
+      const checkVisibleInCard = async (locator, label) => {
+        const scrollTop = await page.locator('.picker-card').evaluate((el) => el.scrollTop);
+        assert.equal(scrollTop, 0, `${lang} ${label}: card must stay unscrolled`);
+        const button = await locator.boundingBox();
+        const card = await page.locator('.picker-card').boundingBox();
+        const dock = await page.locator('#destination-picker .picker-dock-surface').boundingBox();
+        assert.ok(button && card && button.y >= card.y - 0.5 && button.y + button.height <= card.y + card.height + 0.5
+          && button.y + button.height <= 390.5,
+          `${lang} ${label} must fit inside the visible card and viewport: ${JSON.stringify({ button, card })}`);
+        if (dock) {
+          const overlapsDock = card.x < dock.x + dock.width - 1 && dock.x < card.x + card.width - 1
+            && card.y < dock.y + dock.height - 1 && dock.y < card.y + card.height - 1;
+          assert.equal(overlapsDock, false, `${lang} ${label}: card must not overlap dock: ${JSON.stringify({ card, dock })}`);
+        }
+      };
+
+      const plan = page.locator('.picker-plan');
+      await checkVisibleInCard(plan, 'Plan');
+      await plan.click();
+      const action = page.locator('.picker-confirm');
+      await action.waitFor();
+      await frames(page, 4);
+      await checkVisibleInCard(action, 'Confirm');
+      await action.click();
+      await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
+      await frames(page, 4);
+      await checkVisibleInCard(action, 'Launch');
+
+      // Show webcam preview geometry: card must clear #preview and keep Launch visible without scrolling.
+      const preview = page.locator('#preview');
+      await preview.evaluate((el) => { el.hidden = false; });
+      await preview.waitFor({ state: 'visible' });
+      await frames(page, 12);
+      const cardBox = await page.locator('.picker-card').boundingBox();
+      const previewBox = await preview.boundingBox();
+      assert.ok(cardBox && previewBox && cardBox.y + cardBox.height <= previewBox.y - 8,
+        `${lang} Launch with preview: card must clear #preview: ${JSON.stringify({ cardBox, previewBox })}`);
+      await checkVisibleInCard(action, 'Launch (with preview)');
+
+      await action.click();
+      await page.waitForFunction(() => window.__app.modes.mode === 'launch');
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
   }
 });
 
