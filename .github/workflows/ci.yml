@@ -57,6 +57,25 @@ jobs:
         env:
           CAMERA_LIFECYCLE_ONLY: '^a really hidden tab holds no live camera track'
 
+  planetarium:
+    name: planetarium (browser, targeted studio suite)
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm run test:planetarium
+
   normal-map-wasm:
     name: native (rebuild normal-map WASM)
     runs-on: windows-2025

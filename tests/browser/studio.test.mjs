@@ -4,13 +4,20 @@
 // Dev server. State is read and hand frames are INJECTED through the dev-only window.__app (synthetic observations,
 // not a camera, not a hand). Desktop Chromium with the camera refused: nothing here is phone or real-hand evidence.
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, test as rawTest } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { warmUp } from './helpers/warmup.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+const only = process.env.STUDIO_ONLY !== undefined ? new RegExp(process.env.STUDIO_ONLY || '(?!)') : null;
+let selectedCases = 0;
+function test(name, fn) {
+  if (only && !only.test(name)) return;
+  selectedCases++;
+  return rawTest(name, fn);
+}
 let server, browser, url;
 before(async () => {
   server = await createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 0 } });
@@ -631,3 +638,7 @@ test('Tanegashima switcher restores base controls and opens the existing 3D laun
     await context.close();
   }
 });
+
+if (only && selectedCases === 0) {
+  throw new Error(`STUDIO_ONLY matched no tests (${only})`);
+}
