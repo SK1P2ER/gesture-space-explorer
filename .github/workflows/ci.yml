@@ -29,11 +29,17 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  smoke:
-    name: smoke (browser, production build)
+  # The smoke suite runs as parallel shards (SMOKE_SHARD=k/n, split by estimated time in smoke.test.mjs). To change
+  # the count, edit both lists below and the `n` in SMOKE_SHARD.
+  smoke-shard:
+    name: smoke ${{ matrix.shard }}/2 (browser, production build)
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,10 +58,24 @@ jobs:
       - run: npm run test:smoke
         env:
           SMOKE_PREVIEW: '1'
+          SMOKE_SHARD: ${{ matrix.shard }}/2
 
-      - run: npm run test:camera-lifecycle
+      - if: matrix.shard == 1
+        run: npm run test:camera-lifecycle
         env:
           CAMERA_LIFECYCLE_ONLY: '^a really hidden tab holds no live camera track'
+
+  # One stable check name over every shard (fails unless all of them passed), for branch protection.
+  smoke:
+    name: smoke (browser, production build)
+    needs: smoke-shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "smoke shards: ${{ needs.smoke-shard.result }}"
+          test "${{ needs.smoke-shard.result }}" = success
 
   planetarium:
     name: planetarium (browser, targeted studio suite)
