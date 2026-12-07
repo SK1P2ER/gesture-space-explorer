@@ -122,6 +122,18 @@ async function open(path, { width = 1280, height = 800, lang = 'en' } = {}) {
   return { context, page, errors };
 }
 const frames = (page, n = 20) => page.evaluate((n) => new Promise((done) => { let i = 0; const f = () => (++i >= n ? done() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+/** The app's textures have loaded: the header's loading row, which makes the header taller, is gone. */
+const loaded = (page) => page.waitForFunction(() => document.querySelector('#loading')?.hidden !== false);
+/**
+ * Shows the camera preview's production geometry (no webcam), then waits for the picker's next layout and a frame to
+ * paint it. The picker lays out again when a page element it keeps clear of changes size (a ResizeObserver; the
+ * preview gets a box), and every layout reads the page as it is then: the first one after the change is its answer.
+ */
+const showPreview = async (page) => {
+  const before = await page.evaluate(() => { document.querySelector('#preview').hidden = false; return window.__app.picker.view.layoutGeneration; });
+  await page.waitForFunction((g) => window.__app.picker.view.layoutGeneration > g, before);
+  await frames(page, 1);
+};
 /** Which WebGL contexts drew during n frames (true / false per canvas). */
 const drew = async (page, n = 20) => { await frames(page, 3); await page.evaluate(() => window.__drawsReset()); await frames(page, n); return page.evaluate(() => Object.fromEntries(Object.entries(window.__draws()).map(([k, v]) => [k, v > 0]))); };
 const entryShown = (page) => page.waitForFunction(() => window.__app.picker && !document.querySelector('#picker-entry').hidden);
@@ -714,8 +726,8 @@ test('planetarium shows the 👍 hold-to-launch hint and the whole route in 844x
         await thumbFor(page, 600);
         await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
         await showHand(page); // released: the steady instruction shows
-        if (preview) await page.locator('#preview').evaluate((el) => { el.hidden = false; });
-        await frames(page, 12);
+        if (preview) await showPreview(page);
+        else await frames(page, 12);
         const m = await page.evaluate(() => {
           const q = (s) => document.querySelector(`#destination-picker ${s}`);
           const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
@@ -782,9 +794,7 @@ test('planetarium keeps dock CTAs apart while the short-landscape card overflows
       await shown(page);
       await page.locator(target('jezero')).click();
       await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
-      await page.locator('#preview').evaluate((el) => { el.hidden = false; });
-      await page.locator('#preview').waitFor({ state: 'visible' });
-      await frames(page, 12);
+      await showPreview(page);
       const where = `${width}x${height} ${lang}`;
       const problems = await check(page, `${where} select`, ['inspect', 'plan']);
       // A DOM click: with the bug, another CTA may sit on top of Plan and a pointer click would wait for it.
@@ -851,8 +861,10 @@ test('planetarium gives a short landscape phone the whole side card, with or wit
       await shown(page);
       await page.locator(target('jezero')).click();
       await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
-      if (preview) await page.locator('#preview').evaluate((el) => { el.hidden = false; });
-      await frames(page, 12);
+      // The header's loading row takes the card's height while it lasts (a Burmese card at 740x340 then hides 30px).
+      await loaded(page);
+      if (preview) await showPreview(page);
+      else await frames(page, 12);
       const where = `${width}x${height} ${lang}${preview ? ' with preview' : ''}`;
       const problems = check(await measure(page), `${where} select`, ['inspect', 'plan'], rowScrolls);
       await page.locator('#destination-picker .picker-plan').evaluate((el) => el.click());
@@ -916,9 +928,7 @@ test('planetarium keeps Plan and Launch visible without scrolling in 844x390 lan
 
       // Show webcam preview geometry: card must clear #preview and keep Launch visible without scrolling.
       const preview = page.locator('#preview');
-      await preview.evaluate((el) => { el.hidden = false; });
-      await preview.waitFor({ state: 'visible' });
-      await frames(page, 12);
+      await showPreview(page);
       const cardBox = await page.locator('.picker-card').boundingBox();
       const previewBox = await preview.boundingBox();
       // The preview takes the top-right corner while the dock is open (destinationPicker.css): clear of it, by 8px.
@@ -947,9 +957,7 @@ test('Jezero Planetarium offers a base return and clears the webcam preview', as
 
     const preview = page.locator('#preview');
     // Show the production preview geometry without opening a webcam.
-    await preview.evaluate((element) => { element.hidden = false; });
-    await preview.waitFor({ state: 'visible' });
-    await frames(page, 20);
+    await showPreview(page);
     const cardBox = await page.locator('#destination-picker .picker-card').boundingBox();
     const previewBox = await preview.boundingBox();
     assert.ok(cardBox && previewBox && cardBox.y + cardBox.height <= previewBox.y - 8,
