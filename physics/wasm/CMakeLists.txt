@@ -84,13 +84,14 @@ block(PROPAGATE joltphysics_SOURCE_DIR)
     unset(BUILD_SHARED_LIBS CACHE)
   endif()
   # Jolt writes some of these to the cache itself, and build dirs configured
-  # before #38 still hold the ones we used to FORCE. Drop them all, so the check
-  # above only ever sees values passed with -D. This project is always the
-  # top-level one: a parent's entry and a stale one look the same in the cache,
-  # so keeping a parent's would need an explicit signal from that parent.
-  foreach(name IN LISTS GSE_JOLT_OPTIONS)
-    unset(${name} CACHE)
-  endforeach()
+  # before #38 still hold the ones we used to FORCE. Drop them at the top
+  # level, so the check above only ever sees values passed with -D. When
+  # embedded, preserve matching cache entries owned by the parent project.
+  if(PROJECT_IS_TOP_LEVEL)
+    foreach(name IN LISTS GSE_JOLT_OPTIONS)
+      unset(${name} CACHE)
+    endforeach()
+  endif()
 endblock()
 execute_process(
   COMMAND "${GIT_EXECUTABLE}" -C "${joltphysics_SOURCE_DIR}" rev-parse HEAD
