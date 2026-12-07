@@ -17,7 +17,10 @@ import { warmUp } from './helpers/warmup.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const ENGINE = process.env.ENGINE || 'chromium';
 assert.ok(['chromium', 'firefox', 'webkit'].includes(ENGINE), `ENGINE must be chromium, firefox or webkit, not ${ENGINE}`);
-const engine = { launch: (options) => playwright[ENGINE].launch({ ...options, executablePath: process.env.ENGINE_PATH || undefined }) };
+// Firefox blocklists a GPU-less CI runner's software GL ("AllowWebgl2:false restricts context creation on this
+// system"), so the app gets no WebGL context at all: force it on, as the GPU a phone has would allow.
+const firefoxUserPrefs = ENGINE === 'firefox' ? { 'webgl.force-enabled': true } : undefined;
+const engine = { launch: (options) => playwright[ENGINE].launch({ ...options, firefoxUserPrefs, executablePath: process.env.ENGINE_PATH || undefined }) };
 const only = process.env.STUDIO_ONLY !== undefined ? new RegExp(process.env.STUDIO_ONLY || '(?!)') : null;
 let selectedCases = 0;
 // FAIL_SCREENSHOTS=<dir> (CI): every page is photographed as its context closes, which the tests do in finally, so
@@ -146,6 +149,25 @@ const showPreview = async (page) => {
 /** Which WebGL contexts drew during n frames (true / false per canvas). */
 const drew = async (page, n = 20) => { await frames(page, 3); await page.evaluate(() => window.__drawsReset()); await frames(page, n); return page.evaluate(() => Object.fromEntries(Object.entries(window.__draws()).map(([k, v]) => [k, v > 0]))); };
 const entryShown = (page) => page.waitForFunction(() => window.__app.picker && !document.querySelector('#picker-entry').hidden);
+/**
+ * Waits until the element is visible and its box has stayed put for `n` frames, so a click lands on it. A page that
+ * is still loading moves things: the header's loading row going away shifts the header's buttons and the dock.
+ */
+const steady = async (page, selector, n = 3) => {
+  const still = await page.locator(selector).evaluate((e, n) => new Promise((done) => {
+    const box = () => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(); };
+    const visible = () => e.checkVisibility?.({ visibilityProperty: true }) ?? getComputedStyle(e).visibility === 'visible';
+    let last = box(), same = 0, left = 600;
+    const tick = () => {
+      const now = box();
+      same = now === last && visible() && e.getClientRects().length > 0 ? same + 1 : 0;
+      last = now;
+      if (same >= n) done(true); else if (--left <= 0) done(false); else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }), n);
+  assert.ok(still, `${selector} never stayed visible and still for ${n} frames`);
+};
 const shown = (page) => page.waitForFunction(() => window.__app.picker && !document.querySelector('#destination-picker').hidden && window.__app.picker.view.currentTargets.length > 0);
 const openStudio = async (page) => { await entryShown(page); await page.locator('#picker-open').click(); await shown(page); await frames(page, 6); };
 const target = (id) => `#destination-picker .picker-target[data-base="${id}"]`;
@@ -493,10 +515,12 @@ test('planetarium previews Mars and inspects Jezero over the live scene without 
   const { context, page, errors } = await open('/?flags=planetarium&lang=my', { width: 1280, height: 800 });
   try {
     await shown(page);
+    await loaded(page);
     assert.equal(await page.locator('body').evaluate((b) => b.classList.contains('planetarium')), true);
     assert.equal((await ui(page)).orbsIn, 'system');
     assert.equal((await ui(page)).base, 'cape');
     assert.equal(await page.evaluate(() => window.__cameraRequests), 0, 'camera is opt-in');
+    await steady(page, '#hand-control');
     await page.locator('#hand-control').click();
     await page.waitForFunction(() => window.__cameraRequests === 1 && document.querySelector('#status').dataset.kind === 'keyboard')
       .catch(async (error) => {
@@ -924,6 +948,8 @@ test('planetarium keeps Plan and Launch visible without scrolling in 844x390 lan
     const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width: 844, height: 390, lang });
     try {
       await shown(page);
+      await loaded(page);
+      await steady(page, target('jezero'));
       await page.locator(target('jezero')).click();
       await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
       await frames(page, 4);
