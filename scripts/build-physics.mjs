@@ -7,8 +7,10 @@ import { join, resolve } from 'node:path';
 const root = resolve('.');
 const mode = process.argv[2];
 if (mode !== 'wasm' && mode !== 'native') {
-  throw new Error('Usage: node scripts/build-physics.mjs <wasm|native>');
+  throw new Error('Usage: node scripts/build-physics.mjs <wasm|native> [cmake-configure-args...]');
 }
+const rawExtraArgs = process.argv.slice(3);
+const extraConfigureArgs = rawExtraArgs[0] === '--' ? rawExtraArgs.slice(1) : rawExtraArgs;
 
 const workspaceId = createHash('sha256').update(root).digest('hex').slice(0, 12);
 const buildDir = process.env.GSE_PHYSICS_BUILD_DIR
@@ -42,6 +44,7 @@ if (mode === 'wasm') {
     configure.push(`-DCMAKE_CROSSCOMPILING_EMULATOR=${process.env.EMSDK_NODE}`);
   }
 }
+configure.push(...extraConfigureArgs);
 run('cmake', configure);
 run('cmake', ['--build', buildDir, '--config', 'Release', '--parallel', '2']);
 

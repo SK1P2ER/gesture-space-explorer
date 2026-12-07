@@ -14,6 +14,48 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Scope heavy C++/WASM/Windows jobs on pull requests while always running everything
+  # on pushes to main/hotfix branches. Fails open (runs all) if the diff cannot be read.
+  changes:
+    name: changes (scope heavy C++ jobs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      native: ${{ steps.filter.outputs.native }}
+      physics: ${{ steps.filter.outputs.physics }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+      - id: filter
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+            echo "physics=true" >> "$GITHUB_OUTPUT"
+            echo "Event ${{ github.event_name }}: running all native and physics jobs."
+            exit 0
+          fi
+          if ! CHANGED="$(git diff --name-only HEAD^1 HEAD 2>/dev/null)"; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+            echo "physics=true" >> "$GITHUB_OUTPUT"
+            echo "Could not compute PR diff: falling back to running all native and physics jobs."
+            exit 0
+          fi
+          echo "Changed files:"
+          echo "$CHANGED"
+          if echo "$CHANGED" | grep -Eq '^(native/|public/native/|src/native/|scripts/build-native\.mjs|tests/(nativeNormalMap|normalMapAsync)\.test\.ts|\.github/workflows/ci\.yml$|package\.json$|\.node-version$)'; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native=false" >> "$GITHUB_OUTPUT"
+          fi
+          if echo "$CHANGED" | grep -Eq '^(physics/|src/physics/|scripts/build-physics\.mjs|tests/physics|\.github/workflows/ci\.yml$|package\.json$|\.node-version$)'; then
+            echo "physics=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "physics=false" >> "$GITHUB_OUTPUT"
+          fi
+
   check:
     name: check (typecheck, unit tests, build)
     runs-on: ubuntu-latest
@@ -28,6 +70,12 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-build
+          path: dist
+          retention-days: 1
+          if-no-files-found: error
 
   # The smoke suite runs as parallel shards (SMOKE_SHARD=k/n, split by estimated time in smoke.test.mjs). To change
   # the count, edit both lists below and the `n` in SMOKE_SHARD.
@@ -47,7 +95,10 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist-build
+          path: dist
       # Chromium for the pinned playwright-core, with the system libraries it needs.
       - uses: actions/cache@v4
         with:
@@ -98,6 +149,8 @@ jobs:
 
   normal-map-wasm:
     name: native (rebuild normal-map WASM)
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
     runs-on: windows-2025
     timeout-minutes: 15
     env:
@@ -161,10 +214,13 @@ jobs:
         with:
           name: normal-map-wasm
           path: public/native/normal-map-v1.wasm
+          retention-days: 5
           if-no-files-found: error
 
   physics-wasm:
     name: physics (Emscripten/Jolt integration)
+    needs: changes
+    if: needs.changes.outputs.physics == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -177,17 +233,24 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: physics/.cache/wasm
-          key: physics-wasm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('physics/wasm/.emsdk-version', 'scripts/build-physics.mjs') }}-${{ hashFiles('physics/wasm/CMakeLists.txt', 'physics/wasm/*.cpp', 'physics/wasm/*.hpp') }}
+          key: physics-wasm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('physics/wasm/.emsdk-version', 'scripts/build-physics.mjs') }}-${{ hashFiles('physics/wasm/CMakeLists.txt', 'physics/wasm/*.cpp', 'physics/wasm/*.hpp') }}
           restore-keys: |
-            physics-wasm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('physics/wasm/.emsdk-version', 'scripts/build-physics.mjs') }}-
+            physics-wasm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('physics/wasm/.emsdk-version', 'scripts/build-physics.mjs') }}-
+      - name: Cache Emscripten SDK
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/emsdk
+          key: emsdk-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('physics/wasm/.emsdk-version') }}
       - name: Build and test the Emscripten module
         shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build
           EMSDK_VERSION="$(cat physics/wasm/.emsdk-version)"
-          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
-          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          if [ ! -x "$RUNNER_TEMP/emsdk/emsdk" ]; then
+            git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+            "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          fi
           "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           npm run physics:test
@@ -200,6 +263,7 @@ jobs:
           path: |
             public/physics/gse_physics.js
             public/physics/gse_physics.wasm
+          retention-days: 5
           if-no-files-found: error
 
   physics-wasm-consumer:
@@ -218,3 +282,101 @@ jobs:
           path: ${{ runner.temp }}/jolt-physics-wasm
       - name: Run the downloaded physics module with Node.js
         run: node tests/physicsWasm.integration.mjs "$RUNNER_TEMP/jolt-physics-wasm"
+
+  physics-native:
+    name: physics (native C++ smoke, ${{ matrix.label }})
+    needs: changes
+    if: needs.changes.outputs.physics == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux
+            os: ubuntu-latest
+          - label: windows-msvc
+            os: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache@v4
+        with:
+          path: physics/.cache/native
+          key: physics-native-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-physics.mjs', 'physics/wasm/CMakeLists.txt', 'physics/wasm/*.cpp', 'physics/wasm/*.hpp') }}
+          restore-keys: |
+            physics-native-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-physics.mjs') }}-
+      - name: Install Ninja
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+      - name: Build and test native physics (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          npm run physics:native:test
+          node tests/physicsCmake.integration.mjs "$GSE_PHYSICS_BUILD_DIR/native"
+        env:
+          GSE_PHYSICS_BUILD_DIR: ${{ github.workspace }}/physics/.cache
+      - name: Build and test native physics (Windows MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'MSVC not found' }
+          $batch = Join-Path $env:RUNNER_TEMP 'physics-native.cmd'
+          @"
+          @echo off
+          call "$vs\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          call npm run physics:native:test
+          if errorlevel 1 exit /b 1
+          node tests/physicsCmake.integration.mjs "%GSE_PHYSICS_BUILD_DIR%\native"
+          exit /b %errorlevel%
+          "@ | Set-Content -LiteralPath $batch -Encoding ascii
+          & cmd.exe /d /c $batch
+          exit $LASTEXITCODE
+        env:
+          GSE_PHYSICS_BUILD_DIR: ${{ github.workspace }}/physics/.cache
+
+  # One stable check name over every C++/WASM job (passes when skipped on non-C++ PRs,
+  # fails if any required job fails or is cancelled), for branch protection.
+  native-and-physics:
+    name: native & physics (gate)
+    needs: [changes, normal-map-wasm, physics-wasm, physics-wasm-consumer, physics-native]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          for res in \
+            "${{ needs.changes.result }}" \
+            "${{ needs.normal-map-wasm.result }}" \
+            "${{ needs.physics-wasm.result }}" \
+            "${{ needs.physics-wasm-consumer.result }}" \
+            "${{ needs.physics-native.result }}"; do
+            case "$res" in
+              success|skipped) ;;
+              *) echo "Failed or cancelled C++/WASM dependency: $res"; exit 1 ;;
+            esac
+          done
+          if [ "${{ needs.changes.outputs.native }}" = "true" ] && [ "${{ needs.normal-map-wasm.result }}" != "success" ]; then
+            echo "normal-map-wasm was required but finished with: ${{ needs.normal-map-wasm.result }}"
+            exit 1
+          fi
+          if [ "${{ needs.changes.outputs.physics }}" = "true" ]; then
+            for req in \
+              "${{ needs.physics-wasm.result }}" \
+              "${{ needs.physics-wasm-consumer.result }}" \
+              "${{ needs.physics-native.result }}"; do
+              if [ "$req" != "success" ]; then
+                echo "physics job was required but finished with: $req"
+                exit 1
+              fi
+            done
+          fi
