@@ -110,6 +110,9 @@ async function open(path, { width = 1280, height = 800, lang = 'en' } = {}) {
     window.__listeners = () => ({ ...listeners });
   }, lang);
   const page = await context.newPage();
+  // The front page is the visible one. A hand-control session that starts on a hidden page stops at once, without
+  // asking for the camera (tracking.ts), and headless WebKit on Linux may not count a new page as shown.
+  await page.bringToFront();
   page.setDefaultTimeout(60000);
   // LATIN_FONT=<family>: draw the Latin text and spaces in that font, as a platform whose system-ui it is would (Burmese
   // stays in the self-hosted Noto Sans Myanmar): LATIN_FONT=Roboto is CI's phone font; LATIN_FONT=Verdana is close to the
@@ -526,9 +529,16 @@ test('planetarium previews Mars and inspects Jezero over the live scene without 
       .catch(async (error) => {
         // Which half did not happen, and whether the app could have asked for the camera at all. A new error: the test
         // runner prints a Playwright error's stack, which keeps the message it was made with.
-        const state = await page.evaluate(() => ({ cameraRequests: window.__cameraRequests,
-          status: document.querySelector('#status').dataset.kind, secure: isSecureContext,
-          getUserMedia: typeof navigator.mediaDevices?.getUserMedia }));
+        const state = await page.evaluate(() => {
+          const button = document.querySelector('#hand-control'), r = button?.getBoundingClientRect();
+          return { cameraRequests: window.__cameraRequests,
+            status: document.querySelector('#status').dataset.kind, secure: isSecureContext,
+            getUserMedia: typeof navigator.mediaDevices?.getUserMedia,
+            visibilityState: document.visibilityState, hasFocus: document.hasFocus(),
+            handControl: button && { hidden: button.hidden, visibility: getComputedStyle(button).visibility,
+              box: [r.x, r.y, r.width, r.height].map(Math.round),
+              atCentre: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('#hand-control') === button } };
+        });
         throw new Error(`${error.message}\n${JSON.stringify(state)}`, { cause: error });
       });
     const before = await pose(page, 'rig');

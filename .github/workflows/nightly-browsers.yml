@@ -54,11 +54,17 @@ jobs:
           fc-cache -f
           fc-match sans-serif
           fc-match system-ui
-      - run: npm run test:planetarium
+      # Firefox found no GL driver on the runner ("Exhausted GL driver options"): Mesa's software GL, under a
+      # virtual display.
+      - name: Software GL and a virtual display (Firefox)
+        if: matrix.engine == 'firefox'
+        run: sudo apt-get install -y --no-install-recommends libegl1 libgl1-mesa-dri xvfb
+      - run: ${{ matrix.engine == 'firefox' && 'xvfb-run -a ' || '' }}npm run test:planetarium
         env:
           ENGINE: ${{ matrix.engine }}
           FAIL_SCREENSHOTS: test-results/planetarium-${{ matrix.engine }}
           EXPECT_SYSTEM_UI: Roboto
+          LIBGL_ALWAYS_SOFTWARE: ${{ matrix.engine == 'firefox' && '1' || '' }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
