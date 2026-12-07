@@ -2,14 +2,39 @@
 //   node --test --test-concurrency=1 tests/browser/destination-picker.test.mjs
 // Dev server (state is read and hand frames are INJECTED through the dev-only window.__app: synthetic observations,
 // not a camera). Chromium, camera refused, a fresh browser profile per test.
+//   DP_SHARD=1/3 ... runs one of n shards (as CI does); unset, every case runs
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, test as rawTest } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { warmUp } from './helpers/warmup.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+
+// DP_SHARD=k/n runs the k-th of n shards (CI runs them as parallel jobs); unset, every case runs. Every case is
+// registered first, then dealt longest first to the shard with the least estimated time so far, and each shard runs
+// its cases in file order. Estimates (seconds) are CI's, from a run on 2026-12-07 (cases that failed there: from local
+// time); any other case counts as 10.
+const SLOW_CASES = [
+  ['phone landscape', 300], ['flag on, destination', 165], ['flag on, ground', 110], ['confirmation card:', 105],
+  ['flag on, screen 1: one', 100], ['flag on, Guided: the', 100], ['restored design:', 95], ['passport stamp', 100],
+  ['flag on: Back,', 65], ['flag on, pending', 50], ['flag on: the Travel', 45], ['countdown cancellation', 45],
+  ['Tanegashima picker', 40], ['flag on, screen 1: a held', 40], ['flag on: touch', 40], ['flag on, Tanegashima', 40],
+  ['flag on, keyboard: focus', 35], ['flag on: the Enter-release', 35], ['flag on: where', 35],
+  ['flag on: a countdown', 35], ['flag on: after', 35], ['flag on: an', 35], ['Tanegashima ground link: tracking', 30],
+  ['phone boarding', 30], ['flag on: 👍', 30], ['flag on, keyboard on', 30], ['flag on, Guided: destination', 30],
+  ['Milky Way:', 30], ['Tanegashima ground link: keyboard', 25], ['flag on, Details', 25], ['flag on: a Confirm', 25],
+  ['flag on, Guided destination', 25], ['flag on: "All', 25], ['flag on, screen 2: 👆', 20],
+  ['flag on, keyboard: Enter', 20], ['regular Tanegashima', 20],
+];
+const shardSpec = process.env.DP_SHARD?.match(/^(\d+)\/(\d+)$/);
+if (process.env.DP_SHARD && !(shardSpec && +shardSpec[1] >= 1 && +shardSpec[1] <= +shardSpec[2])) {
+  throw new Error(`DP_SHARD must look like 1/4, got ${process.env.DP_SHARD}`);
+}
+const cases = [];
+function test(name, fn) { cases.push({ name, fn, seconds: SLOW_CASES.find(([prefix]) => name.startsWith(prefix))?.[1] ?? 10 }); }
+
 let server, browser, url;
 before(async () => {
   server = await createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 0 } });
@@ -103,6 +128,19 @@ const guidedOwesWithThumb = (page) => page.evaluate(() => {
   a.gestures.lastObs = { pose: 'fist', thumbsUp: true, center: { x: 0.5, y: 0.5 }, fingers: { thumb: true, index: false, middle: false, ring: false, pinky: false } };
   a.trackingFrame(a.__t);
   return a.guided.holdWaitingRelease;
+});
+/**
+ * Guided's 👍 hold progress, read in the task of one more INJECTED 👍 frame. holdProgress only counts a hand seen within
+ * the last second of real time (performance.now()), and on a slow machine (CI's software GL) the frames that follow a
+ * feed can take longer than that: read later, it is 0 however long the 👍 was held.
+ */
+const guidedHoldWithThumb = (page) => page.evaluate(() => {
+  const a = window.__app;
+  a.__t += 50;
+  a.gestures.ui = { pose: 'fist', action: null, pointer: null, hoverId: null, progress: 0 };
+  a.gestures.lastObs = { pose: 'fist', thumbsUp: true, center: { x: 0.5, y: 0.5 }, fingers: { thumb: true, index: false, middle: false, ring: false, pinky: false } };
+  a.trackingFrame(a.__t);
+  return a.guided.holdProgress;
 });
 /**
  * Keeps injecting 👍 frames, 50 ms apart, until the screen's action completes (free: screen 2's Confirm; Guided: its
@@ -1551,8 +1589,8 @@ test('flag on, Guided: destination changed mid-hold (tap, Enter on a label, the 
   const partialHoldOn = async (id) => {
     await chooseBy.tap(page, id);
     await showHand(page);
-    await thumbFor(page, 300);
-    const p = await page.evaluate(() => window.__app.guided.holdProgress);
+    await thumbFor(page, 250);
+    const p = await guidedHoldWithThumb(page); // the 7th frame of 👍: 300 ms held
     assert.ok(p > 0.5 && p < 1, `Guided's partial hold is at ${p}`);
   };
   const keepsWaiting = async (route, to) => {
@@ -1617,8 +1655,8 @@ test('flag off, Guided\'s own destination buttons: a change mid-hold launches no
   const pick = (k) => page.evaluate((i) => { const b = window.__app.guided.destinations.querySelectorAll('button')[i]; b.click(); return window.__app.guided.session.destination; }, k);
   await pick(0);
   await release(page);
-  await thumbFor(page, 300);
-  assert.ok(await page.evaluate(() => window.__app.guided.holdProgress) > 0.5);
+  await thumbFor(page, 250);
+  assert.ok(await guidedHoldWithThumb(page) > 0.5); // the 7th frame of 👍: 300 ms held
   await page.waitForTimeout(100); // the card re-renders its buttons
   const to = await pick(1);
   await thumbFor(page, 2000);
@@ -1825,56 +1863,127 @@ test('phone landscape (844×390), EN/JA/MY, every destination: Back, the destina
   assert.deepEqual(problems, []);
 });
 
+/**
+ * Holds the page's timers of the given delays (ms) until the test fires them: window.__fireTimers(ms) runs those due
+ * and returns how many. The new-stamp toast comes 1.6 s after arrival (mission.ts stampPassport), and a shown toast
+ * stays retainable for 1.25 s (main.ts showPassportStampToast); they are the app's only timers of those lengths. Which
+ * comes first, the toast or the picker, is what the passport case tests, and a slow machine (CI's software GL) can
+ * take longer than 1.6 s just to load the page: so the test, not the clock, decides.
+ */
+const holdTimers = (...delays) => (context) => context.addInitScript((delays) => {
+  const set = window.setTimeout, held = [];
+  window.setTimeout = function (fn, ms, ...args) {
+    if (delays.includes(ms) && typeof fn === 'function') { held.push({ ms, run: () => fn(...args) }); return 0; }
+    return set.call(window, fn, ms, ...args);
+  };
+  window.__fireTimers = (ms) => {
+    const due = held.filter((h) => h.ms === ms);
+    for (const h of due) held.splice(held.indexOf(h), 1);
+    for (const h of due) h.run();
+    return due.length;
+  };
+}, delays);
+/**
+ * The ground spaceport is ready and the picker's entry shows. The app gives the ground scene 20 s to load, then keeps
+ * the Earth map (status 'failed'): that ends the wait at once, and the failure says which it was.
+ */
+const groundReady = async (page) => {
+  const state = () => page.evaluate(() => {
+    const s = window.__app.localSpaceport;
+    return { status: s.status, active: s.active, entry: !document.querySelector('#picker-entry').hidden, mode: window.__app.modes.mode, loading: document.querySelector('#loading')?.hidden === false };
+  });
+  await page.waitForFunction(() => {
+    const s = window.__app.localSpaceport;
+    return s.status === 'failed' || (s.active && !document.querySelector('#picker-entry').hidden);
+  }, null, { timeout: 60000 }).catch(async (error) => { throw new Error(`${error.message}\n${JSON.stringify(await state())}`, { cause: error }); });
+  const now = await state();
+  assert.ok(now.active && now.entry, `the ground spaceport is not ready: ${JSON.stringify(now)}`);
+};
+/** Runs several open() hooks (beforeGoto) in turn. */
+const hooks = (...all) => async (context) => { for (const hook of all) await hook(context); };
+/**
+ * Records every toast #gesture-flash shows (window.__flashes, its text each time). A toast stays 1.2 s (gestureHud
+ * FLASH_MS), and a check that polls once a frame can miss it on CI's software GL, where one frame of the ground view
+ * can take longer than that. flash() takes the "show" class off and puts it back: each time it comes back is a toast.
+ */
+const recordFlashes = (context) => context.addInitScript(() => {
+  window.__flashes = [];
+  document.addEventListener('DOMContentLoaded', () => {
+    const el = document.querySelector('#gesture-flash');
+    new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.attributeName === 'class' && !(r.oldValue ?? '').split(' ').includes('show') && el.classList.contains('show')) window.__flashes.push(el.textContent);
+      }
+    }).observe(el, { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+  });
+});
+/** How many recorded toasts include text ('' counts every toast). */
+const flashCount = (page, text) => page.evaluate((t) => window.__flashes.filter((f) => f.includes(t)).length, text);
+/** Waits until n recorded toasts include text; on a timeout, says which toasts there were and where the app was. */
+const untilFlash = (page, text, n, timeout = 5000) => page.waitForFunction(({ t, n }) => window.__flashes.filter((f) => f.includes(t)).length >= n, { t: text, n }, { timeout })
+  .catch(async (error) => {
+    const state = await page.evaluate(() => ({ flashes: window.__flashes, screen: window.__app.flow.screen, mode: window.__app.modes.mode,
+      spaceport: window.__app.localSpaceport.status, flashHidden: document.querySelector('#gesture-flash').hidden }));
+    throw new Error(`${error.message}\nwanted ${n} toast(s) with "${text}": ${JSON.stringify(state)}`, { cause: error });
+  });
 test('passport stamp toast is deferred while picker is open (both timing orders, quick close, and direct launch)', async () => {
   // Timing order A: picker opens BEFORE the 1.6 s stamp timer fires -> held until Back returns to ground view.
   {
-    const { context, page, errors } = await open('/?site=ground&base=tanegashima&lang=en', { width: 390, height: 844 });
+    const { context, page, errors } = await open('/?site=ground&base=tanegashima&lang=en', { width: 390, height: 844 }, 'reduce', hooks(holdTimers(1600), recordFlashes));
     try {
-      await page.waitForFunction(() => window.__app.localSpaceport.active && !document.querySelector('#picker-entry').hidden, null, { timeout: 60000 });
+      await groundReady(page);
       await openFlow(page);
       // Passport stamp is already saved immediately even though toast is deferred.
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('gse.passport') || '{}'));
       assert.ok(saved.cape, `Tanegashima stamp saved immediately: ${JSON.stringify(saved)}`);
-      // Wait past the 1.6 s timer while picker stays open -> #gesture-flash must stay hidden!
-      await page.waitForTimeout(2100);
+      // The 1.6 s stamp timer fires while the picker stays open -> #gesture-flash must stay hidden!
+      assert.equal(await page.evaluate(() => window.__fireTimers(1600)), 1, 'one stamp toast was due');
+      await nextFrame(page);
       assert.equal(await page.evaluate(() => document.querySelector('#gesture-flash').hidden), true, 'stamp toast stayed hidden while picker was open');
+      assert.equal(await flashCount(page, 'Tanegashima'), 0, 'no stamp toast was shown while the picker was open');
       // Close picker -> deferred stamp toast appears once on return!
       await page.locator('#destination-picker .picker-back').click();
-      await page.waitForFunction(() => !document.querySelector('#gesture-flash').hidden && document.querySelector('#gesture-flash').textContent.includes('Tanegashima'), null, { timeout: 5000 });
+      await untilFlash(page, 'Tanegashima', 1);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
   // Timing order B: stamp toast is ALREADY visible when picker opens -> cleared immediately and retained until return.
+  // Its 1.25 s retain timer is held too: the picker opens while the toast still counts as shown, however slow the click.
   {
-    const { context, page, errors } = await open('/?site=ground&base=tanegashima&lang=en', { width: 844, height: 390 });
+    const { context, page, errors } = await open('/?site=ground&base=tanegashima&lang=en', { width: 844, height: 390 }, 'reduce', hooks(holdTimers(1600, 1250), recordFlashes));
     try {
-      await page.waitForFunction(() => window.__app.localSpaceport.active && !document.querySelector('#picker-entry').hidden, null, { timeout: 60000 });
-      await page.waitForFunction(() => !document.querySelector('#gesture-flash').hidden && document.querySelector('#gesture-flash').textContent.includes('Tanegashima'), null, { timeout: 6000 });
+      await groundReady(page);
+      assert.equal(await page.evaluate(() => window.__fireTimers(1600)), 1, 'one stamp toast was due');
+      await untilFlash(page, 'Tanegashima', 1);
       await page.locator('#picker-open').click();
       await shown(page);
       assert.equal(await page.evaluate(() => document.querySelector('#gesture-flash').hidden), true, 'visible stamp toast cleared when picker opened');
       // Quick open/close returns and re-displays the retained stamp toast once.
       await page.locator('#destination-picker .picker-back').click();
-      await page.waitForFunction(() => !document.querySelector('#gesture-flash').hidden && document.querySelector('#gesture-flash').textContent.includes('Tanegashima'), null, { timeout: 5000 });
+      await untilFlash(page, 'Tanegashima', 2);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
   // Direct launch from confirmation: stamp toast stays hidden on select + confirm, then flushes once on launch.
   {
-    const { context, page, errors } = await open('/?site=ground&base=tanegashima&lang=my', { width: 390, height: 844 });
+    const { context, page, errors } = await open('/?site=ground&base=tanegashima&lang=my', { width: 390, height: 844 }, 'reduce', hooks(holdTimers(1600), recordFlashes));
     try {
-      await page.waitForFunction(() => window.__app.localSpaceport.active && !document.querySelector('#picker-entry').hidden, null, { timeout: 60000 });
+      await groundReady(page);
       await openFlow(page);
-      await page.waitForTimeout(2000);
+      assert.equal(await page.evaluate(() => window.__fireTimers(1600)), 1, 'one stamp toast was due');
+      await nextFrame(page);
       assert.equal(await page.evaluate(() => document.querySelector('#gesture-flash').hidden), true, 'stamp toast held on select');
+      assert.equal(await flashCount(page, 'Tanegashima'), 0, 'no stamp toast was shown on select');
       await page.locator('#destination-picker .picker-target[data-base="jezero"]').click();
       await nextFrame(page);
       await page.locator('#destination-picker .picker-confirm').click();
       await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
       assert.equal(await page.evaluate(() => document.querySelector('#gesture-flash').hidden), true, 'stamp toast held on confirm');
+      assert.equal(await flashCount(page, 'Tanegashima'), 0, 'no stamp toast was shown before launch');
+      const before = await flashCount(page, '');
       await page.locator('#destination-picker .picker-confirm').click();
       await page.waitForFunction(() => window.__app.modes.mode === 'launch');
-      await page.waitForFunction(() => !document.querySelector('#gesture-flash').hidden && document.querySelector('#gesture-flash').textContent.trim().length > 0, null, { timeout: 5000 });
+      await untilFlash(page, '', before + 1);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
@@ -1919,3 +2028,22 @@ test('regular Tanegashima URL (no flag): vehicle marker yields on overlap, retur
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
+
+// Every case is registered: deal them to the shards (the longest first, each to the least loaded) and run this
+// shard's in file order.
+const mine = new Set(cases);
+if (shardSpec) {
+  const loads = Array(+shardSpec[2]).fill(0), shards = loads.map(() => new Set());
+  for (const c of [...cases].sort((a, b) => b.seconds - a.seconds || cases.indexOf(a) - cases.indexOf(b))) {
+    const k = loads.indexOf(Math.min(...loads));
+    loads[k] += c.seconds;
+    shards[k].add(c);
+  }
+  mine.clear();
+  for (const c of shards[+shardSpec[1] - 1]) mine.add(c);
+}
+// A shard that selected nothing would pass without testing anything: more shards than cases, or a bad split.
+if (mine.size === 0) {
+  throw new Error(`destination-picker selected no tests (DP_SHARD=${process.env.DP_SHARD ?? 'unset'})`);
+}
+for (const c of cases) if (mine.has(c)) rawTest(c.name, c.fn);

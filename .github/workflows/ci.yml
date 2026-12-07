@@ -175,6 +175,60 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The 3D destination picker's own suite (tests/browser/destination-picker.test.mjs) on the dev server, beside smoke
+  # and planetarium after check. About 39 minutes in one job on this runner, so it runs as parallel shards
+  # (DP_SHARD=k/n, split by CI-measured time in the test file), each about as long as planetarium. To change the count,
+  # edit the list below and the `n` in DP_SHARD.
+  destination-picker-shard:
+    name: destination-picker ${{ matrix.shard }}/4 (browser, picker suite)
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npx playwright-core install --with-deps chromium
+      # The phone fonts of the planetarium job above (see the comment there).
+      - name: Use Roboto for system-ui and sans-serif
+        run: |
+          sudo apt-get install -y --no-install-recommends fonts-roboto
+          sudo tee /etc/fonts/conf.d/99-gse-roboto.conf > /dev/null <<'EOF'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <alias binding="strong"><family>sans-serif</family><prefer><family>Roboto</family></prefer></alias>
+            <alias binding="strong"><family>system-ui</family><prefer><family>Roboto</family></prefer></alias>
+          </fontconfig>
+          EOF
+          fc-cache -f
+      - run: npm run test:destination-picker
+        env:
+          DP_SHARD: ${{ matrix.shard }}/4
+
+  # One stable check name over every shard (fails unless all of them passed), for branch protection.
+  destination-picker:
+    name: destination-picker (browser, picker suite)
+    needs: destination-picker-shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "destination-picker shards: ${{ needs.destination-picker-shard.result }}"
+          test "${{ needs.destination-picker-shard.result }}" = success
+
   normal-map-wasm:
     name: native (rebuild normal-map WASM)
     needs: changes
