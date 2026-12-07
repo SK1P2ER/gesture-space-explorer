@@ -2,14 +2,49 @@
 //   node --test --test-concurrency=1 tests/browser/destination-picker.test.mjs
 // Dev server (state is read and hand frames are INJECTED through the dev-only window.__app: synthetic observations,
 // not a camera). Chromium, camera refused, a fresh browser profile per test.
+//   DP_SHARD=1/3 ... runs one of n shards (as CI does); unset, every case runs
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, test as rawTest } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { warmUp } from './helpers/warmup.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+
+// DP_SHARD=k/n runs the k-th of n shards (CI runs them as parallel jobs); unset, every case runs. Cases are dealt in
+// file order to the shard with the least estimated time so far, so the split only changes when this file does.
+// Estimates (seconds) for the slow cases, from CI where it measured them (else local time × 4.5); any other case
+// counts as 10.
+const SLOW_CASES = [
+  ['phone landscape (844×390),', 145], ['flag on, ground view: the', 110], ['flag on, screen 1: one launch', 105],
+  ['passport stamp toast is', 70], ['flag on: Back, the screen 1', 55], ['flag on, pending', 50],
+  ['flag on, screen 1: a held 👍', 45], ["flag on: the Travel tab's", 45], ['flag on: a countdown actually', 40],
+  ['flag on: after a reload a', 40], ['flag on: the Enter-release', 35], ['flag on: touch and keyboard', 35],
+  ['countdown cancellation before', 35], ['flag on, Tanegashima ground', 35], ['Tanegashima ground link: track', 30],
+  ['flag on, keyboard on screen', 30], ['flag on, keyboard: focus lost', 30], ['flag on: where the flow', 30],
+  ['Tanegashima picker cursor', 25], ['phone boarding pass: stable', 25], ['flag on: 👍 confirms on', 25],
+  ['flag on, keyboard: Enter on', 25], ['flag on: a Confirm the', 25], ['flag on, Guided destination', 25],
+  ['flag on: "All destinations"', 25], ['flag on, screen 1 on the', 25], ['flag on, destination changed', 25],
+  ['confirmation card: a', 25], ['flag on, screen 2: 👆', 20], ['flag on, Details dialog:', 20],
+  ['regular Tanegashima URL (no', 20],
+];
+const shardSpec = process.env.DP_SHARD?.match(/^(\d+)\/(\d+)$/);
+if (process.env.DP_SHARD && !(shardSpec && +shardSpec[1] >= 1 && +shardSpec[1] <= +shardSpec[2])) {
+  throw new Error(`DP_SHARD must look like 1/3, got ${process.env.DP_SHARD}`);
+}
+const shardLoads = shardSpec ? Array(+shardSpec[2]).fill(0) : null;
+let selectedCases = 0;
+function test(name, fn) {
+  if (shardLoads) {
+    const k = shardLoads.indexOf(Math.min(...shardLoads));
+    shardLoads[k] += SLOW_CASES.find(([prefix]) => name.startsWith(prefix))?.[1] ?? 10;
+    if (k !== +shardSpec[1] - 1) return;
+  }
+  selectedCases++;
+  return rawTest(name, fn);
+}
+
 let server, browser, url;
 before(async () => {
   server = await createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 0 } });
@@ -1919,3 +1954,8 @@ test('regular Tanegashima URL (no flag): vehicle marker yields on overlap, retur
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
+
+// A shard that selected nothing would pass without testing anything: more shards than cases, or a bad split.
+if (selectedCases === 0) {
+  throw new Error(`destination-picker selected no tests (DP_SHARD=${process.env.DP_SHARD ?? 'unset'})`);
+}
