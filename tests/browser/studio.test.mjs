@@ -188,6 +188,24 @@ const steady = async (page, selector, n = 3) => {
 const shown = (page) => page.waitForFunction(() => window.__app.picker && !document.querySelector('#destination-picker').hidden && window.__app.picker.view.currentTargets.length > 0);
 const openStudio = async (page) => { await entryShown(page); await page.locator('#picker-open').click(); await shown(page); await frames(page, 6); };
 const target = (id) => `#destination-picker .picker-target[data-base="${id}"]`;
+/**
+ * Taps a destination and waits for its preview. First the page loads and the orb stays put, since the loading row going
+ * away moves the dock (a tap aimed before that lands where the orb was). If the preview never comes, the error says
+ * which case it was, the presses and clicks the page received, the flow's screen and generation, and the loading row.
+ */
+const tapTarget = async (page, id, where) => {
+  await loaded(page);
+  await steady(page, target(id));
+  await page.locator(target(id)).click();
+  await page.waitForFunction((id) => window.__app.flow.preview === id, id).catch(async (error) => {
+    const state = await page.evaluate(() => {
+      const flow = window.__app.flow, loading = document.querySelector('#loading');
+      return { input: window.__input.slice(-10), screen: flow.screen, preview: flow.preview, generation: flow.generation,
+        loading: loading && { hidden: loading.hidden, text: loading.textContent.trim().slice(0, 60) } };
+    });
+    throw new Error(`${where}: ${id} never became the preview\n${error.message}\n${JSON.stringify(state)}`, { cause: error });
+  });
+};
 const pose = (page, which) => page.evaluate((which) => { const a = window.__app, c = which === 'rig' ? a.rig.camera : a.localSpaceport.camera; return [...c.position.toArray(), ...c.quaternion.toArray(), c.fov, c.zoom, JSON.stringify(c.view)]; }, which);
 /** Position, quaternion, fov and zoom within 1e-9, and the same view offset (when given). */
 const samePose = (p, q) => p.slice(0, 9).every((v, i) => Math.abs(v - q[i]) < 1e-9) && p[9] === q[9];
@@ -667,8 +685,7 @@ test('planetarium previews Mars and inspects Jezero over the live scene without 
     assert.equal((await ui(page)).mode, 'baseView');
     assert.equal((await ui(page)).destination, 'jezero');
     assert.equal(await page.locator(target('kraken')).isEnabled(), true);
-    await page.locator(target('kraken')).click();
-    await page.waitForFunction(() => window.__app.flow.preview === 'kraken');
+    await tapTarget(page, 'kraken', 'Mars');
     assert.equal((await ui(page)).destination, 'jezero');
     assert.deepEqual(errors, []);
   } finally {
@@ -680,7 +697,7 @@ test('planetarium requires a visible thumb release after confirmation, even if t
   const { context, page, errors } = await open('/?flags=planetarium');
   try {
     await shown(page);
-    await page.locator(target('jezero')).click();
+    await tapTarget(page, 'jezero', 'thumb release');
     await page.locator('.picker-plan').click();
     await showHand(page);
     await thumbFor(page, 600);
@@ -712,8 +729,7 @@ test('planetarium keeps confirmation and launch fully visible at 320 pixels', as
   const { context, page, errors } = await open('/?flags=planetarium&lang=my', { width: 320, height: 568, lang: 'my' });
   try {
     await shown(page);
-    await page.locator(target('jezero')).click();
-    await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+    await tapTarget(page, 'jezero', '320x568 my');
     await frames(page, 3);
     const checkFitsWithoutScroll = async (locator, label) => {
       const scrollTop = await page.locator('.picker-card').evaluate((el) => el.scrollTop);
@@ -752,8 +768,7 @@ test('planetarium shows the whole From / To route above Launch on narrow phones 
       try {
         await shown(page);
         if (hand) await page.evaluate(() => { window.__app.state.status = { kind: 'tracking', delegate: 'GPU' }; });
-        await page.locator(target('jezero')).click();
-        await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+        await tapTarget(page, 'jezero', `${width}x${height} ${lang}${hand ? ' hand control' : ''}`);
         await page.locator('.picker-plan').click();
         const action = page.locator('.picker-confirm');
         await action.waitFor();
@@ -820,8 +835,7 @@ test('planetarium shows the 👍 hold-to-launch hint and the whole route in 844x
         // Hand control as the tracker reports it once it runs (src/app/tracking.ts); no camera is used.
         await page.evaluate(() => { window.__app.state.status = { kind: 'tracking', delegate: 'GPU' }; });
         await frames(page, 4);
-        await page.locator(target('jezero')).click();
-        await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+        await tapTarget(page, 'jezero', `844x390 ${lang}${preview ? ' with preview' : ''}`);
         await page.locator('.picker-plan').click();
         await page.locator('.picker-confirm').waitFor();
         await showHand(page);
@@ -894,10 +908,9 @@ test('planetarium keeps dock CTAs apart while the short-landscape card overflows
     const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width, height, lang });
     try {
       await shown(page);
-      await page.locator(target('jezero')).click();
-      await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
-      await showPreview(page);
       const where = `${width}x${height} ${lang}`;
+      await tapTarget(page, 'jezero', where);
+      await showPreview(page);
       const problems = await check(page, `${where} select`, ['inspect', 'plan']);
       // A DOM click: with the bug, another CTA may sit on top of Plan and a pointer click would wait for it.
       await page.locator('#destination-picker .picker-plan').evaluate((el) => el.click());
@@ -961,13 +974,12 @@ test('planetarium gives a short landscape phone the whole side card, with or wit
     const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width, height, lang });
     try {
       await shown(page);
-      await page.locator(target('jezero')).click();
-      await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
-      // The header's loading row takes the card's height while it lasts (a Burmese card at 740x340 then hides 30px).
-      await loaded(page);
+      const where = `${width}x${height} ${lang}${preview ? ' with preview' : ''}`;
+      // tapTarget waits out the header's loading row first: it takes the card's height while it lasts (a Burmese card
+      // at 740x340 then hides 30px).
+      await tapTarget(page, 'jezero', where);
       if (preview) await showPreview(page);
       else await frames(page, 12);
-      const where = `${width}x${height} ${lang}${preview ? ' with preview' : ''}`;
       const problems = check(await measure(page), `${where} select`, ['inspect', 'plan'], rowScrolls);
       await page.locator('#destination-picker .picker-plan').evaluate((el) => el.click());
       await page.locator('#destination-picker .picker-confirm').waitFor();
@@ -990,10 +1002,7 @@ test('planetarium keeps Plan and Launch visible without scrolling in 844x390 lan
     const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width: 844, height: 390, lang });
     try {
       await shown(page);
-      await loaded(page);
-      await steady(page, target('jezero'));
-      await page.locator(target('jezero')).click();
-      await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+      await tapTarget(page, 'jezero', `844x390 ${lang}`);
       await frames(page, 4);
 
       const checkVisibleInCard = async (locator, label) => {
@@ -1080,8 +1089,7 @@ test('Tanegashima switcher restores base controls and opens the existing 3D laun
     const worlds = nav.getByRole('button', { name: '惑星・衛星' });
     const port = nav.getByRole('button', { name: '種子島宇宙港' });
     assert.equal(await worlds.getAttribute('aria-pressed'), 'true');
-    await page.locator(target('jezero')).click();
-    await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+    await tapTarget(page, 'jezero', 'Tanegashima switcher');
     await port.click();
     await page.locator('#base-panel').waitFor();
     assert.equal(await port.getAttribute('aria-pressed'), 'true');
