@@ -30,7 +30,8 @@ import {landingTelemetry} from './sim/landingTelemetry';
 import {RuntimeMetrics} from './performance/runtimeMetrics';
 import { cameraEvents } from './performance/cameraEvents';
 import type { DiagnosticsContext } from './performance/diagnostics';
-import { startTracking, type TrackingDeps, type TrackingSession } from './app/tracking';
+import { startTracking, type TrackingDeps } from './app/tracking';
+import { HandControl } from './app/handControl';
 import { attachPageLifecycle } from './app/pageLifecycle';
 import { config } from './config';
 import { BODIES, reachFactor } from './data/bodies';
@@ -1286,8 +1287,8 @@ const trackingDeps: TrackingDeps = {
     return modes.mode === 'baseView' || modes.mode === 'launch' ? countdownGesture.update(t, gestures.lastObs?.fingers ?? null) : (countdownGesture.reset(), []);
   },
 };
-let tracking: TrackingSession | null = null;
-function startHandTracking() { tracking = startTracking(trackingDeps); }
+/** Starts and stops the camera. Once the user turns it off, only 🖐 Turn on hand control turns it on again. */
+const handControl = new HandControl(() => startTracking(trackingDeps));
 // Dev only (tests): the engine, the tracking callbacks, and one tracking frame's layered gestures emitted as tracking.ts does.
 if (import.meta.env.DEV) Object.assign((window as unknown as { __app: object }).__app, {
   gestures, trackingDeps,
@@ -1298,7 +1299,11 @@ bus.on((intent) => {
   if (intent.type !== 'restartTracking') return;
   const accepted = !shell?.isOpen && !['loading', 'tracking'].includes(state.status.kind);
   cameraEvents.emit({ type: 'restart-requested', accepted }); // for the debug diagnostics only
-  if (accepted) startHandTracking();
+  if (accepted) handControl.turnOn();
+});
+// Turn off camera: the same stop as a hidden page (every track ended), and it stays off until the user turns it on again.
+bus.on((intent) => {
+  if (intent.type === 'stopTracking' && (state.status.kind === 'loading' || state.status.kind === 'tracking')) handControl.turnOff();
 });
 
 // The mission HUD's map: the planets where they are now, the bases' worlds marked, the rocket and its route.
@@ -1466,11 +1471,10 @@ const shell = shellCode ? new shellCode.Shell({
   cover(open) {
     document.body.classList.toggle('shell-open', open);
     if (!open) {
-      startHandTracking();
+      handControl.resume(); // not after the user's own Turn off camera: that holds until they turn it on
       return;
     }
-    tracking?.dispose('handControlPaused');
-    tracking = null;
+    handControl.pause('handControlPaused');
     state.selected = null;
     state.menuOpen = state.passportOpen = state.weightOpen = false;
     if (mission.base) mission.leave();
@@ -1494,7 +1498,7 @@ let sceneCopy: ((copy: HTMLCanvasElement) => void) | null = null;
 let bookedJourney: (Journey & { saved: SavedTime }) | null = null;
 if (shell && !pendingLink) shell.open();
 else if (planetarium) state.status = { kind: 'keyboard', reason: 'handControlPaused' };
-else startHandTracking();
+else handControl.resume();
 
 /** Auto changes tier only where a rebuild can't interrupt anything: the overview, a body, a base at rest. */
 function canSwitchTier() {

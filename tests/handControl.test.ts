@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { HandControl } from '../src/app/handControl';
 import { ACCEPTS } from '../src/app/modes';
-import { STRING_KEYS, t } from '../src/ui/i18n';
-import { canRestartTracking, type TrackingStatus } from '../src/ui/hud';
+import { STRING_KEYS, t, type StringKey } from '../src/ui/i18n';
+import { canRestartTracking, canTurnOffCamera, type TrackingStatus } from '../src/ui/hud';
 
 describe('🖐 Turn on hand control', () => {
   it.each(['err.disconnected', 'err.tracker', 'err.camera-timeout', 'err.tracking-stopped', 'err.denied', 'err.not-found', 'err.unknown'] as const)(
@@ -22,5 +23,91 @@ describe('🖐 Turn on hand control', () => {
     for (const accepts of Object.values(ACCEPTS)) expect(accepts.has('restartTracking')).toBe(true);
     expect(STRING_KEYS).toContain('handControlStart');
     for (const lang of ['en', 'my', 'ja'] as const) expect(t('handControlStart', lang)).not.toBe('');
+  });
+});
+
+describe('Turn off camera', () => {
+  it.each<TrackingStatus>([
+    { kind: 'loading', progress: 0 },
+    { kind: 'loading', progress: 1, waitingForCamera: true },
+    { kind: 'tracking', delegate: 'GPU' },
+  ])('is offered while $kind', (status) => {
+    expect(canTurnOffCamera(status)).toBe(true);
+    expect(canRestartTracking(status)).toBe(false); // never both at once
+  });
+
+  it.each(['handControlOff', 'handControlPaused', 'err.disconnected', 'err.denied', 'err.insecure'] as const)('is not offered in keyboard mode (%s)', (reason) => {
+    expect(canTurnOffCamera({ kind: 'keyboard', reason })).toBe(false);
+  });
+
+  it('leaves a neutral status that offers 🖐 Turn on hand control', () => {
+    expect(canRestartTracking({ kind: 'keyboard', reason: 'handControlOff' })).toBe(true);
+    expect(t('handControlOff', 'en')).not.toMatch(/fail|error|denied|could not/i);
+  });
+
+  it('works in every mode and has its labels in every language', () => {
+    for (const accepts of Object.values(ACCEPTS)) expect(accepts.has('stopTracking')).toBe(true);
+    for (const key of ['cameraOff', 'handControlOff'] as const) {
+      expect(STRING_KEYS).toContain(key);
+      for (const lang of ['en', 'my', 'ja'] as const) expect(t(key, lang)).not.toBe('');
+    }
+  });
+});
+
+/** A session that only records how it was stopped (app/tracking.ts's TrackingSession stops through dispose alone). */
+function fakeSessions() {
+  const started: { id: number; disposed: StringKey[]; dispose(reason?: StringKey): void }[] = [];
+  const start = () => {
+    const session = { id: started.length + 1, disposed: [] as StringKey[], dispose(reason: StringKey = 'err.disconnected') { this.disposed.push(reason); } };
+    started.push(session);
+    return session;
+  };
+  return { started, control: new HandControl(start) };
+}
+
+describe('HandControl: who may turn the camera on', () => {
+  it('stops the session through its own dispose, with the neutral reason', () => {
+    const { started, control } = fakeSessions();
+    control.resume();
+    control.turnOff();
+    expect(started).toHaveLength(1);
+    expect(started[0].disposed).toEqual(['handControlOff']);
+    expect(control.current).toBeNull();
+    expect(control.offByUser).toBe(true);
+  });
+
+  it('after Turn off camera, nothing the app does by itself starts a session', () => {
+    const { started, control } = fakeSessions();
+    control.resume(); // boot
+    control.turnOff();
+    control.pause('handControlPaused'); // the AstroLife shell takes the screen…
+    expect(control.resume()).toBe(false); // …and hands it back
+    expect(control.resume()).toBe(false);
+    expect(started).toHaveLength(1);
+    expect(started[0].disposed).toEqual(['handControlOff']); // the shell's pause stopped nothing twice
+    expect(control.offByUser).toBe(true);
+  });
+
+  it('only 🖐 Turn on hand control lifts it, and then the shell may pause and resume as before', () => {
+    const { started, control } = fakeSessions();
+    control.resume();
+    control.turnOff();
+    control.turnOn();
+    expect(started).toHaveLength(2);
+    expect(control.current).toBe(started[1]);
+    expect(control.offByUser).toBe(false);
+    control.pause('handControlPaused');
+    expect(started[1].disposed).toEqual(['handControlPaused']);
+    expect(control.resume()).toBe(true);
+    expect(started).toHaveLength(3);
+  });
+
+  it('without Turn off camera the shell resumes hand control as it always did', () => {
+    const { started, control } = fakeSessions();
+    control.pause('handControlPaused'); // the shell opens first: nothing to stop
+    expect(control.resume()).toBe(true);
+    control.pause('handControlPaused');
+    expect(control.resume()).toBe(true);
+    expect(started.map((s) => s.disposed)).toEqual([['handControlPaused'], []]);
   });
 });
