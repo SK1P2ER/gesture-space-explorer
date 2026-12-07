@@ -1,7 +1,7 @@
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../src/config';
-import { createHandTracker, type HandTracker } from '../src/tracking/handTracker';
+import { createHandTracker, resolveInitialDelegate, type HandTracker } from '../src/tracking/handTracker';
 import { deferred, FakeVideo } from './helpers/media';
 
 vi.mock('@mediapipe/tasks-vision', () => ({
@@ -199,5 +199,43 @@ describe('MediaPipe task and inference loop ownership', () => {
     expect(video.frames.size).toBe(0);
     task.dispose();
     expect(detector.close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('resolveInitialDelegate and ?handDelegate override', () => {
+  const SAFARI_IPAD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15';
+  const CHROME_UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+
+  it('defaults Safari/iPad UA to CPU and Chrome/Android UA to GPU', () => {
+    expect(resolveInitialDelegate(SAFARI_IPAD_UA, '')).toBe('CPU');
+    expect(resolveInitialDelegate(CHROME_UA, '')).toBe('GPU');
+  });
+
+  it('honors case-insensitive ?handDelegate=gpu|cpu overrides and ignores invalid values', () => {
+    expect(resolveInitialDelegate(SAFARI_IPAD_UA, '?handDelegate=gpu')).toBe('GPU');
+    expect(resolveInitialDelegate(SAFARI_IPAD_UA, '?flags=planetarium&handDelegate=GPU')).toBe('GPU');
+    expect(resolveInitialDelegate(CHROME_UA, '?handDelegate=cpu')).toBe('CPU');
+    expect(resolveInitialDelegate(CHROME_UA, '?handDelegate=Cpu')).toBe('CPU');
+    expect(resolveInitialDelegate(SAFARI_IPAD_UA, '?handDelegate=auto')).toBe('CPU');
+    expect(resolveInitialDelegate(CHROME_UA, '?handDelegate=')).toBe('GPU');
+  });
+
+  it('creates CPU directly when ?handDelegate=cpu is set', async () => {
+    vi.stubGlobal('location', { search: '?handDelegate=cpu' });
+    const task = await tracker();
+    expect(task.delegate).toBe('CPU');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][1]?.baseOptions?.delegate).toBe('CPU');
+  });
+
+  it('tries GPU first on Safari UA when ?handDelegate=gpu is set and still falls back to CPU on failure', async () => {
+    vi.stubGlobal('navigator', { userAgent: SAFARI_IPAD_UA });
+    vi.stubGlobal('location', { search: '?handDelegate=gpu' });
+    create.mockRejectedValueOnce(new Error('WebGL delegate failed'));
+    const task = await tracker();
+    expect(task.delegate).toBe('CPU');
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[0][1]?.baseOptions?.delegate).toBe('GPU');
+    expect(create.mock.calls[1][1]?.baseOptions?.delegate).toBe('CPU');
   });
 });
