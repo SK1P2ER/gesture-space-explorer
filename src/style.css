@@ -1,3 +1,22 @@
+/* Burmese in one font on every platform (Windows, Android, iOS and the Ubuntu CI runner each ship a different one,
+   with different line heights): Noto Sans Myanmar v27, self-hosted (public/fonts, OFL-1.1, see ASSETS.md). Named
+   like the system font so the canvas postcards' stacks find it too. The unicode-range keeps it to Myanmar text:
+   an English or Japanese page never downloads it. ZWNJ/ZWJ (U+200C-200D) stay out on purpose: the 🧑‍🚀 avatar
+   carries a ZWJ, and including them made English pages fetch the font for that one emoji.
+   One variable file covers every weight the UI uses (400–750). */
+@font-face {
+  font-family: 'Noto Sans Myanmar';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  /* Myanmar Text's line box (Noto's own is 1.32 + .86 em, a third taller). The glyphs reach 1.01 / .47 em, so
+     nothing is clipped, and a Burmese line keeps the height the layouts were tuned for. */
+  ascent-override: 104%;
+  descent-override: 82%;
+  src: url('/fonts/noto-sans-myanmar-v27.woff2') format('woff2');
+  unicode-range: U+1000-109F, U+25CC, U+A9E0-A9FE, U+AA60-AA7F;
+}
+
 :root {
   --bg: #02030a;
   --fg: #e8ecf5;
@@ -7,8 +26,9 @@
   --accent: #ffc845;
   --ok: #4fd1c5;
   --warn: #f6ad55;
-  /* System fonts only: the kiosk build must work offline. */
-  font-family: system-ui, 'Myanmar Text', 'Noto Sans Myanmar', Padauk, 'Hiragino Sans', 'Yu Gothic UI', Meiryo, 'Noto Sans JP', sans-serif;
+  /* Local fonts only (the system's and public/fonts): the kiosk build must work offline. Noto Sans Myanmar first:
+     its unicode-range sends everything but Myanmar on to system-ui. */
+  font-family: 'Noto Sans Myanmar', system-ui, 'Myanmar Text', Padauk, 'Hiragino Sans', 'Yu Gothic UI', Meiryo, 'Noto Sans JP', sans-serif;
   color: var(--fg);
   background: var(--bg);
 }

@@ -145,7 +145,35 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npx playwright-core install --with-deps chromium
+      # The phone layouts are measured as an Android phone draws them: Burmese in the app's own Noto Sans Myanmar,
+      # Latin text and the spaces between Burmese words in Roboto. Stock Ubuntu would use DejaVu Sans, about 10% wider,
+      # which a phone never has (the Burmese header grew 38 px at 320x568). Loaded last (99-), after 60-latin.conf.
+      - name: Use Roboto for system-ui and sans-serif
+        run: |
+          sudo apt-get install -y --no-install-recommends fonts-roboto
+          sudo tee /etc/fonts/conf.d/99-gse-roboto.conf > /dev/null <<'EOF'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <alias binding="strong"><family>sans-serif</family><prefer><family>Roboto</family></prefer></alias>
+            <alias binding="strong"><family>system-ui</family><prefer><family>Roboto</family></prefer></alias>
+          </fontconfig>
+          EOF
+          fc-cache -f
+          fc-match sans-serif
+          fc-match system-ui
       - run: npm run test:planetarium
+        env:
+          FAIL_SCREENSHOTS: test-results/planetarium
+          EXPECT_SYSTEM_UI: Roboto
+      # What the failing layouts looked like on this runner's fonts (studio.test.mjs keeps only failing tests' pages).
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: planetarium-failure-screenshots
+          path: test-results/planetarium
+          if-no-files-found: ignore
+          retention-days: 14
 
   normal-map-wasm:
     name: native (rebuild normal-map WASM)

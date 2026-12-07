@@ -9,3 +9,4 @@ The shipped [SPCE-LINE vehicle](public/spaceport/spce-line.glb) and [terminal pa
 - [Draco decoder](public/spaceport/draco/LICENSE) — Apache 2.0.
 - [MediaPipe Hand Landmarker](assets/models/NOTICE.md) — Apache 2.0.
 - [Planet textures](public/textures/LICENSE.txt) — see the individual source credits.
+- [Noto Sans Myanmar v27](public/fonts/OFL.txt) (`public/fonts/noto-sans-myanmar-v27.woff2`, the Myanmar subset of the variable font from Fontsource) — SIL Open Font License 1.1, Copyright 2022 The Noto Project Authors (https://github.com/notofonts/myanmar).

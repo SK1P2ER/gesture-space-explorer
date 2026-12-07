@@ -8,15 +8,40 @@ import { after, before, test as rawTest } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { warmUp } from './helpers/warmup.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const only = process.env.STUDIO_ONLY !== undefined ? new RegExp(process.env.STUDIO_ONLY || '(?!)') : null;
 let selectedCases = 0;
+// FAIL_SCREENSHOTS=<dir> (CI): every page is photographed as its context closes, which the tests do in finally, so
+// after a failed assertion too. A passing test's photographs are deleted; a failing test keeps all of its pages
+// (the passing cases of its loop as well, to compare with), and CI uploads the folder as an artifact.
+const shotRoot = process.env.FAIL_SCREENSHOTS || null;
+let shotDir = null, shotCount = 0;
 function test(name, fn) {
   if (only && !only.test(name)) return;
   selectedCases++;
-  return rawTest(name, fn);
+  if (!shotRoot) return rawTest(name, fn);
+  return rawTest(name, async (t) => {
+    shotDir = join(shotRoot, name.replace(/[^\w.-]+/g, '-').slice(0, 90));
+    shotCount = 0;
+    rmSync(shotDir, { recursive: true, force: true });
+    await fn(t);
+    rmSync(shotDir, { recursive: true, force: true });
+  });
+}
+async function photograph(page) {
+  if (!shotDir || page.isClosed()) return;
+  try {
+    const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+    const lang = await page.evaluate(() => document.documentElement.lang).catch(() => '');
+    mkdirSync(shotDir, { recursive: true });
+    await page.screenshot({ path: join(shotDir, `${String(++shotCount).padStart(2, '0')}-${width}x${height}-${lang || 'page'}.png`), timeout: 5000 });
+  } catch {
+    // A photograph is evidence only: never the reason a test fails.
+  }
 }
 let server, browser, url;
 before(async () => {
@@ -25,6 +50,20 @@ before(async () => {
   url = server.resolvedUrls.local[0].replace(/\/$/, '');
   await warmUp(chromium, url);
   browser = await chromium.launch({ headless: true });
+  // EXPECT_SYSTEM_UI=<family> (CI): the layouts are measured with that font for Latin text and spaces. If the runner's
+  // fontconfig did not take it, stop here, not with a layout failure that would send someone after the wrong cause.
+  if (process.env.EXPECT_SYSTEM_UI) {
+    const page = await browser.newPage();
+    const widths = await page.evaluate(async (family) => {
+      await document.fonts.load(`16px "${family}"`);
+      const ctx = document.createElement('canvas').getContext('2d');
+      const width = (font) => { ctx.font = font; return ctx.measureText('Keyboard mode: Hand control paused 0123').width; };
+      return { systemUi: width('16px system-ui'), expected: width(`16px "${family}"`), monospace: width('16px monospace') };
+    }, process.env.EXPECT_SYSTEM_UI);
+    await page.close();
+    assert.ok(widths.expected !== widths.monospace && Math.abs(widths.systemUi - widths.expected) < 0.01,
+      `system-ui must be ${process.env.EXPECT_SYSTEM_UI} on this runner: ${JSON.stringify(widths)}`);
+  }
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
@@ -60,6 +99,22 @@ async function open(path, { width = 1280, height = 800, lang = 'en' } = {}) {
   }, lang);
   const page = await context.newPage();
   page.setDefaultTimeout(60000);
+  // LATIN_FONT=<family>: draw the Latin text and spaces in that font, as a platform whose system-ui it is would (Burmese
+  // stays in the self-hosted Noto Sans Myanmar): LATIN_FONT=Roboto is CI's phone font; LATIN_FONT=Verdana is close to the
+  // DejaVu Sans of a stock Linux desktop. Used to reproduce, on Windows, a layout that fails on another platform's fonts.
+  if (process.env.LATIN_FONT) {
+    await context.addInitScript((family) => {
+      document.addEventListener('DOMContentLoaded', () => {
+        const style = document.createElement('style');
+        style.textContent = `*:not(code, pre, kbd) { font-family: 'Noto Sans Myanmar', ${family}, sans-serif !important; }`;
+        document.head.append(style);
+      });
+    }, process.env.LATIN_FONT);
+  }
+  if (shotRoot) {
+    const close = context.close.bind(context);
+    context.close = async (...a) => { await photograph(page); return close(...a); };
+  }
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(url + path);

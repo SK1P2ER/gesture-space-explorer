@@ -302,6 +302,7 @@ No internet connection is needed. Open `http://localhost:4173` in Chrome's `--ki
 - Moon positions: fitted to [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/); the Moon from J. Meeus, *Astronomical Algorithms*, ch. 47
 - [MediaPipe](https://github.com/google-ai-edge/mediapipe): Apache 2.0
 - [Three.js](https://threejs.org/): MIT
+- [Noto Sans Myanmar](https://github.com/notofonts/myanmar) v27 (self-hosted in `public/fonts/`): **SIL Open Font License 1.1** (see `public/fonts/OFL.txt`)
 - Planet facts: NASA. Surface gravity: [NASA Planetary Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/) and [Sun Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html)
 - Orbits: E. M. Standish, [Keplerian Elements for Approximate Positions of the Major Planets](https://ssd.jpl.nasa.gov/planets/approx_pos.html), JPL (Table 1, valid 1800–2050)
 - Rotation axes and rates: Archinal et al., *Report of the IAU Working Group on Cartographic Coordinates and Rotational Elements: 2015*, Celest. Mech. Dyn. Astr. 130:22 (2018)

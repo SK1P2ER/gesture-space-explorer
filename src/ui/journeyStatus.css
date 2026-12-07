@@ -2,7 +2,7 @@
 #journey-status, #journey-arrival {
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 7; box-sizing: border-box;
   color: var(--fg); background: rgba(8, 14, 28, .92); border: 1px solid var(--border);
-  font: 600 .95rem/1.45 system-ui, 'Myanmar Text', 'Noto Sans Myanmar', sans-serif; text-align: center;
+  font: 600 .95rem/1.45 'Noto Sans Myanmar', system-ui, 'Myanmar Text', sans-serif; text-align: center;
 }
 #journey-status[hidden], #journey-arrival[hidden], #journey-retry[hidden] { display: none; }
 #journey-status {

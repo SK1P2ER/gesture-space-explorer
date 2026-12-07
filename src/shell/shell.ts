@@ -6,6 +6,7 @@ import { bodyOf, DESTINATIONS, destinationById } from '../travel/destinations';
 import { parseSouvenir } from '../travel/souvenir';
 import { TravelStore } from '../travel/store';
 import { t } from '../ui/i18n';
+import { myanmarFontReady } from '../ui/myanmarFont';
 import { button, h, type Draft, type ScreenContext, type ShellFiles } from './dom';
 import { ShellNav, type Screen } from './nav';
 import { book, draftWorld, newDraft } from './screens/booking';
@@ -227,7 +228,9 @@ export class Shell {
       },
       postcard: async (ref) => {
         const b = this.store.find(ref)!;
-        return postcardFile(drawPostcard(await this.host.capture(), b, lang), b, this.host.files.png);
+        const shot = await this.host.capture();
+        await myanmarFontReady(lang);
+        return postcardFile(drawPostcard(shot, b, lang), b, this.host.files.png);
       },
       forget: () => {
         this.store.forget();
