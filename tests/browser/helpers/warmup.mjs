@@ -36,8 +36,8 @@ export async function warmUp(chromium, baseURL, { path = '/', app = true } = {})
           const s = document.querySelector('#status');
           return { kind: s?.dataset.kind ?? null, text: s?.textContent?.trim() ?? null, webgl2: !!document.createElement('canvas').getContext('webgl2') };
         }).catch((e) => ({ unreadable: e.message }));
-        error.message += `\nWarm-up page: ${JSON.stringify(status)}\n${problems.slice(0, 20).join('\n') || 'no page errors'}`;
-        throw error;
+        // A new error: the test runner prints a Playwright error's stack, which keeps the message it was made with.
+        throw new Error(`${error.message}\nWarm-up page: ${JSON.stringify(status)}\n${problems.slice(0, 20).join('\n') || 'no page errors'}`, { cause: error });
       }
     }
   } finally {

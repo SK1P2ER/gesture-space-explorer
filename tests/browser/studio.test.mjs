@@ -500,11 +500,12 @@ test('planetarium previews Mars and inspects Jezero over the live scene without 
     await page.locator('#hand-control').click();
     await page.waitForFunction(() => window.__cameraRequests === 1 && document.querySelector('#status').dataset.kind === 'keyboard')
       .catch(async (error) => {
-        // Which half did not happen, and whether the app could have asked for the camera at all.
-        error.message += `\n${JSON.stringify(await page.evaluate(() => ({ cameraRequests: window.__cameraRequests,
+        // Which half did not happen, and whether the app could have asked for the camera at all. A new error: the test
+        // runner prints a Playwright error's stack, which keeps the message it was made with.
+        const state = await page.evaluate(() => ({ cameraRequests: window.__cameraRequests,
           status: document.querySelector('#status').dataset.kind, secure: isSecureContext,
-          getUserMedia: typeof navigator.mediaDevices?.getUserMedia })))}`;
-        throw error;
+          getUserMedia: typeof navigator.mediaDevices?.getUserMedia }));
+        throw new Error(`${error.message}\n${JSON.stringify(state)}`, { cause: error });
       });
     const before = await pose(page, 'rig');
     const mars = await orb(page, 'jezero');
