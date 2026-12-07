@@ -147,7 +147,7 @@ const STRINGS = {
   flyTo: { en: 'Fly to', my: 'ပျံသန်းမည့်နေရာ', ja: '行き先' },
   launch: { en: 'Launch', my: 'လွှတ်တင်ရန်', ja: '打ち上げ' },
   launchHint: {
-    en: 'Or: ← → or point at a world to choose, then Enter, or hold up 3, 2, then 1 fingers.',
+    en: 'Or: ← → or point at a world to choose, then Enter, or hold up 3, 2, then 1 finger.',
     my: 'ဒါမှမဟုတ် ← → သို့မဟုတ် ကမ္ဘာတစ်ခုကို လက်ညှိုးထိုးပြီး ရွေးပါ၊ ပြီးရင် Enter နှိပ်ပါ၊ ဒါမှမဟုတ် လက်ချောင်း ၃၊ ၂၊ ၁ ချောင်း အစဉ်လိုက် ထောင်ပါ။',
     ja: 'または ← → か天体を指さして選び、Enter。指を3本、2本、1本の順に立てても発射できます。',
   },

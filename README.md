@@ -57,7 +57,7 @@ v1.0 painted every texture procedurally at up to 768×384. v1.1 uses image textu
 | 🤏🤏 Pinch with both hands, then spread / close them | Speed time up / slow it down |
 | 🤘 Index and pinky up, hold ~0.8 s | Take a photo |
 | 🤙 Thumb and pinky out, hold still, then tilt left / right | Time dial: tilt right = faster forward, left = slower, then backward (either hand) |
-| At a base: 3, then 2, then 1 fingers (index side, pinky down) | Launch countdown |
+| At a base: 3, then 2, then 1 finger (index side, pinky down) | Launch countdown |
 | While landing: move your hand | Steer the rocket onto the pad |
 
 Every gesture uses a **different hand pose**; speed alone never decides what a gesture means:

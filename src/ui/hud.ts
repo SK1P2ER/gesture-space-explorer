@@ -25,6 +25,13 @@ export function canTurnOffCamera(status: TrackingStatus): boolean {
   return status.kind === 'loading' || status.kind === 'tracking';
 }
 
+/** Which camera action Settings should offer (available even when Guided hides the header camera buttons). */
+export function cameraControlAction(status: TrackingStatus): 'off' | 'on' | null {
+  if (canTurnOffCamera(status)) return 'off';
+  if (canRestartTracking(status)) return 'on';
+  return null;
+}
+
 export interface HudState {
   lang: Lang;
   focused: Body;
@@ -51,6 +58,9 @@ export class Hud {
   private cameraOff = $<HTMLButtonElement>('#camera-off');
   /** The button's text, and so its accessible name; narrow screens hide it visually and show only the icon. */
   private cameraOffLabel = withClass(el('span'), 'label');
+  /** Mirrors camera off / on inside Settings so Guided mission visitors can also stop or restart the camera. */
+  private settingsCamera = document.querySelector<HTMLButtonElement>('#settings-camera');
+  private settingsCameraAction: 'off' | 'on' | null = null;
   private loading = $('#loading');
   private focus = $('#focus');
   private help = $('#help');
@@ -85,6 +95,10 @@ export class Hud {
       if (unseenPress.off && e.detail > 0) return;
       this.emit({ type: 'stopTracking' });
       this.cameraOff.blur();
+    });
+    this.settingsCamera?.addEventListener('click', () => {
+      if (this.settingsCameraAction === 'off') this.emit({ type: 'stopTracking' });
+      else if (this.settingsCameraAction === 'on') this.emit({ type: 'restartTracking' });
     });
   }
 
@@ -122,6 +136,15 @@ export class Hud {
     // While the camera is on or starting: stops it for real (the camera light goes out), not just the preview.
     this.cameraOff.hidden = !canTurnOffCamera(s.status);
     this.cameraOffLabel.textContent = t('cameraOff', s.lang);
+    this.settingsCameraAction = cameraControlAction(s.status);
+    if (this.settingsCamera) {
+      this.settingsCamera.hidden = this.settingsCameraAction === null;
+      if (this.settingsCameraAction === 'off') {
+        this.settingsCamera.replaceChildren(cameraOffIcon(), document.createTextNode(t('cameraOff', s.lang)));
+      } else if (this.settingsCameraAction === 'on') {
+        this.settingsCamera.textContent = `🖐 ${t('handControlStart', s.lang)}`;
+      }
+    }
 
     // Never blocks anything: bodies show their base color until their images arrive.
     const { loaded, total, hd } = s.textures;

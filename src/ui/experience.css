@@ -103,12 +103,12 @@ body.mission-active #gesture-flash { top: auto; bottom: calc(22px + var(--sab));
   #timebar { max-width: 300px; bottom: calc(12px + var(--sab)); }
 }
 @media (prefers-reduced-motion: reduce) { button { transition: none; } }
-/* Turn off camera: a camera with a slash, then its label. At 380 px and below only the icon shows, in a 44 px square; the
+/* Turn off camera: a camera with a slash, then its label. At 420 px and below only the icon shows, in a 44 px square; the
    label stays as the button's accessible name. There it shares the status's row (the status wraps beside it) instead of
-   taking a row of its own, so the header grows no taller: the planetarium card below it keeps its room. */
+   taking a row of its own, so 320–390 px headers grow no taller and the planetarium card below keeps its room. */
 #camera-off { display: inline-flex; align-items: center; gap: 5px; }
 #camera-off .icon { flex: none; }
-@media (max-width: 380px) {
+@media (max-width: 420px) {
   #camera-off { position: relative; justify-content: center; width: 44px; height: 44px; margin: 6px 0 0; padding: 0; border-radius: 50%; vertical-align: top; }
   /* The button and the space before it (its only gap: every pixel of the status's width keeps Burmese on two lines). */
   header.hud.top:has(#camera-off:not([hidden])) #status { max-width: calc(100% - 50px); vertical-align: top; }
