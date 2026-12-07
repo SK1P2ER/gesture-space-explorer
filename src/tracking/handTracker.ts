@@ -27,8 +27,16 @@ export interface HandTracker {
 const MAX_CONSECUTIVE_FAILURES = 30; // ~1 s of frames
 
 // Safari's GPU delegate is unreliable: it can initialize fine and then
-// return nothing. Go straight to CPU there.
-const isSafari = /^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
+// return nothing. Go straight to CPU there unless explicitly overridden
+// via ?handDelegate=gpu (e.g. for iPadOS 17+ Safari A/B testing).
+const SAFARI_UA = /^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i;
+
+export function resolveInitialDelegate(userAgent: string, search = ''): Delegate {
+  const override = new URLSearchParams(search).get('handDelegate')?.toLowerCase();
+  if (override === 'gpu') return 'GPU';
+  if (override === 'cpu') return 'CPU';
+  return SAFARI_UA.test(userAgent) ? 'CPU' : 'GPU';
+}
 
 export async function createHandTracker(
   cfg: Config['tracking'],
@@ -52,7 +60,9 @@ export async function createHandTracker(
       minTrackingConfidence: cfg.minTrackingConfidence,
     });
 
-  let delegate: Delegate = isSafari ? 'CPU' : 'GPU';
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const search = typeof location !== 'undefined' ? location.search : '';
+  let delegate: Delegate = resolveInitialDelegate(ua, search);
   let landmarker: HandLandmarker;
   try {
     landmarker = await create(delegate);
