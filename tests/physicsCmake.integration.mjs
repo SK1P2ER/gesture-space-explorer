@@ -88,7 +88,9 @@ try {
   }
 
   // 4. Embedded via add_subdirectory: compare against $CACHE (not shadowed normal vars),
-  // preserve parent cache entries, and keep Jolt static even under BUILD_SHARED_LIBS=ON.
+  // leave the parent's normal variables and BUILD_SHARED_LIBS alone, and keep Jolt static
+  // even under BUILD_SHARED_LIBS=ON. Plain Jolt option cache entries are always dropped:
+  // a parent's and a stale pre-#38 one look the same in the cache.
   {
     const parentSrc = join(tempRoot, 'parent-src');
     const parentBuild = join(tempRoot, 'parent-build');
@@ -101,9 +103,6 @@ try {
       'add_subdirectory("${GSE_PHYSICS_DIR}" physics_sub)',
       'if(NOT ENABLE_OBJECT_STREAM)',
       '  message(FATAL_ERROR "Parent normal variable ENABLE_OBJECT_STREAM was clobbered.")',
-      'endif()',
-      'if(NOT DEFINED CACHE{ENABLE_OBJECT_STREAM})',
-      '  message(FATAL_ERROR "Parent cache variable ENABLE_OBJECT_STREAM was unset.")',
       'endif()',
       'if(NOT DEFINED CACHE{BUILD_SHARED_LIBS} OR NOT "$CACHE{BUILD_SHARED_LIBS}" STREQUAL "ON")',
       '  message(FATAL_ERROR "Parent cache variable BUILD_SHARED_LIBS was modified.")',
@@ -124,7 +123,7 @@ try {
     assert.equal(res.status, 0, `parent subdirectory configure failed:\n${res.output}`);
 
     const cache = readNormalized(join(parentBuild, 'CMakeCache.txt'));
-    assert.match(cache, /^ENABLE_OBJECT_STREAM:BOOL=OFF$/m);
+    assert.doesNotMatch(cache, /^ENABLE_OBJECT_STREAM:[A-Z]+=/m);
     assert.match(cache, /^BUILD_SHARED_LIBS:BOOL=ON$/m);
     assert.doesNotMatch(cache, /^USE_SSE4_1:[A-Z]+=/m);
 
@@ -133,7 +132,37 @@ try {
     assert.doesNotMatch(ninja, /\b(libJolt\.(so|dylib)|Jolt\.dll)\b/i);
   }
 
-  // 5. scripts/build-physics.mjs forwards extra CMake -D flags.
+  // 5. A build dir configured before #38 holds the plain entries that version FORCE'd. The
+  // first configure drops them, so a later -DGSE_JOLT_<name> override is not refused.
+  {
+    const buildDir = join(tempRoot, 'pre-38-cache');
+    const seed = join(tempRoot, 'pre-38-cache.cmake');
+    writeFileSync(seed, [
+      'set(USE_AVX2 OFF CACHE BOOL "" FORCE)',
+      'set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)',
+      'set(ENABLE_OBJECT_STREAM OFF CACHE BOOL "" FORCE)',
+      '',
+    ].join('\n'), 'utf8');
+    const configure = (...extra) => run('cmake', [
+      '-S', physicsDir,
+      '-B', buildDir,
+      '-G', 'Ninja',
+      '-DCMAKE_BUILD_TYPE=Release',
+      ...joltSourceArgs,
+      ...extra,
+    ]);
+    let res = configure('-C', seed);
+    assert.equal(res.status, 0, `configure over a pre-#38 cache failed:\n${res.output}`);
+    const cache = readNormalized(join(buildDir, 'CMakeCache.txt'));
+    assert.doesNotMatch(cache, /^(USE_AVX2|USE_STATIC_MSVC_RUNTIME_LIBRARY|ENABLE_OBJECT_STREAM):[A-Z]+=/m);
+    for (const name of ['USE_AVX2', 'USE_STATIC_MSVC_RUNTIME_LIBRARY']) {
+      res = configure(`-DGSE_JOLT_${name}=ON`);
+      assert.equal(res.status, 0, `-DGSE_JOLT_${name}=ON after a pre-#38 cache failed:\n${res.output}`);
+      assert.match(readNormalized(join(buildDir, 'CMakeCache.txt')), new RegExp(`^GSE_JOLT_${name}:BOOL=ON$`, 'm'));
+    }
+  }
+
+  // 6. scripts/build-physics.mjs forwards extra CMake -D flags.
   {
     const res = run(
       process.execPath,

@@ -58,17 +58,15 @@ block(PROPAGATE joltphysics_SOURCE_DIR)
     set(_gse_had_build_shared_libs ON)
   endif()
   set(BUILD_SHARED_LIBS OFF)
-  set(_gse_preexisting_cache)
   foreach(name IN LISTS GSE_JOLT_OPTIONS)
     # The normal variable set below would silently shadow a -D<name>. Compare
     # against the cache entry itself (not a shadowed normal variable) and fail
-    # only when a pre-existing cache entry disagrees with ours.
+    # only when a cache entry disagrees with ours.
     set(ours OFF)
     if(GSE_JOLT_${name})
       set(ours ON)
     endif()
     if(DEFINED CACHE{${name}})
-      list(APPEND _gse_preexisting_cache "${name}")
       set(_gse_cached_value "$CACHE{${name}}")
       set(plain OFF)
       if(_gse_cached_value)
@@ -81,15 +79,17 @@ block(PROPAGATE joltphysics_SOURCE_DIR)
     set(${name} ${ours})
   endforeach()
   FetchContent_MakeAvailable(JoltPhysics)
-  # Jolt writes some of these to the cache itself; drop only the entries Jolt
-  # added so we neither pollute a shared cache nor wipe a parent's own entries.
+  # Keep a parent's BUILD_SHARED_LIBS; drop the one Jolt wrote.
   if(NOT _gse_had_build_shared_libs)
     unset(BUILD_SHARED_LIBS CACHE)
   endif()
+  # Jolt writes some of these to the cache itself, and build dirs configured
+  # before #38 still hold the ones we used to FORCE. Drop them all, so the check
+  # above only ever sees values passed with -D. This project is always the
+  # top-level one: a parent's entry and a stale one look the same in the cache,
+  # so keeping a parent's would need an explicit signal from that parent.
   foreach(name IN LISTS GSE_JOLT_OPTIONS)
-    if(NOT "${name}" IN_LIST _gse_preexisting_cache)
-      unset(${name} CACHE)
-    endif()
+    unset(${name} CACHE)
   endforeach()
 endblock()
 execute_process(
