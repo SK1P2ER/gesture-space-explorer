@@ -47,6 +47,21 @@ Remove-Item Env:CAMERA_LIFECYCLE_ONLY
 
 To reproduce the physics job, activate the SDK version in [`physics/wasm/.emsdk-version`](../physics/wasm/.emsdk-version), then run `npm run physics:test` followed by `node --expose-gc tests/physicsWasm.lifecycle.mjs`. [Physics build requirements](physics-bridge.md#build-and-use)
 
+## Nightly cross-engine run
+
+The `Nightly browsers` workflow ([`nightly-browsers.yml`](../.github/workflows/nightly-browsers.yml)) runs the planetarium job's suite in Chromium, Firefox and WebKit, with the same Roboto fonts, every night at 03:17 JST and from the Actions tab (`workflow_dispatch`). A failing engine uploads `planetarium-<engine>-failure-screenshots` (14-day retention). It is not a pull-request check: it runs on a pull request only when the pull request edits the workflow file.
+
+To run one engine locally, install it and set `ENGINE` (`chromium`, the default, `firefox` or `webkit`):
+
+```powershell
+npx playwright-core install firefox
+$env:ENGINE = 'firefox'
+npm run test:planetarium
+Remove-Item Env:ENGINE
+```
+
+`ENGINE_PATH` launches a browser executable other than the one `playwright-core` pins. The studio suite's touch drag uses the Chrome DevTools Protocol, so Firefox and WebKit drag the same sheet with the mouse instead.
+
 ## Vercel Preview
 
 Vercel previews are deployed separately from GitHub CI with the Vercel CLI. The project uses Node.js 24.x. This repository does not define a GitHub workflow that deploys or tests a hosted preview. Test the deployed preview with the same commit used for CI and set `SMOKE_URL` to its deployment URL. For a protected preview, supply the `VERCEL_AUTOMATION_BYPASS_SECRET` environment variable only in an authorized environment.

@@ -3,9 +3,11 @@
 //   node --test --test-concurrency=1 tests/browser/studio.test.mjs
 // Dev server. State is read and hand frames are INJECTED through the dev-only window.__app (synthetic observations,
 // not a camera, not a hand). Desktop Chromium with the camera refused: nothing here is phone or real-hand evidence.
+//   ENGINE=firefox|webkit picks another Playwright engine (default chromium; the nightly cross-engine workflow).
+//   ENGINE_PATH=<executable> launches a browser build other than the one playwright-core pins.
 import assert from 'node:assert/strict';
 import { after, before, test as rawTest } from 'node:test';
-import { chromium } from 'playwright-core';
+import * as playwright from 'playwright-core';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, rmSync } from 'node:fs';
@@ -13,6 +15,9 @@ import { join } from 'node:path';
 import { warmUp } from './helpers/warmup.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+const ENGINE = process.env.ENGINE || 'chromium';
+assert.ok(['chromium', 'firefox', 'webkit'].includes(ENGINE), `ENGINE must be chromium, firefox or webkit, not ${ENGINE}`);
+const engine = { launch: (options) => playwright[ENGINE].launch({ ...options, executablePath: process.env.ENGINE_PATH || undefined }) };
 const only = process.env.STUDIO_ONLY !== undefined ? new RegExp(process.env.STUDIO_ONLY || '(?!)') : null;
 let selectedCases = 0;
 // FAIL_SCREENSHOTS=<dir> (CI): every page is photographed as its context closes, which the tests do in finally, so
@@ -48,8 +53,8 @@ before(async () => {
   server = await createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 0 } });
   await server.listen();
   url = server.resolvedUrls.local[0].replace(/\/$/, '');
-  await warmUp(chromium, url);
-  browser = await chromium.launch({ headless: true });
+  await warmUp(engine, url);
+  browser = await engine.launch({ headless: true });
   // EXPECT_SYSTEM_UI=<family> (CI): the layouts are measured with that font for Latin text and spaces. If the runner's
   // fontconfig did not take it, stop here, not with a layout failure that would send someone after the wrong cause.
   if (process.env.EXPECT_SYSTEM_UI) {
@@ -73,6 +78,10 @@ async function open(path, { width = 1280, height = 800, lang = 'en' } = {}) {
   await context.addInitScript((lang) => {
     localStorage.setItem('gse.quality', 'low');
     localStorage.setItem('gse.lang', lang);
+    // Playwright's Windows WebKit has neither (Linux WebKit and phones have both): stand-ins, so a local run on
+    // Windows reaches the app instead of stopping here or on the first tap's audio unlock.
+    if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: {}, configurable: true });
+    window.AudioContext ??= class { resume() { return Promise.resolve(); } };
     window.__cameraRequests = 0;
     navigator.mediaDevices.getUserMedia = async () => {
       window.__cameraRequests++;
@@ -547,12 +556,20 @@ test('planetarium previews Mars and inspects Jezero over the live scene without 
     await page.locator('.picker-sheet-toggle[aria-expanded="true"]').waitFor();
     assert.equal(await page.locator('.picker-facts').isVisible(), true);
     const box = await mobileSheet.boundingBox();
-    const touch = await context.newCDPSession(page);
     const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 55 }] });
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await touch.detach();
+    if (ENGINE === 'chromium') {
+      const touch = await context.newCDPSession(page);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 55 }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await touch.detach();
+    } else {
+      // Playwright drives touch drags through CDP, which only Chromium has. The same pointer handlers, with a mouse.
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + 55);
+      await page.mouse.up();
+    }
     await page.locator('.picker-sheet-toggle[aria-expanded="false"]').waitFor();
     await mobileSheet.click();
     await page.locator('.picker-sheet-toggle[aria-expanded="true"]').waitFor();
@@ -675,7 +692,18 @@ test('planetarium shows the whole From / To route above Launch on narrow phones 
           const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
           const r = route.getBoundingClientRect();
           const inner = { top: r.top + route.clientTop, bottom: r.top + route.clientTop + route.clientHeight };
-          const bases = [...route.querySelectorAll('.picker-route-leg:not([hidden]) .picker-route-base')].map((e) => ({ text: e.textContent, ...box(e) }));
+          // A base name is inline text. Each of its lines is checked by its inline box: the glyphs' content area with half
+          // the leading above and below, so line-height tall and centred on it (CSS 2.1 §10.8.1). Engines size Noto Sans
+          // Myanmar's content area differently (20 px in Chromium, 28 px in WebKit at 320x568) but agree on that box,
+          // which is what the route's height is made of.
+          const lines = (e) => {
+            const lineHeight = parseFloat(getComputedStyle(e).lineHeight);
+            return [...e.getClientRects()].map((r) => {
+              const h = Number.isFinite(lineHeight) ? lineHeight : r.height, middle = (r.top + r.bottom) / 2;
+              return { top: middle - h / 2, bottom: middle + h / 2 };
+            });
+          };
+          const bases = [...route.querySelectorAll('.picker-route-leg:not([hidden]) .picker-route-base')].map((e) => ({ text: e.textContent, ...box(e), lines: lines(e) }));
           return { inner, bases, routeTop: route.scrollTop, cardTop: card.scrollTop, scroll: route.scrollHeight, client: route.clientHeight,
             route: box(route), confirm: box(document.querySelector('#destination-picker .picker-confirm')), card: box(card),
             back: box(document.querySelector('#destination-picker .picker-back')),
@@ -691,7 +719,7 @@ test('planetarium shows the whole From / To route above Launch on narrow phones 
         assert.equal(m.bases.length, 2, `${where}: both From and To legs are shown`);
         assert.equal(m.routeTop, 0, `${where}: the route must stay unscrolled`);
         for (const b of m.bases) {
-          assert.ok(b.y >= m.inner.top - 0.5 && b.y + b.h <= m.inner.bottom + 0.5,
+          assert.ok(b.lines.length > 0 && b.lines.every((l) => l.top >= m.inner.top - 0.5 && l.bottom <= m.inner.bottom + 0.5),
             `${where}: base name "${b.text}" must be fully visible in the route: ${JSON.stringify(m)}`);
         }
         assert.equal(m.cardTop, 0, `${where}: the card must stay unscrolled`);

@@ -1,0 +1,68 @@
+name: Nightly browsers
+
+# The targeted planetarium suite (the same as CI's `planetarium` job) in Chromium, Firefox and WebKit, every night and
+# on demand. Pull-request CI stays Chromium only; this workflow runs on a pull request only when it edits this file,
+# so a change to it is tested before it merges. See docs/ci.md.
+on:
+  schedule:
+    - cron: '17 18 * * *' # 03:17 JST
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/nightly-browsers.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-browsers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  planetarium:
+    name: planetarium (${{ matrix.engine }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ matrix.engine }}-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npx playwright-core install --with-deps ${{ matrix.engine }}
+      # The same phone fonts as CI's planetarium job (see the comment there): Roboto for Latin text and spaces.
+      - name: Use Roboto for system-ui and sans-serif
+        run: |
+          sudo apt-get install -y --no-install-recommends fonts-roboto
+          sudo tee /etc/fonts/conf.d/99-gse-roboto.conf > /dev/null <<'EOF'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <alias binding="strong"><family>sans-serif</family><prefer><family>Roboto</family></prefer></alias>
+            <alias binding="strong"><family>system-ui</family><prefer><family>Roboto</family></prefer></alias>
+          </fontconfig>
+          EOF
+          fc-cache -f
+          fc-match sans-serif
+          fc-match system-ui
+      - run: npm run test:planetarium
+        env:
+          ENGINE: ${{ matrix.engine }}
+          FAIL_SCREENSHOTS: test-results/planetarium-${{ matrix.engine }}
+          EXPECT_SYSTEM_UI: Roboto
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: planetarium-${{ matrix.engine }}-failure-screenshots
+          path: test-results/planetarium-${{ matrix.engine }}
+          if-no-files-found: ignore
+          retention-days: 14
