@@ -498,7 +498,14 @@ test('planetarium previews Mars and inspects Jezero over the live scene without 
     assert.equal((await ui(page)).base, 'cape');
     assert.equal(await page.evaluate(() => window.__cameraRequests), 0, 'camera is opt-in');
     await page.locator('#hand-control').click();
-    await page.waitForFunction(() => window.__cameraRequests === 1 && document.querySelector('#status').dataset.kind === 'keyboard');
+    await page.waitForFunction(() => window.__cameraRequests === 1 && document.querySelector('#status').dataset.kind === 'keyboard')
+      .catch(async (error) => {
+        // Which half did not happen, and whether the app could have asked for the camera at all.
+        error.message += `\n${JSON.stringify(await page.evaluate(() => ({ cameraRequests: window.__cameraRequests,
+          status: document.querySelector('#status').dataset.kind, secure: isSecureContext,
+          getUserMedia: typeof navigator.mediaDevices?.getUserMedia })))}`;
+        throw error;
+      });
     const before = await pose(page, 'rig');
     const mars = await orb(page, 'jezero');
     await feed(page, 200, { pose: 'point', pointer: mars });
