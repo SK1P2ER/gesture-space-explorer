@@ -130,11 +130,32 @@ const chooseBy = {
   enter: async (page, id) => { await page.evaluate((b) => document.querySelector(`#destination-picker .picker-target[data-base="${b}"]`).focus(), id); await page.keyboard.press('Enter'); },
   list: async (page, id) => { await page.locator('#destination-picker .picker-all').click(); await page.locator(`#picker-list button[data-base="${id}"]`).click(); await shown(page); },
 };
+/**
+ * The picker's layout at rest: no new layout (layoutGeneration), and the card and the hit targets where they were, for
+ * `frames` frames in a row. The picker lays out when the page around it changes, not on a timer, so this waits on its
+ * frames, never on a clock. Fails if it hasn't come to rest within 600 frames.
+ */
+const layoutRest = async (page, frames = 3) => {
+  const rested = await page.evaluate((n) => new Promise((done) => {
+    const v = window.__app.picker.view;
+    const sig = () => JSON.stringify([v.layoutGeneration, v.cardRect, v.currentTargets.map((t) => [t.baseId, Math.round(t.x), Math.round(t.y)])]);
+    let last = sig(), same = 0, left = 600;
+    const tick = () => {
+      const now = sig();
+      same = now === last ? same + 1 : 0;
+      last = now;
+      if (same >= n) done(true);
+      else if (--left <= 0) done(false);
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }), frames);
+  assert.ok(rested, 'the picker layout never came to rest');
+};
 const settled = async (page) => {
   await page.waitForFunction(() => document.querySelector('#loading')?.hidden !== false
     && [...document.querySelectorAll('#destination-picker .picker-target')].every(b => b.hidden || b.dataset.look === 'texture'));
-  const at = await page.evaluate(() => performance.now());
-  await page.waitForFunction(t => window.__app.picker.view.measuredAt > t, at);
+  await layoutRest(page);
 };
 const toDestinationStep = async (page) => {
   for (let i = 0; i < 2; i++) { await page.evaluate(() => window.__app.guided.requestConfirm()); await page.waitForTimeout(200); }
@@ -778,7 +799,8 @@ test('flag on, Details dialog: modal (background inert), focus in and back, Esca
       see: s.querySelector('.picker-see').textContent, inert: ['.picker-confirm', '.picker-all', '.picker-back', '.picker-details', '.picker-target[data-base="kraken"]'].every((q) => !!document.querySelector(`#destination-picker ${q}`).closest('[inert]')),
       expanded: document.querySelector('#destination-picker .picker-details').getAttribute('aria-expanded'), progress: window.__app.picker.logic.confirmProgress };
   });
-  assert.deepEqual({ ...open1, see: open1.see.slice(0, 16) }, { shown: true, role: 'dialog', modal: 'true', focus: true, see: "What you’ll seeO", inert: true, expanded: 'true', progress: 0 });
+  // "What you'll see", then the chosen base's own blurb (Kraken Shore's mentions Kraken Mare).
+  assert.deepEqual({ ...open1, see: open1.see.startsWith('What you’ll see') && open1.see.includes('Kraken Mare') }, { shown: true, role: 'dialog', modal: 'true', focus: true, see: true, inert: true, expanded: 'true', progress: 0 });
   assert.deepEqual(await targetsOf(page), home, 'opening Details moved a hit target');
   // Tab stays in the dialog.
   await page.keyboard.press('Tab');
@@ -1300,6 +1322,10 @@ const orbit = (page, az, polar, k) => page.evaluate(({ az, polar, k }) => {
   cam.lookAt(controls.target); controls.update();
 }, { az, polar, k });
 /** The marker and the way in: is the marker on screen and drawn, does its box enter the 12 px zone, where is the button. */
+/** A point well clear of the way in, from where it is now: 80 px below the button. The marker's label hangs about
+ *  24 px under the vehicle, so a fixed point can fall inside the 12 px zone when the button's size changes (its
+ *  Burmese label at 390 px wide spans x 158-370, y 241-293 on af0ffde: the old (300, 200) was inside). */
+const clearOf = (page) => page.evaluate(() => { const r = document.querySelector('#picker-open').getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: r.bottom + 80 }; });
 const markerState = (page) => page.evaluate(() => {
   const v = document.querySelector('.active-vehicle-label'), b = document.querySelector('#picker-open');
   const e = b && !b.hidden ? b.getBoundingClientRect() : null;
@@ -1324,7 +1350,8 @@ test('flag on, ground view: the vehicle marker yields to the way in at any camer
   assert.deepEqual({ placed: s.placed, enters: s.enters, yielded: s.yielded, drawn: s.drawn }, { placed: true, enters: true, yielded: true, drawn: false });
   assert.deepEqual(s.button, home, 'the button moved');
   // Panned well clear: it comes back.
-  await panVehicleTo(page, 300, 200);
+  const clear = await clearOf(page);
+  await panVehicleTo(page, clear.x, clear.y);
   await page.waitForTimeout(300);
   s = await markerState(page);
   assert.deepEqual({ placed: s.placed, enters: s.enters, yielded: s.yielded, drawn: s.drawn }, { placed: true, enters: false, yielded: false, drawn: true });
@@ -1722,15 +1749,8 @@ test('phone landscape (844×390), EN/JA/MY, every destination: Back, the destina
     await openFlow(page);
     await settled(page);
     // The layout settles just after opening (it measures the card, then places it once more): start from where it
-    // rests, the same over three re-measures in a row.
-    let last = '', same = 0;
-    while (same < 3) {
-      const t = await page.evaluate(() => performance.now());
-      await page.waitForFunction((x) => window.__app.picker.view.measuredAt > x, t);
-      const now = await page.evaluate(() => JSON.stringify([window.__app.picker.view.cardRect, window.__app.picker.view.currentTargets.map((x) => [x.baseId, Math.round(x.x), Math.round(x.y)])]));
-      same = now === last ? same + 1 : 0;
-      last = now;
-    }
+    // rests, unchanged over several frames in a row.
+    await layoutRest(page, 5);
     const look = () => page.evaluate(() => {
       const c = document.querySelector('#destination-picker .picker-card'), cr = c.getBoundingClientRect();
       const shown = (e) => !!e && !e.closest('[hidden]') && e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden';
@@ -1873,7 +1893,8 @@ test('regular Tanegashima URL (no flag): vehicle marker yields on overlap, retur
     let s = await markerState(page);
     assert.deepEqual({ placed: s.placed, enters: s.enters, yielded: s.yielded, drawn: s.drawn }, { placed: true, enters: true, yielded: true, drawn: false });
     assert.deepEqual(s.button, home, 'entry button stayed put when marker overlapped');
-    await panVehicleTo(page, 300, 180);
+    const clear = await clearOf(page);
+    await panVehicleTo(page, clear.x, clear.y);
     await page.waitForTimeout(250);
     s = await markerState(page);
     assert.deepEqual({ placed: s.placed, enters: s.enters, yielded: s.yielded, drawn: s.drawn }, { placed: true, enters: false, yielded: false, drawn: true });
