@@ -51,8 +51,6 @@ To reproduce the physics job, activate the SDK version in [`physics/wasm/.emsdk-
 
 The `Nightly browsers` workflow ([`nightly-browsers.yml`](../.github/workflows/nightly-browsers.yml)) runs the planetarium job's suite in Chromium, Firefox and WebKit, with the same Roboto fonts, every night at 03:17 JST and from the Actions tab (`workflow_dispatch`). A failing engine uploads `planetarium-<engine>-failure-screenshots` (14-day retention). It is not a pull-request check: it runs on a pull request only when the pull request edits the workflow file. Firefox runs with Mesa's software GL under a virtual display (`xvfb-run`, `LIBGL_ALWAYS_SOFTWARE=1`) and with WebGL forced on (`webgl.force-enabled`), because it finds no GL driver on the GPU-less runner otherwise.
 
-Known issue: on the Linux runner some WebKit clicks do nothing, although the target is visible, focused and on top (Windows WebKit passes). Until that is fixed the WebKit job has `continue-on-error`, so it shows as failed but does not fail the run. When the Mars test fails, its message lists the presses and clicks the page received, the intents they led to and whether the test's `getUserMedia` stand-in was still in place.
-
 To run one engine locally, install it and set `ENGINE` (`chromium`, the default, `firefox` or `webkit`):
 
 ```powershell

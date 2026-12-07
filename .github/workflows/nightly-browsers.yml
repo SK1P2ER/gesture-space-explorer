@@ -23,9 +23,6 @@ jobs:
     name: planetarium (${{ matrix.engine }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Known issue: on the Linux runner some WebKit clicks do nothing (the button is visible, focused and on top), so a
-    # WebKit failure does not fail the run. The Mars test's diagnostics show where the click stops; see docs/ci.md.
-    continue-on-error: ${{ matrix.engine == 'webkit' }}
     strategy:
       fail-fast: false
       matrix:

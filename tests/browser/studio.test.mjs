@@ -96,7 +96,7 @@ async function open(path, { width = 1280, height = 800, lang = 'en' } = {}) {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', stub);
     window.__getUserMedia = getUserMedia;
     window.__mediaDevices = navigator.mediaDevices;
-    // Evidence for a click that does nothing (seen in Linux WebKit only): every press and click the page received.
+    // Evidence for a click that seems to do nothing: every press and click the page received.
     window.__input = [];
     for (const type of ['pointerdown', 'click']) {
       addEventListener(type, (e) => {
