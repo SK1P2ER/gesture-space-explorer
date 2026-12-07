@@ -90,6 +90,15 @@ async function open(path, { width = 1280, height = 800, lang = 'en' } = {}) {
       window.__cameraRequests++;
       throw new DOMException('test: no camera', 'NotAllowedError');
     };
+    window.__getUserMedia = navigator.mediaDevices.getUserMedia;
+    // Evidence for a click that does nothing (seen in Linux WebKit only): every press and click the page received.
+    window.__input = [];
+    for (const type of ['pointerdown', 'click']) {
+      addEventListener(type, (e) => {
+        const t = e.target instanceof Element ? e.target : null;
+        window.__input.push(`${type} ${t ? t.id || t.className || t.tagName : '?'} detail=${e.detail} trusted=${e.isTrusted}`);
+      }, { capture: true });
+    }
     // Raw counters: draw calls per WebGL context, the contexts created, listeners on window and document.
     const draws = new Map(), contexts = new Set(), listeners = { window: 0, document: 0 };
     for (const fn of ['drawElements', 'drawArrays', 'drawArraysInstanced', 'drawElementsInstanced']) {
@@ -524,6 +533,11 @@ test('planetarium previews Mars and inspects Jezero over the live scene without 
     assert.equal((await ui(page)).base, 'cape');
     assert.equal(await page.evaluate(() => window.__cameraRequests), 0, 'camera is opt-in');
     await steady(page, '#hand-control');
+    // Each intent the click leads to, with the status it met (restartTracking is refused while loading or tracking).
+    await page.evaluate(() => {
+      window.__intents = [];
+      window.__app.bus.on((i) => window.__intents.push(`${i.type} status=${document.querySelector('#status').dataset.kind}`));
+    });
     await page.locator('#hand-control').click();
     await page.waitForFunction(() => window.__cameraRequests === 1 && document.querySelector('#status').dataset.kind === 'keyboard')
       .catch(async (error) => {
@@ -534,6 +548,8 @@ test('planetarium previews Mars and inspects Jezero over the live scene without 
           return { cameraRequests: window.__cameraRequests,
             status: document.querySelector('#status').dataset.kind, secure: isSecureContext,
             getUserMedia: typeof navigator.mediaDevices?.getUserMedia,
+            overridden: navigator.mediaDevices?.getUserMedia === window.__getUserMedia,
+            input: window.__input.slice(-10), intents: window.__intents,
             visibilityState: document.visibilityState, hasFocus: document.hasFocus(),
             handControl: button && { hidden: button.hidden, visibility: getComputedStyle(button).visibility,
               box: [r.x, r.y, r.width, r.height].map(Math.round),
