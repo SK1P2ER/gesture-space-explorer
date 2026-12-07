@@ -1899,10 +1899,37 @@ const groundReady = async (page) => {
   const now = await state();
   assert.ok(now.active && now.entry, `the ground spaceport is not ready: ${JSON.stringify(now)}`);
 };
+/** Runs several open() hooks (beforeGoto) in turn. */
+const hooks = (...all) => async (context) => { for (const hook of all) await hook(context); };
+/**
+ * Records every toast #gesture-flash shows (window.__flashes, its text each time). A toast stays 1.2 s (gestureHud
+ * FLASH_MS), and a check that polls once a frame can miss it on CI's software GL, where one frame of the ground view
+ * can take longer than that. flash() takes the "show" class off and puts it back: each time it comes back is a toast.
+ */
+const recordFlashes = (context) => context.addInitScript(() => {
+  window.__flashes = [];
+  document.addEventListener('DOMContentLoaded', () => {
+    const el = document.querySelector('#gesture-flash');
+    new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.attributeName === 'class' && !(r.oldValue ?? '').split(' ').includes('show') && el.classList.contains('show')) window.__flashes.push(el.textContent);
+      }
+    }).observe(el, { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+  });
+});
+/** How many recorded toasts include text ('' counts every toast). */
+const flashCount = (page, text) => page.evaluate((t) => window.__flashes.filter((f) => f.includes(t)).length, text);
+/** Waits until n recorded toasts include text; on a timeout, says which toasts there were and where the app was. */
+const untilFlash = (page, text, n, timeout = 5000) => page.waitForFunction(({ t, n }) => window.__flashes.filter((f) => f.includes(t)).length >= n, { t: text, n }, { timeout })
+  .catch(async (error) => {
+    const state = await page.evaluate(() => ({ flashes: window.__flashes, screen: window.__app.flow.screen, mode: window.__app.modes.mode,
+      spaceport: window.__app.localSpaceport.status, flashHidden: document.querySelector('#gesture-flash').hidden }));
+    throw new Error(`${error.message}\nwanted ${n} toast(s) with "${text}": ${JSON.stringify(state)}`, { cause: error });
+  });
 test('passport stamp toast is deferred while picker is open (both timing orders, quick close, and direct launch)', async () => {
   // Timing order A: picker opens BEFORE the 1.6 s stamp timer fires -> held until Back returns to ground view.
   {
-    const { context, page, errors } = await open('/?site=ground&base=tanegashima&lang=en', { width: 390, height: 844 }, 'reduce', holdTimers(1600));
+    const { context, page, errors } = await open('/?site=ground&base=tanegashima&lang=en', { width: 390, height: 844 }, 'reduce', hooks(holdTimers(1600), recordFlashes));
     try {
       await groundReady(page);
       await openFlow(page);
@@ -1913,46 +1940,50 @@ test('passport stamp toast is deferred while picker is open (both timing orders,
       assert.equal(await page.evaluate(() => window.__fireTimers(1600)), 1, 'one stamp toast was due');
       await nextFrame(page);
       assert.equal(await page.evaluate(() => document.querySelector('#gesture-flash').hidden), true, 'stamp toast stayed hidden while picker was open');
+      assert.equal(await flashCount(page, 'Tanegashima'), 0, 'no stamp toast was shown while the picker was open');
       // Close picker -> deferred stamp toast appears once on return!
       await page.locator('#destination-picker .picker-back').click();
-      await page.waitForFunction(() => !document.querySelector('#gesture-flash').hidden && document.querySelector('#gesture-flash').textContent.includes('Tanegashima'), null, { timeout: 5000 });
+      await untilFlash(page, 'Tanegashima', 1);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
   // Timing order B: stamp toast is ALREADY visible when picker opens -> cleared immediately and retained until return.
   // Its 1.25 s retain timer is held too: the picker opens while the toast still counts as shown, however slow the click.
   {
-    const { context, page, errors } = await open('/?site=ground&base=tanegashima&lang=en', { width: 844, height: 390 }, 'reduce', holdTimers(1600, 1250));
+    const { context, page, errors } = await open('/?site=ground&base=tanegashima&lang=en', { width: 844, height: 390 }, 'reduce', hooks(holdTimers(1600, 1250), recordFlashes));
     try {
       await groundReady(page);
       assert.equal(await page.evaluate(() => window.__fireTimers(1600)), 1, 'one stamp toast was due');
-      await page.waitForFunction(() => !document.querySelector('#gesture-flash').hidden && document.querySelector('#gesture-flash').textContent.includes('Tanegashima'), null, { timeout: 6000 });
+      await untilFlash(page, 'Tanegashima', 1);
       await page.locator('#picker-open').click();
       await shown(page);
       assert.equal(await page.evaluate(() => document.querySelector('#gesture-flash').hidden), true, 'visible stamp toast cleared when picker opened');
       // Quick open/close returns and re-displays the retained stamp toast once.
       await page.locator('#destination-picker .picker-back').click();
-      await page.waitForFunction(() => !document.querySelector('#gesture-flash').hidden && document.querySelector('#gesture-flash').textContent.includes('Tanegashima'), null, { timeout: 5000 });
+      await untilFlash(page, 'Tanegashima', 2);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
   // Direct launch from confirmation: stamp toast stays hidden on select + confirm, then flushes once on launch.
   {
-    const { context, page, errors } = await open('/?site=ground&base=tanegashima&lang=my', { width: 390, height: 844 }, 'reduce', holdTimers(1600));
+    const { context, page, errors } = await open('/?site=ground&base=tanegashima&lang=my', { width: 390, height: 844 }, 'reduce', hooks(holdTimers(1600), recordFlashes));
     try {
       await groundReady(page);
       await openFlow(page);
       assert.equal(await page.evaluate(() => window.__fireTimers(1600)), 1, 'one stamp toast was due');
       await nextFrame(page);
       assert.equal(await page.evaluate(() => document.querySelector('#gesture-flash').hidden), true, 'stamp toast held on select');
+      assert.equal(await flashCount(page, 'Tanegashima'), 0, 'no stamp toast was shown on select');
       await page.locator('#destination-picker .picker-target[data-base="jezero"]').click();
       await nextFrame(page);
       await page.locator('#destination-picker .picker-confirm').click();
       await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
       assert.equal(await page.evaluate(() => document.querySelector('#gesture-flash').hidden), true, 'stamp toast held on confirm');
+      assert.equal(await flashCount(page, 'Tanegashima'), 0, 'no stamp toast was shown before launch');
+      const before = await flashCount(page, '');
       await page.locator('#destination-picker .picker-confirm').click();
       await page.waitForFunction(() => window.__app.modes.mode === 'launch');
-      await page.waitForFunction(() => !document.querySelector('#gesture-flash').hidden && document.querySelector('#gesture-flash').textContent.trim().length > 0, null, { timeout: 5000 });
+      await untilFlash(page, '', before + 1);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
