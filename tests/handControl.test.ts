@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HandControl } from '../src/app/handControl';
 import { ACCEPTS } from '../src/app/modes';
 import { STRING_KEYS, t, type StringKey } from '../src/ui/i18n';
-import { canRestartTracking, canTurnOffCamera, type TrackingStatus } from '../src/ui/hud';
+import { cameraControlAction, canRestartTracking, canTurnOffCamera, type TrackingStatus } from '../src/ui/hud';
 
 describe('🖐 Turn on hand control', () => {
   it.each(['err.disconnected', 'err.tracker', 'err.camera-timeout', 'err.tracking-stopped', 'err.denied', 'err.not-found', 'err.unknown'] as const)(
@@ -51,6 +51,15 @@ describe('Turn off camera', () => {
       expect(STRING_KEYS).toContain(key);
       for (const lang of ['en', 'my', 'ja'] as const) expect(t(key, lang)).not.toBe('');
     }
+  });
+
+  it('maps Settings camera action cleanly across loading, tracking, restartable keyboard, and unavailable states', () => {
+    expect(cameraControlAction({ kind: 'loading', progress: 0.2 })).toBe('off');
+    expect(cameraControlAction({ kind: 'tracking', delegate: 'GPU' })).toBe('off');
+    expect(cameraControlAction({ kind: 'keyboard', reason: 'handControlOff' })).toBe('on');
+    expect(cameraControlAction({ kind: 'keyboard', reason: 'err.denied' })).toBe('on');
+    expect(cameraControlAction({ kind: 'keyboard', reason: 'err.insecure' })).toBeNull();
+    expect(cameraControlAction({ kind: 'keyboard', reason: 'err.unsupported' })).toBeNull();
   });
 });
 
