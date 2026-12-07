@@ -144,7 +144,22 @@ interface Item {
 const SELECTED = new THREE.Color(0x8fe0cc), HOVER = new THREE.Color(0x9fc8ff), IDLE = new THREE.Color(0xc9d6e8), CONFIRMING = new THREE.Color(0xffc58f);
 const v = new THREE.Vector3(), axis = new THREE.Vector3(), X = new THREE.Vector3(1, 0, 0), q = new THREE.Quaternion();
 const DEPTH = 1; // camera-space distance of the orbs (they ignore depth: only on-screen size matters)
-const MEASURE_MS = 250;
+/** The page's HTML panels and controls the picker keeps clear of (the Japan marker, a scene label, is added apart). */
+const OBSTACLES = 'header.hud, #mission-hud, #base-panel, #info, footer.hud > *, #timebar, #resume-mission, #mission-overlay .mission-card, #photo-toast, .spaceport-navigation, #clean-view';
+/** What the layout watches for a change of size: the obstacles, each footer item, the scene marker and the camera preview.
+ *  Never the picker's own card or way in: their size follows the layout, and watching them would feed it back. */
+const WATCHED = `${OBSTACLES}, footer.hud > * > *, #japan-site-marker, #preview`;
+/**
+ * The layout follows the page by events: a ResizeObserver on the obstacles (WATCHED) and a change of the layout key
+ * (viewport, screen, language...). This slow re-check is only the safety net for what a ResizeObserver cannot report:
+ * an obstacle that moved without changing size (a class that repositions it) and one inserted after the last scan (a
+ * toast, a mission card). Each tick only reads the obstacles' rects, no layout work and no DOM writes, and lays out
+ * again only if they differ from those the last layout used.
+ */
+const RECHECK_MS = 1000;
+/** A layout redone because the card's measured height changed (it may change its width, and so its height again):
+ *  at most this many frames in a row, so two layouts that disagree can never alternate every frame. */
+const HEIGHT_RELAYOUTS = 3;
 
 /** The orb's own material: the shared map, lit in view space, banded when it stands in for a texture still loading. */
 function orbMaterial(fallback: { value: number }) {
@@ -242,8 +257,26 @@ export class DestinationPickerView {
   private cardRect: Rect | null = null;
   private placedCard: Rect | null = null;
   private bandsCache: Rect[] = [];
+  /** When the layout was last made or re-checked against the page (the safety net's clock). */
   private measuredAt = -Infinity;
   private layoutKey = '';
+  /** Set when a watched obstacle changed size: the next frame lays out again (many changes, one layout). */
+  private layoutDirty = true;
+  private entryDirty = true;
+  /** The obstacles' rects the last layout used (the safety net compares the page with it). */
+  private obstacleSig = '';
+  private readonly watched = new Set<Element>();
+  private readonly resizeObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(() => { this.layoutDirty = this.entryDirty = true; }) : null;
+  private layouts = 0;
+  /** The way in's height where it was last placed. */
+  private entryHeight = 0;
+  /** A web font swapped in: the text of the page (the obstacles', the card's, the way in's) may have a new size. */
+  private readonly fontsLoaded = () => { this.layoutDirty = this.entryDirty = true; };
+  /** Frames in a row whose layout was redone for the card's measured height (see HEIGHT_RELAYOUTS). */
+  private heightRelayouts = 0;
+  /** Whether the current layout was planned from the card's measured heights (the studio's and the flow's cards). */
+  private plannedFromHeights = false;
   private measuredViewport = '';
   private listKey = '';
   /** Each screen's card heights as last measured (whole: border included), full and compact. */
@@ -271,6 +304,7 @@ export class DestinationPickerView {
     this.cardState.setAttribute('aria-live', 'polite');
     document.addEventListener('visibilitychange', this.chargeVisibility);
     this.chargeVisibility();
+    document.fonts?.addEventListener('loadingdone', this.fontsLoaded);
     for (const [b, cls] of [[this.confirm, 'picker-confirm'], [this.toggle, 'picker-all'], [this.back, 'picker-back']] as const) { b.type = 'button'; b.className = cls; }
     this.list.id = 'picker-list';
     this.list.className = 'picker-list';
@@ -442,6 +476,8 @@ export class DestinationPickerView {
     return targets;
   }
   get listOpen() { return !this.list.hidden; }
+  /** Counts every completed layout (the card and orbs, or the way in): a test waits for it to pass a change of the page. */
+  get layoutGeneration() { return this.layouts; }
   get detailsOpen() { return !this.sheet.hidden; }
 
   /**
@@ -524,7 +560,7 @@ export class DestinationPickerView {
     // The Japan marker is anchored to the 3D scene: left out where a place must not depend on the scene.
     // footerItems: each footer row as its own items, so the empty end of a row stays free (the dock's side card).
     const shown = (e: Element) => !(e as HTMLElement).hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
-    return [...document.querySelectorAll<HTMLElement>(`header.hud, #mission-hud, #base-panel, #info, footer.hud > *, #timebar, #resume-mission, #mission-overlay .mission-card, #photo-toast, .spaceport-navigation, #clean-view${scene ? ', #japan-site-marker' : ''}`)]
+    return [...document.querySelectorAll<HTMLElement>(`${OBSTACLES}${scene ? ', #japan-site-marker' : ''}`)]
       .filter(shown)
       .flatMap((e) => footerItems && e.parentElement?.matches('footer.hud') && e.children.length
         ? [...e.children].filter(shown).map((c) => c.getBoundingClientRect())
@@ -550,6 +586,41 @@ export class DestinationPickerView {
       }
     }
     return out;
+  }
+
+  /** Watches every obstacle now in the page (a hidden one too: it reports when it gets a box); forgets removed ones. */
+  private watchObstacles() {
+    const ro = this.resizeObserver;
+    if (!ro) return;
+    for (const e of this.watched) if (!e.isConnected) { ro.unobserve(e); this.watched.delete(e); }
+    // Observing an element again would report it again: only new ones.
+    for (const e of document.querySelectorAll(WATCHED)) if (!this.watched.has(e)) { this.watched.add(e); ro.observe(e); }
+  }
+
+  /** Where the obstacles are, as the layouts read them (each footer item, and the camera preview). */
+  private obstacleSignature() {
+    const preview = document.querySelector<HTMLElement>('#preview');
+    const p = preview && !preview.hidden && getComputedStyle(preview).visibility !== 'hidden' ? preview.getBoundingClientRect() : null;
+    return [...this.obstacles(false, true), ...(p && p.width > 0 ? [p] : [])]
+      .map((r) => `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)}`).join(' ');
+  }
+
+  /** A layout was made from the page as it is now. */
+  private laidOut(now: number) {
+    this.layouts++;
+    this.measuredAt = now;
+    this.watchObstacles();
+    this.obstacleSig = this.obstacleSignature();
+  }
+
+  /** The safety net (RECHECK_MS): a layout again only if the obstacles are no longer where the last one found them.
+   *  Whether it checked now. */
+  private recheck(now: number) {
+    if (now - this.measuredAt <= RECHECK_MS) return false;
+    this.measuredAt = now;
+    this.watchObstacles();
+    if (this.obstacleSignature() !== this.obstacleSig) this.layoutDirty = this.entryDirty = true;
+    return true;
   }
 
   update(f: PickerFrame, now: number) {
@@ -588,65 +659,20 @@ export class DestinationPickerView {
     const changed = f.generation !== this.lastGeneration || f.screen !== this.lastScreen;
     if (changed) this.screenChange(f);
     const key = `${ids.join()}|${f.lang}|${innerWidth}x${innerHeight}|${f.fromGround}|${f.screen}|${studio}|${!!f.dock}`;
-    if (key !== this.layoutKey || now - this.measuredAt > MEASURE_MS) {
-      this.layoutKey = key; this.measuredAt = now;
-      this.measuredViewport = `${innerWidth}x${innerHeight}`;
-      this.bandsCache = this.bands();
-      // The card's measured heights, full and compact (name beside Confirm, no hint). The full card if the orbs still
-      // fit beside or above it; otherwise the compact one, so the 3D choices keep their room.
-      // Its natural height (scrollHeight), not the height a short slot clamped it to, plus its border (the slot's
-      // height is the card's whole height): measured for the screen whose content it shows now.
-      const heights = this.cardHeights[f.screen];
-      if (this.list.hidden && this.sheet.hidden && this.card.offsetHeight > 0 && this.card.dataset.screen === f.screen) {
-        heights[this.card.dataset.compact ? 'compact' : 'full'] = this.card.scrollHeight + (this.card.offsetHeight - this.card.clientHeight);
-      }
-      // The flow's screens: a wider card (one line for the greeting and the route where there is room) in one stable
-      // place, the bottom of the free area. Guided keeps its own card.
-      const phonePortrait = innerWidth <= 640 && innerHeight >= innerWidth;
-      const shortLandscape = innerWidth > innerHeight && innerHeight <= 500;
-      const phone = !f.dock && !studio && f.screen !== 'guided' && (phonePortrait || shortLandscape);
-      const mobile = phone ? this.layoutPhone(ids, phonePortrait, f.screen === 'confirm') : null;
-      if (mobile) {
-        this.card.dataset.phone = phonePortrait ? 'portrait' : 'landscape';
-        delete this.card.dataset.compact;
-        this.targets = mobile.targets;
-        this.cardRect = mobile.card;
-      } else {
-        delete this.card.dataset.phone;
-        if (f.dock) this.layoutDock(all);
-        else if (studio) this.layoutStudio(all, heights.full);
-        else {
-          const flowCard = f.screen !== 'guided';
-          const size = (h: number) => ({ width: flowCard ? Math.min(440, innerWidth - 24) : 320, minWidth: 220, height: h, preferBottom: flowCard });
-          const full = layoutPicker(ids, this.bandsCache, size(heights.full));
-          const compact = layoutPicker(ids, this.bandsCache, size(heights.compact));
-          // Orbs and a whole card first; then orbs with a scrolling card; then the card alone.
-          const whole = (l: typeof full, h: number) => !!l && l.targets.length > 0 && l.card.bottom - l.card.top >= h - 0.5;
-          const layout = whole(full, heights.full) ? full : whole(compact, heights.compact) ? compact
-            : full?.targets.length ? full : compact?.targets.length ? compact : full ?? compact;
-          if (layout === compact && compact !== full) this.card.dataset.compact = 'true'; else delete this.card.dataset.compact;
-          this.targets = layout?.targets ?? [];
-          this.cardRect = layout?.card ?? null;
-        }
-      }
+    // Laid out again on a change of the key, or of the page around the picker (a watched obstacle resized, the safety
+    // net found one moved, the picker shown again): never on a timer.
+    if (this.root.hidden) this.layoutDirty = true;
+    this.recheck(now);
+    if (key !== this.layoutKey || this.layoutDirty) {
+      this.heightRelayouts = 0;
+      this.layout(f, key, ids, all, studio, now);
     }
     if (this.studioTitle.hidden === studio) this.studioTitle.hidden = !studio;
     if (studio) this.setText(this.studioTitle, f.screen === 'confirm' ? w.studioReady : w.studioTitle);
     else if (this.root.dataset.studio) delete this.root.dataset.studio;
     if (this.root.hidden) this.root.hidden = false;
     const listOpen = !this.list.hidden;
-    // The text list open: it is the selection interface for now; the orbs and their labels step back.
-    this.group.visible = !listOpen && this.targets.length > 0;
-    const shown = new Set(listOpen ? [] : this.targets.map((t) => t.baseId));
-    for (const item of this.items.values()) {
-      const on = shown.has(item.baseId);
-      item.holder.visible = on;
-      if (!on) item.halo.visible = false;
-      const labelled = on && !(this.hitOff && item.baseId !== f.selected);
-      if (item.button.hidden === labelled) item.button.hidden = !labelled;
-      if (item.button.disabled !== (on && this.hitOff)) item.button.disabled = on && this.hitOff;
-    }
-    if (this.group.visible) this.placeOrbs(f);
+    this.showTargets(f, listOpen);
 
     // The card. Guided (option A): the choice, its state, Guided's Confirm, All destinations (Back only from the ground
     // view). Screen 2: Back, the preview, 👍 Confirm destination, All destinations. Screen 3: Back (change), the
@@ -721,11 +747,94 @@ export class DestinationPickerView {
     this.card.dataset.screen = s;
     this.renderList(all, f);
     this.placeCard(listOpen);
+    // The card now holds this frame's content, in its place. A layout planned from another height (a new screen or
+    // language, the first show: the heights were last measured on other content) is made again now, in the same frame,
+    // from the height just measured, so the first frame painted is already the right one.
+    if (!this.cardHeightChanged(f.screen)) this.heightRelayouts = 0;
+    else if (this.heightRelayouts < HEIGHT_RELAYOUTS) {
+      this.heightRelayouts++;
+      this.layout(f, key, ids, all, studio, now);
+      // The orbs again, for the new targets (their animation already advanced this frame).
+      this.showTargets({ ...f, dt: 0 }, listOpen);
+      this.placeCard(listOpen);
+    }
     // Move focus only after the new screen's card controls are visible.
     if (this.pendingFocus === 'card') { this.pendingFocus = null; this.focusTarget(f.screen, f.selected).focus({ preventScroll: true }); }
     this.plan.dataset.hover = String(f.hover === '@journey');
     this.plan.style.setProperty('--p', String(Math.round(f.focusProgress * 100)));
     this.updateMarker(f, !planning && !confirmScreen && !listOpen && this.sheet.hidden && sel ? sel.name[f.lang] : null);
+  }
+
+  /** The card's and the orbs' places, from the page as it is now and the card's measured heights. */
+  private layout(f: PickerFrame, key: string, ids: string[], all: string[], studio: boolean, now: number) {
+    this.layoutKey = key;
+    this.layoutDirty = false;
+    this.measuredViewport = `${innerWidth}x${innerHeight}`;
+    this.bandsCache = this.bands();
+    // The card's measured heights, full and compact (name beside Confirm, no hint). The full card if the orbs still
+    // fit beside or above it; otherwise the compact one, so the 3D choices keep their room.
+    // Its natural height (scrollHeight), not the height a short slot clamped it to, plus its border (the slot's
+    // height is the card's whole height): measured for the screen whose content it shows now.
+    const heights = this.cardHeights[f.screen];
+    if (this.list.hidden && this.sheet.hidden && this.card.offsetHeight > 0 && this.card.dataset.screen === f.screen) {
+      heights[this.card.dataset.compact ? 'compact' : 'full'] = this.card.scrollHeight + (this.card.offsetHeight - this.card.clientHeight);
+    }
+    // The flow's screens: a wider card (one line for the greeting and the route where there is room) in one stable
+    // place, the bottom of the free area. Guided keeps its own card.
+    const phonePortrait = innerWidth <= 640 && innerHeight >= innerWidth;
+    const shortLandscape = innerWidth > innerHeight && innerHeight <= 500;
+    const phone = !f.dock && !studio && f.screen !== 'guided' && (phonePortrait || shortLandscape);
+    const mobile = phone ? this.layoutPhone(ids, phonePortrait, f.screen === 'confirm') : null;
+    if (mobile) {
+      this.card.dataset.phone = phonePortrait ? 'portrait' : 'landscape';
+      delete this.card.dataset.compact;
+      this.targets = mobile.targets;
+      this.cardRect = mobile.card;
+    } else {
+      delete this.card.dataset.phone;
+      if (f.dock) this.layoutDock(all);
+      else if (studio) this.layoutStudio(all, heights.full);
+      else {
+        const flowCard = f.screen !== 'guided';
+        const size = (h: number) => ({ width: flowCard ? Math.min(440, innerWidth - 24) : 320, minWidth: 220, height: h, preferBottom: flowCard });
+        const full = layoutPicker(ids, this.bandsCache, size(heights.full));
+        const compact = layoutPicker(ids, this.bandsCache, size(heights.compact));
+        // Orbs and a whole card first; then orbs with a scrolling card; then the card alone.
+        const whole = (l: typeof full, h: number) => !!l && l.targets.length > 0 && l.card.bottom - l.card.top >= h - 0.5;
+        const layout = whole(full, heights.full) ? full : whole(compact, heights.compact) ? compact
+          : full?.targets.length ? full : compact?.targets.length ? compact : full ?? compact;
+        if (layout === compact && compact !== full) this.card.dataset.compact = 'true'; else delete this.card.dataset.compact;
+        this.targets = layout?.targets ?? [];
+        this.cardRect = layout?.card ?? null;
+      }
+    }
+    this.plannedFromHeights = !this.card.dataset.phone && !f.dock;
+    this.laidOut(now);
+  }
+
+  /** Whether the card, showing this screen's content, now measures another height than the layout planned it at. */
+  private cardHeightChanged(screen: PickerScreen) {
+    if (!this.plannedFromHeights || !this.list.hidden || !this.sheet.hidden || this.card.dataset.screen !== screen) return false;
+    const h = this.card.offsetHeight;
+    if (!h) return false;
+    const planned = this.cardHeights[screen][this.card.dataset.compact ? 'compact' : 'full'];
+    return Math.abs(this.card.scrollHeight + (h - this.card.clientHeight) - planned) > 1;
+  }
+
+  /** The orbs and their labels for the layout's targets (none while the text list is open). */
+  private showTargets(f: PickerFrame, listOpen: boolean) {
+    // The text list open: it is the selection interface for now; the orbs and their labels step back.
+    this.group.visible = !listOpen && this.targets.length > 0;
+    const shown = new Set(listOpen ? [] : this.targets.map((t) => t.baseId));
+    for (const item of this.items.values()) {
+      const on = shown.has(item.baseId);
+      item.holder.visible = on;
+      if (!on) item.halo.visible = false;
+      const labelled = on && !(this.hitOff && item.baseId !== f.selected);
+      if (item.button.hidden === labelled) item.button.hidden = !labelled;
+      if (item.button.disabled !== (on && this.hitOff)) item.button.disabled = on && this.hitOff;
+    }
+    if (this.group.visible) this.placeOrbs(f);
   }
 
   private layoutDock(ids: string[]) {
@@ -1112,6 +1221,8 @@ export class DestinationPickerView {
 
   private updateEntry(f: PickerFrame, now: number) {
     const show = f.entry.canOpen && !f.active && (!f.portMode || !!(f.entry.journey || f.entry.saved));
+    // Shown again: the page may have changed meanwhile.
+    if (show && this.entryBox.hidden) this.entryDirty = true;
     this.entryBox.hidden = !show;
     this.entry.hidden = !!f.portMode;
     if (this.pendingFocus === 'entry' && (f.portMode === 'spaceport' || show)) {
@@ -1137,26 +1248,34 @@ export class DestinationPickerView {
       }
     }
     const sig = `${f.lang}|${f.entry.journey}|${f.entry.saved}`;
-    if (now - this.measuredAt > MEASURE_MS || this.entryBox.dataset.sig !== sig) {
-      this.measuredAt = now;
-      this.entryBox.dataset.sig = sig;
+    // Placed again when its words change, or the page around it (a watched obstacle resized, the safety net): never on
+    // a timer.
+    // Its own height is checked with the safety net too (not every frame: a read would force a layout of the page).
+    if (this.recheck(now) && this.entryBox.offsetHeight !== this.entryHeight) this.entryDirty = true;
+    if (!this.entryDirty && this.entryBox.dataset.sig === sig) return;
+    this.entryDirty = false;
+    this.entryBox.dataset.sig = sig;
+    // Its height at its new width: a second pass in the same frame places it at the height it wraps to there.
+    for (let pass = 0; pass < 2; pass++) {
       // A place in the HTML layout only, never derived from the 3D scene: the lowest free area of the page that holds
       // the whole group (then the leftmost), at its bottom-left, so it sits just above the HTML panel under it (the base
       // sheet, the footer) and never over the header or the mission card. Scene labels such as the vehicle marker move
       // with the camera; the way in stays where the page's own controls are and does not chase them.
-      // At least 200 px wide (the group wraps to fit; the next measurement places it at its wrapped height).
+      // At least 200 px wide (the group wraps to fit).
       const m = 12, bh = this.entryBox.offsetHeight || 48, need = Math.min(this.entryBox.scrollWidth || 240, 200);
       const band = this.bands(false).filter((b) => b.bottom - b.top >= bh && b.right - b.left >= need)
         .sort((a, b) => b.bottom - a.bottom || a.left - b.left)[0];
       const x = band ? band.left : m, y = band ? band.bottom - bh : innerHeight - m - bh;
       const maxW = band ? Math.min(360, band.right - band.left) : 360;
       const place = `${Math.round(x)},${Math.round(y)},${Math.round(maxW)}`;
-      if (place !== this.entryBox.dataset.place) {
-        this.entryBox.dataset.place = place;
-        this.entryBox.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-        this.entryBox.style.maxWidth = `${Math.round(maxW)}px`;
-      }
+      if (place === this.entryBox.dataset.place) break;
+      this.entryBox.dataset.place = place;
+      this.entryBox.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+      this.entryBox.style.maxWidth = `${Math.round(maxW)}px`;
+      if ((this.entryBox.offsetHeight || 48) === bh) break;
     }
+    this.entryHeight = this.entryBox.offsetHeight;
+    this.laidOut(now);
   }
 
   /** The way in's box while it is shown (what scene labels must keep clear of); null otherwise. */
@@ -1168,6 +1287,9 @@ export class DestinationPickerView {
 
   dispose() {
     document.removeEventListener('visibilitychange', this.chargeVisibility);
+    document.fonts?.removeEventListener('loadingdone', this.fontsLoaded);
+    this.resizeObserver?.disconnect();
+    this.watched.clear();
     this.scene.remove(this.group);
     // Only what the picker made: its materials and its ring. The spheres' geometry and every texture belong to the planets.
     for (const it of this.items.values()) { it.material.dispose(); it.haloMaterial.dispose(); }
