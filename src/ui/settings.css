@@ -69,6 +69,13 @@ body footer.hud.bottom #footer-menu .settings-options > a {
   text-decoration: none;
   line-height: 1.4;
 }
+body footer.hud.bottom #footer-menu .settings-options > [hidden] { display: none !important; }
+body footer.hud.bottom #footer-menu .settings-options > #settings-camera:not([hidden]) {
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+}
+body footer.hud.bottom #footer-menu .settings-options > #settings-camera .icon { flex: none; }
 body footer.hud.bottom #footer-menu .settings-options > :hover,
 body footer.hud.bottom #footer-menu .settings-options > :focus-visible { background: #223851; border-color: #8ca9c5; }
 body footer.hud.bottom #footer-menu button[aria-pressed='false'] { opacity: .8; }
