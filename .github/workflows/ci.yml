@@ -175,6 +175,40 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The 3D destination picker's own suite (tests/browser/destination-picker.test.mjs) on the dev server. Beside smoke
+  # and planetarium after check, so it adds no time to their path.
+  destination-picker:
+    name: destination-picker (browser, picker suite)
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npx playwright-core install --with-deps chromium
+      # The phone fonts of the planetarium job above (see the comment there).
+      - name: Use Roboto for system-ui and sans-serif
+        run: |
+          sudo apt-get install -y --no-install-recommends fonts-roboto
+          sudo tee /etc/fonts/conf.d/99-gse-roboto.conf > /dev/null <<'EOF'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <alias binding="strong"><family>sans-serif</family><prefer><family>Roboto</family></prefer></alias>
+            <alias binding="strong"><family>system-ui</family><prefer><family>Roboto</family></prefer></alias>
+          </fontconfig>
+          EOF
+          fc-cache -f
+      - run: npm run test:destination-picker
+
   normal-map-wasm:
     name: native (rebuild normal-map WASM)
     needs: changes
