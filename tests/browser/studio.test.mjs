@@ -86,11 +86,16 @@ async function open(path, { width = 1280, height = 800, lang = 'en' } = {}) {
     if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: {}, configurable: true });
     window.AudioContext ??= class { resume() { return Promise.resolve(); } };
     window.__cameraRequests = 0;
-    navigator.mediaDevices.getUserMedia = async () => {
+    const getUserMedia = async () => {
       window.__cameraRequests++;
       throw new DOMException('test: no camera', 'NotAllowedError');
     };
-    window.__getUserMedia = navigator.mediaDevices.getUserMedia;
+    // On the prototype and the object itself: in Linux WebKit a plain assignment did not last (the real one was called).
+    const stub = { value: getUserMedia, configurable: true, writable: true };
+    if (window.MediaDevices) Object.defineProperty(MediaDevices.prototype, 'getUserMedia', stub);
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', stub);
+    window.__getUserMedia = getUserMedia;
+    window.__mediaDevices = navigator.mediaDevices;
     // Evidence for a click that does nothing (seen in Linux WebKit only): every press and click the page received.
     window.__input = [];
     for (const type of ['pointerdown', 'click']) {
@@ -549,6 +554,17 @@ test('planetarium previews Mars and inspects Jezero over the live scene without 
             status: document.querySelector('#status').dataset.kind, secure: isSecureContext,
             getUserMedia: typeof navigator.mediaDevices?.getUserMedia,
             overridden: navigator.mediaDevices?.getUserMedia === window.__getUserMedia,
+            // Where the getUserMedia the app sees comes from, if not from the stand-in.
+            stub: (() => {
+              const describe = (o) => {
+                const d = o && Object.getOwnPropertyDescriptor(o, 'getUserMedia');
+                return d ? { stub: d.value === window.__getUserMedia, writable: d.writable, configurable: d.configurable,
+                  accessor: Boolean(d.get) } : null;
+              };
+              return { sameObject: navigator.mediaDevices === window.__mediaDevices,
+                own: describe(navigator.mediaDevices), proto: describe(window.MediaDevices?.prototype),
+                source: String(navigator.mediaDevices?.getUserMedia).slice(0, 80) };
+            })(),
             input: window.__input.slice(-10), intents: window.__intents,
             visibilityState: document.visibilityState, hasFocus: document.hasFocus(),
             handControl: button && { hidden: button.hidden, visibility: getComputedStyle(button).visibility,
