@@ -27,7 +27,7 @@ export const INTENT_TYPES = [
   'togglePause', 'timeScale', 'timeDial', 'setTimeSpeed', 'reverseTime', 'timeNow', 'timeJump',
   'toggleDebug', 'toggleLanguage', 'photo', 'toggleWatermark', 'toggleTrueScale', 'sharePhoto', 'savePhoto',
   'toggleWeightPanel', 'setWeight', 'enterBase', 'chooseDestination', 'launch', 'countdown', 'steer', 'toggleAutoLand', 'togglePassport', 'cycleSteerSensitivity',
-  'toggleHelp', 'togglePreview', 'restartTracking', 'toggleMenu', 'toggleTimeBar', 'toggleHorizon', 'goldenHour', 'frameLandmark', 'frameMoonObservation', 'landmarkOverview',
+  'toggleHelp', 'togglePreview', 'restartTracking', 'stopTracking', 'toggleMenu', 'toggleTimeBar', 'toggleHorizon', 'goldenHour', 'frameLandmark', 'frameMoonObservation', 'landmarkOverview',
   'toggleBuild', 'buildPick', 'buildCursor', 'buildGrab', 'buildDrop', 'buildTurn', 'buildDelete', 'buildUndo', 'buildRedo', 'buildReset', 'dismissBuildHint',
 ] as const satisfies readonly Intent['type'][];
 
@@ -43,7 +43,7 @@ const ANYWHERE: readonly IntentType[] = [
   'togglePause', 'timeScale', 'timeDial', 'setTimeSpeed', 'reverseTime', 'timeNow',
   'toggleDebug', 'toggleLanguage', 'photo', 'toggleWatermark', 'toggleTrueScale', 'sharePhoto', 'savePhoto',
   'toggleWeightPanel', 'setWeight', 'dismiss', 'toggleAutoLand', 'togglePassport', 'cycleSteerSensitivity',
-  'toggleHelp', 'togglePreview', 'restartTracking', 'toggleMenu', 'toggleTimeBar',
+  'toggleHelp', 'togglePreview', 'restartTracking', 'stopTracking', 'toggleMenu', 'toggleTimeBar',
 ];
 
 /** What each mode responds to. Navigation is off while a rocket is on its way. */

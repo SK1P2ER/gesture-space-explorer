@@ -39,7 +39,7 @@ header.hud.top {
 #status, #loading { font-size: .68rem; padding: 3px 0; border: none; background: none; }
 #status[data-kind='keyboard'] { color: var(--muted); }
 #status[data-kind='tracking'] { color: var(--ok); }
-#hand-control { font-size: .68rem; padding: 5px 9px; border-color: var(--border); color: var(--fg); background: #ffffff08; }
+#hand-control, #camera-off { font-size: .68rem; padding: 5px 9px; border-color: var(--border); color: var(--fg); background: #ffffff08; }
 #loading { margin-left: 10px; }
 #version { top: auto; bottom: calc(24px + var(--sab)); right: calc(24px + var(--sar)); font-size: .65rem; }
 #gesture-flash { border-color: var(--border); font-size: .9rem; box-shadow: 0 8px 30px #0004; }
@@ -76,7 +76,7 @@ body.mission-active #gesture-flash { top: auto; bottom: calc(22px + var(--sab));
   header.hud.top { top: calc(12px + var(--sat)); left: calc(12px + var(--sal)); padding: 10px 12px; max-width: calc(100vw - 136px - var(--sal) - var(--sar)); }
   .top h1 { font-size: .78rem; }
   .top .title-full { display: none; } .top .title-short { display: inline; }
-  #hand-control { margin-left: 0; font-size: .64rem; }
+  #hand-control, #camera-off { margin-left: 0; font-size: .64rem; }
   #loading { display: none; }
   #clean-view { top: calc(12px + var(--sat)); right: calc(12px + var(--sar)); max-width: 116px; min-height: 38px; padding: 8px 10px; font-size: .68rem; }
   #mission-hud { top: calc(var(--header-bottom) + 10px); left: calc(12px + var(--sal)); width: 138px; padding: 10px 12px; font-size: .69rem; }
@@ -103,6 +103,17 @@ body.mission-active #gesture-flash { top: auto; bottom: calc(22px + var(--sab));
   #timebar { max-width: 300px; bottom: calc(12px + var(--sab)); }
 }
 @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+/* Turn off camera: a camera with a slash, then its label. At 380 px and below only the icon shows, in a 44 px square; the
+   label stays as the button's accessible name. There it shares the status's row (the status wraps beside it) instead of
+   taking a row of its own, so the header grows no taller: the planetarium card below it keeps its room. */
+#camera-off { display: inline-flex; align-items: center; gap: 5px; }
+#camera-off .icon { flex: none; }
+@media (max-width: 380px) {
+  #camera-off { position: relative; justify-content: center; width: 44px; height: 44px; margin: 6px 0 0; padding: 0; border-radius: 50%; vertical-align: top; }
+  /* The button and the space before it (its only gap: every pixel of the status's width keeps Burmese on two lines). */
+  header.hud.top:has(#camera-off:not([hidden])) #status { max-width: calc(100% - 50px); vertical-align: top; }
+  #camera-off .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 /* Base card: the value wraps instead of ending in an ellipsis (owner, 2026-11-21); on a narrow screen the label sits
    above its value, so a single long word such as "Tanegashima" keeps the whole width and isn't broken mid-word. */
 #mission-hud dd { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }

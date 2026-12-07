@@ -75,7 +75,8 @@ html, body {
   border: 1px solid var(--border);
 }
 #status[data-kind='tracking'] { color: var(--ok); }
-#hand-control {
+#hand-control,
+#camera-off {
   margin: 6px 0 0 6px;
   padding: 3px 10px;
   border-radius: 999px;
@@ -86,10 +87,10 @@ html, body {
   border: 1px solid var(--accent);
   cursor: pointer;
 }
-#hand-control[hidden] { display: none; }
-/* Waking, it shows only once the status has settled and the tap that woke the page has lifted: it can't slide from under a finger, or take a tap not aimed at it. */
-#hand-control { transition: visibility 0s 0.5s; }
-body.immersive #hand-control { visibility: hidden; transition: none; }
+#hand-control[hidden], #camera-off[hidden] { display: none; }
+/* Waking, they show only once the status has settled and the tap that woke the page has lifted: they can't slide from under a finger, or take a tap not aimed at them. */
+#hand-control, #camera-off { transition: visibility 0s 0.5s; }
+body.immersive :is(#hand-control, #camera-off) { visibility: hidden; transition: none; }
 
 #loading {
   display: inline-block;
@@ -661,6 +662,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
   #photo,
   #menu,
   #hand-control,
+  #camera-off,
   .footer-links button,
   .panel .close,
   .toast button,

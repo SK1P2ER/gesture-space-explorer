@@ -22,6 +22,8 @@ const STRINGS = {
   tracking: { en: 'Hand control on', my: 'လက်ဟန် ထိန်းချုပ်မှု ဖွင့်ထားပါတယ်', ja: 'ハンド操作オン' },
   handControlPaused: { en: 'Hand control paused', my: 'လက်ဟန် ထိန်းချုပ်မှု ခဏရပ်ထားပါတယ်', ja: 'ハンド操作を一時停止中' },
   handControlStart: { en: 'Turn on hand control', my: 'လက်ဟန် ထိန်းချုပ်မှု ဖွင့်ရန်', ja: 'ハンド操作をオンにする' },
+  cameraOff: { en: 'Turn off camera', my: 'ကင်မရာ ပိတ်ရန်', ja: 'カメラをオフにする' },
+  handControlOff: { en: 'Camera turned off', my: 'ကင်မရာ ပိတ်ထားပါတယ်', ja: 'カメラをオフにしました' },
   keyboardOnly: { en: 'Keyboard mode', my: 'Keyboard mode', ja: 'キーボード操作' },
   'err.denied': { en: 'Camera permission denied', my: 'Camera ခွင့်ပြုချက် မရပါ', ja: 'カメラの使用が許可されていません' },
   'err.not-found': { en: 'No camera found', my: 'Camera မတွေ့ပါ', ja: 'カメラが見つかりません' },

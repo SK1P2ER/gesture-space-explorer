@@ -20,6 +20,11 @@ export function canRestartTracking(status: TrackingStatus): boolean {
   return status.kind === 'keyboard' && status.reason !== 'err.insecure' && status.reason !== 'err.unsupported';
 }
 
+/** Turn off camera is offered whenever the camera is on or on its way (asking, loading the detector). */
+export function canTurnOffCamera(status: TrackingStatus): boolean {
+  return status.kind === 'loading' || status.kind === 'tracking';
+}
+
 export interface HudState {
   lang: Lang;
   focused: Body;
@@ -43,6 +48,9 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)
 export class Hud {
   private status = $('#status');
   private handControl = $<HTMLButtonElement>('#hand-control');
+  private cameraOff = $<HTMLButtonElement>('#camera-off');
+  /** The button's text, and so its accessible name; narrow screens hide it visually and show only the icon. */
+  private cameraOffLabel = withClass(el('span'), 'label');
   private loading = $('#loading');
   private focus = $('#focus');
   private help = $('#help');
@@ -60,15 +68,23 @@ export class Hud {
   private last = '';
 
   constructor(private readonly emit: (intent: Intent) => void) {
-    // A press that began before the control could be seen (it woke the page, however long it was held) must not turn the camera on when it lifts.
-    let unseenPress = false;
+    this.cameraOff.replaceChildren(cameraOffIcon(), this.cameraOffLabel);
+    // A press that began before a control could be seen (it woke the page, however long it was held) must not turn the camera on, or off, when it lifts.
+    const unseen = (control: HTMLElement) => Boolean(control.hidden) || getComputedStyle(control).visibility !== 'visible';
+    const unseenPress = { on: false, off: false };
     addEventListener('pointerdown', () => {
-      unseenPress = Boolean(this.handControl.hidden) || getComputedStyle(this.handControl).visibility !== 'visible';
+      unseenPress.on = unseen(this.handControl);
+      unseenPress.off = unseen(this.cameraOff);
     }, { capture: true, passive: true });
     this.handControl.addEventListener('click', (e) => {
-      if (unseenPress && e.detail > 0) return; // detail 0: the keyboard, which is always deliberate
+      if (unseenPress.on && e.detail > 0) return; // detail 0: the keyboard, which is always deliberate
       this.emit({ type: 'restartTracking' });
       this.handControl.blur(); // keep Space / Enter for the scene
+    });
+    this.cameraOff.addEventListener('click', (e) => {
+      if (unseenPress.off && e.detail > 0) return;
+      this.emit({ type: 'stopTracking' });
+      this.cameraOff.blur();
     });
   }
 
@@ -103,6 +119,9 @@ export class Hud {
     // After any stop (a failure, a disconnect, a hidden page, back/forward navigation): start again without a reload.
     this.handControl.hidden = !canRestartTracking(s.status);
     this.handControl.textContent = `🖐 ${t('handControlStart', s.lang)}`;
+    // While the camera is on or starting: stops it for real (the camera light goes out), not just the preview.
+    this.cameraOff.hidden = !canTurnOffCamera(s.status);
+    this.cameraOffLabel.textContent = t('cameraOff', s.lang);
 
     // Never blocks anything: bodies show their base color until their images arrive.
     const { loaded, total, hd } = s.textures;
@@ -208,6 +227,18 @@ export class Hud {
     button.addEventListener('click', () => this.emit({ type: 'toggleWeightPanel', open: true }));
     return button;
   }
+}
+
+/** A camera with a slash through it (📷 already means Photo). Decorative: the label names the button. */
+function cameraOffIcon() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: '16', height: '16', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false', class: 'icon' })) svg.setAttribute(k, v);
+  for (const d of ['M9.5 5h5l1.5 2h3a2 2 0 0 1 2 2v7.5M17 19H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2', 'M14.1 14.1a3 3 0 0 1-4.2-4.2', 'M3 3l18 18']) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
 }
 
 function el(tag: string, ...children: (string | Node)[]) {

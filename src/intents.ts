@@ -37,6 +37,7 @@ export type Intent =
   | { type: 'cycleSteerSensitivity' } // S: how far the hand moves to steer a landing (low → normal → high)
   | { type: 'toggleHelp' } // ?: the keyboard shortcuts line (desktop)
   | { type: 'restartTracking' } // 🖐: start the camera and hand tracking again after a stop or failure
+  | { type: 'stopTracking' } // Turn off camera: stop it (every track ended) until 🖐 turns it on again
   | { type: 'togglePreview' } // C, or a tap on it: the camera preview, shown or tucked away
   | { type: 'toggleMenu'; open?: boolean } // ☰ on phones: the footer's settings
   | { type: 'toggleTimeBar'; open?: boolean } // compact screens: the time pill ⇄ the full time bar

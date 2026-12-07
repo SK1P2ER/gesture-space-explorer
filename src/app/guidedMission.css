@@ -20,7 +20,7 @@
 body.guided-mode header.hud.top{max-width:min(560px,calc(100vw - 160px));max-height:45dvh;overflow:auto}
 body.guided-mode #mission-hud,body.guided-mode.mission-active #mission-hud{top:calc(var(--header-bottom) + 10px)}
 body.guided-mode.mission-active header.hud.top:has(#guided-mission){display:block!important}
-body.guided-mode.mission-active header.hud.top :is(h1,#status,#loading,#hand-control){display:none}
+body.guided-mode.mission-active header.hud.top :is(h1,#status,#loading,#hand-control,#camera-off){display:none}
 /* Keep the pad and ship clear. Extra settings remain accessible in Help. */
 body.guided-active #mission-overlay.is-landing .mission-actions{width:min(250px,calc(100vw - 48px));padding:10px}
 body.guided-active #mission-overlay.is-landing .buttons{grid-template-columns:minmax(0,1fr)}

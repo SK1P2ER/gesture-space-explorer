@@ -26,6 +26,7 @@ const artifacts = process.env.CAMERA_LIFECYCLE_ARTIFACTS;
 const dev = process.env.CAMERA_LIFECYCLE_DEV === '1';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const PORTRAIT_430 = { width: 430, height: 739, css: 'html { --sab: 34px !important; --sat: 47px !important; }' };
+const PORTRAIT_320 = { width: 320, height: 568, css: 'html { --sab: 34px !important; --sat: 20px !important; }' };
 let server, baseURL;
 
 /** Runs in the page, before the app: every stream it gets, every stop, and which visibility events were real. */
@@ -705,6 +706,92 @@ lifecycle('the restart control is a named, focusable button with a visible focus
   });
   assert.deepEqual(idle, { visibility: 'hidden', focused: false }, 'idle: the hidden control can still take focus');
   assert.deepEqual(await phone.evaluate(() => [window.__camera.calls, window.__camera.state().live]), [1, 0]);
+});
+
+// ---- Turn off camera: the user's own stop. The same release as a hidden page, and nothing turns it back on but 🖐. ----
+/** What assistive technology gets for an element: Chromium's own accessibility tree, not the DOM's text. */
+async function accessible(b, app, sel) {
+  const { root } = await b.send('DOM.getDocument', { depth: 0 }, app.sid);
+  const { nodeId } = await b.send('DOM.querySelector', { nodeId: root.nodeId, selector: sel }, app.sid);
+  const { nodes } = await b.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false }, app.sid);
+  return { role: nodes[0].role?.value, name: nodes[0].name?.value, ignored: nodes[0].ignored };
+}
+/** Off by the user's choice: every track ended, the neutral status, 🖐 offered, and still off a while later. */
+async function offByUser(app, calls, where) {
+  await app.until(() => window.__camera.tracks().length > 0 && window.__camera.tracks().every((t) => t.readyState === 'ended'), null, `${where}: every track ending`, 10000);
+  await app.until(() => document.querySelector('#status')?.dataset.kind === 'keyboard' && !document.querySelector('#hand-control').hidden, null, `${where}: the restart control`);
+  await delay(2500); // long enough for anything that would restart by itself
+  const s = await app.state();
+  off(s, where);
+  assert.equal(s.calls, calls, `${where}: the camera was asked for again`);
+  assert.equal(s.status, 'keyboard', where);
+  assert.match(s.statusText, /Camera turned off/, where);
+  assert.doesNotMatch(s.statusText, /disconnected|failed|denied/i, `${where}: an error, not the user's choice`);
+  assert.ok(s.control || s.immersive, `${where}: no restart control`); // idle (phones) hides it until the page wakes
+  assert.equal(s.preview, false, `${where}: an empty camera preview is showing`);
+  assert.equal(await app.evaluate(() => document.querySelector('#camera-off').hidden), true, `${where}: Turn off camera is still offered`);
+}
+
+lifecycle('Turn off camera: every track ends, the AstroLife shell does not turn it back on, and only 🖐 does', {}, async (b) => {
+  const app = await openApp(b, '/?flags=astrolife&lang=en');
+  const explore = () => app.until(() => {
+    const go = [...document.querySelectorAll('#shell button')].find((el) => /Open the explorer/.test(el.textContent));
+    go?.click();
+    return Boolean(go);
+  }, null, 'the hub\'s Open the explorer');
+  await explore();
+  await app.tracking();
+  assert.equal((await app.state()).live, 1, 'the camera should be on');
+  await app.until(() => window.__camera.point('#camera-off')?.ok, null, 'Turn off camera');
+  const named = await app.evaluate(() => { const el = document.querySelector('#camera-off'); return { tag: el.tagName, type: el.type, tabIndex: el.tabIndex, label: getComputedStyle(el.querySelector('.label')).position }; });
+  assert.deepEqual(named, { tag: 'BUTTON', type: 'button', tabIndex: 0, label: 'static' }, 'a wide screen shows the label');
+  assert.deepEqual(await accessible(b, app, '#camera-off'), { role: 'button', name: 'Turn off camera', ignored: false });
+  await app.shot('desktop-5-camera-on-turn-off-offered');
+  await app.click('#camera-off');
+  await offByUser(app, 1, 'turned off');
+  assert.equal((await app.state()).stops, 1, 'each track stopped once');
+  await app.shot('desktop-6-camera-turned-off');
+
+  // To the hub and back: closing the shell hands the screen back without the camera.
+  await app.click('#to-hub');
+  await app.until(() => !document.querySelector('#shell').hidden, null, 'the hub');
+  await explore();
+  await app.until(() => document.querySelector('#shell').hidden, null, 'the explorer again');
+  await offByUser(app, 1, 'the shell closed');
+
+  // 🖐 Turn on hand control: one new session. Then the keyboard reaches Turn off camera, and Enter turns it off again.
+  await app.click('#hand-control');
+  await restartedOnce(app, 2, 'turned on');
+  await app.until(() => window.__camera.point('#camera-off')?.ok, null, 'Turn off camera again');
+  await app.tabTo('#camera-off');
+  await app.key('Enter', 'Enter', 13, '\r');
+  await offByUser(app, 2, 'turned off by keyboard');
+  const s = await app.state();
+  assert.deepEqual([s.streams, s.live, s.ended, s.stops], [2, 0, 2, 2]);
+});
+
+lifecycle('Turn off camera on a 320 px phone, while the camera is still being asked for: a named 44 px icon, and the late answer is released', {}, async (b) => {
+  const app = await openApp(b, '/?lang=en', { hold: true, phone: PORTRAIT_320 });
+  await app.until(() => window.__camera?.releases.length === 1, null, 'the camera request');
+  await app.until(() => document.querySelector('#status')?.dataset.kind === 'loading' && window.__camera.point('#camera-off')?.ok, null, 'Turn off camera while starting');
+  const box = await app.evaluate(() => {
+    const el = document.querySelector('#camera-off'), r = el.getBoundingClientRect(), label = el.querySelector('.label').getBoundingClientRect(), icon = el.querySelector('svg');
+    return { width: r.width, height: r.height, label: label.width * label.height, icon: icon.getBoundingClientRect().width, iconHidden: icon.getAttribute('aria-hidden'), focusable: icon.getAttribute('focusable') };
+  });
+  assert.ok(box.width >= 44 && box.width < 45 && box.height >= 44 && box.height < 45, `a 44 px square touch target: ${JSON.stringify(box)}`);
+  assert.ok(box.label <= 1 && box.icon > 0, `icon only on a narrow screen: ${JSON.stringify(box)}`);
+  assert.deepEqual([box.iconHidden, box.focusable], ['true', 'false'], 'the icon is decoration');
+  assert.deepEqual(await accessible(b, app, '#camera-off'), { role: 'button', name: 'Turn off camera', ignored: false }, 'the icon-only button keeps its name');
+  await app.shot('phone-320-4-starting-turn-off-offered');
+  await app.touch('#camera-off');
+  await app.until(() => document.querySelector('#status')?.dataset.kind === 'keyboard', null, 'keyboard mode');
+  await app.evaluate(() => { window.__camera.hold = false; window.__camera.releases.forEach((r) => r()); });
+  await app.until(() => window.__camera.streams.length === 1, null, 'the late stream');
+  await offByUser(app, 1, 'turned off while starting');
+  await app.key('Shift', 'ShiftLeft', 16); // wakes the page if idle hid the controls
+  await app.until(() => window.__camera.point('#hand-control')?.ok, null, 'the restart control', 5000);
+  await app.touch('#hand-control');
+  await restartedOnce(app, 2, 'turned on');
 });
 
 // ---- Debug diagnostics (SYNTHETIC: Chromium's fake camera in a hidden desktop tab, not a phone). ----
