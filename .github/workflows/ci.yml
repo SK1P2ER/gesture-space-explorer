@@ -176,18 +176,18 @@ jobs:
           retention-days: 14
 
   # The 3D destination picker's own suite (tests/browser/destination-picker.test.mjs) on the dev server, beside smoke
-  # and planetarium after check. About 26 minutes in one job on this runner, so it runs as parallel shards
-  # (DP_SHARD=k/n, split by estimated time in the test file), each about as long as planetarium. To change the count,
+  # and planetarium after check. About 39 minutes in one job on this runner, so it runs as parallel shards
+  # (DP_SHARD=k/n, split by CI-measured time in the test file), each about as long as planetarium. To change the count,
   # edit the list below and the `n` in DP_SHARD.
   destination-picker-shard:
-    name: destination-picker ${{ matrix.shard }}/3 (browser, picker suite)
+    name: destination-picker ${{ matrix.shard }}/4 (browser, picker suite)
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -215,7 +215,7 @@ jobs:
           fc-cache -f
       - run: npm run test:destination-picker
         env:
-          DP_SHARD: ${{ matrix.shard }}/3
+          DP_SHARD: ${{ matrix.shard }}/4
 
   # One stable check name over every shard (fails unless all of them passed), for branch protection.
   destination-picker:
