@@ -762,9 +762,25 @@ test('planetarium gives a short landscape phone the whole side card, with or wit
       others: { dock: box(q('.picker-dock-surface')), header: box(document.querySelector('header.hud')), preview: box(document.querySelector('#preview')), timebar: box(document.querySelector('#timebar')) },
     };
   });
+  // The dock lays itself out again on a timer (MEASURE_MS, 250 ms), not on every change: after the preview appears or
+  // the screen changes, the first layout can stay up that long. 12 frames was too short a wait in Firefox and WebKit
+  // (740x340 MY: a 184px card for a moment, 214px once laid out again). So measure once the card, its CTAs and its
+  // route read the same twice, 300 ms apart.
+  const settled = async (page) => {
+    const sig = (m) => JSON.stringify([m.card, m.ctas, m.route, m.hidden, m.scrollTop, m.slim]);
+    let last = await measure(page);
+    for (let i = 0; i < 10; i++) {
+      await page.waitForTimeout(300);
+      const m = await measure(page);
+      if (sig(m) === sig(last)) return m;
+      last = m;
+    }
+    return { ...last, unsettled: true };
+  };
   const overlaps = (a, b) => a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1;
   const check = (m, label, expected, rowScrolls = false) => {
     const problems = [];
+    if (m.unsettled) problems.push('card still moving after 3 s');
     if (m.scrollTop !== 0) problems.push(`card scrolled to ${m.scrollTop}`);
     // Under its edge, at most the card's bottom padding and a few pixels of screen 2's last row (Details, All
     // destinations: Burmese's taller header leaves 667x320 about 15px short of four 44px rows).
@@ -797,17 +813,14 @@ test('planetarium gives a short landscape phone the whole side card, with or wit
       await page.locator(target('jezero')).click();
       await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
       if (preview) await page.locator('#preview').evaluate((el) => { el.hidden = false; });
-      await frames(page, 12);
       const where = `${width}x${height} ${lang}${preview ? ' with preview' : ''}`;
-      const problems = check(await measure(page), `${where} select`, ['inspect', 'plan'], rowScrolls);
+      const problems = check(await settled(page), `${where} select`, ['inspect', 'plan'], rowScrolls);
       await page.locator('#destination-picker .picker-plan').evaluate((el) => el.click());
       await page.locator('#destination-picker .picker-confirm').waitFor();
-      await frames(page, 12);
-      problems.push(...check(await measure(page), `${where} planning`, ['plan', 'confirm'], rowScrolls));
+      problems.push(...check(await settled(page), `${where} planning`, ['plan', 'confirm'], rowScrolls));
       await page.locator('#destination-picker .picker-confirm').evaluate((el) => el.click());
       await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
-      await frames(page, 12);
-      problems.push(...check(await measure(page), `${where} confirm`, ['confirm']));
+      problems.push(...check(await settled(page), `${where} confirm`, ['confirm']));
       assert.deepEqual(problems, []);
       assert.deepEqual(errors, []);
     } finally {
