@@ -14,11 +14,13 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { after, afterEach, before, test as rawTest } from 'node:test';
 import sharp from 'sharp';
+import { headersForPath, readVercelConfig } from '../helpers/vercelHeaders.mjs';
 import { warmUp } from './helpers/warmup.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const version = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
+const vercelConfig = readVercelConfig(root);
 let server, baseURL, browser, page, problems;
 
 // SMOKE_SHARD=k/n runs the k-th of n shards (CI runs them as parallel jobs); unset, every case runs. Cases are dealt
@@ -49,7 +51,24 @@ before(async () => {
   }
   const vite = await import('vite');
   if (process.env.SMOKE_PREVIEW === '1') {
-    server = await vite.preview({ root, logLevel: 'error', preview: { host: '127.0.0.1', port: 0 } });
+    const vercelHeadersPlugin = {
+      name: 'smoke-vercel-headers',
+      configurePreviewServer(previewServer) {
+        previewServer.middlewares.use((req, res, next) => {
+          const pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+          for (const [key, value] of Object.entries(headersForPath(pathname, vercelConfig))) {
+            res.setHeader(key, value);
+          }
+          next();
+        });
+      },
+    };
+    server = await vite.preview({
+      root,
+      logLevel: 'error',
+      plugins: [vercelHeadersPlugin],
+      preview: { host: '127.0.0.1', port: 0 },
+    });
   } else {
     server = await vite.createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 0 } });
     await server.listen();
@@ -59,8 +78,18 @@ before(async () => {
 });
 after(() => server?.close()); // dev and preview servers both close their own sockets
 afterEach(async () => {
-  try { assert.deepEqual(problems, [], 'page errors or failed requests'); }
-  finally { await browser?.close(); }
+  try {
+    const cspViolations = page && !page.isClosed()
+      ? await page.evaluate(() => window.__cspViolations ?? []).catch(() => [])
+      : [];
+    assert.deepEqual(
+      [...problems, ...cspViolations.map((v) => `csp: ${v}`)],
+      [],
+      'page errors, failed/external requests, or CSP violations',
+    );
+  } finally {
+    await browser?.close();
+  }
 });
 
 /**
@@ -79,9 +108,25 @@ async function open({ path = '/', camera = 'denied', delayFirstCamera = false, v
   page = await context.newPage();
   page.setDefaultTimeout(30000);
   problems = [];
+  const allowedOrigin = new URL(baseURL).origin;
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && /Content Security Policy/i.test(msg.text())) {
+      problems.push(`csp: ${msg.text()}`);
+    }
+  });
+  page.on('request', (r) => {
+    const url = r.url();
+    if (!/^(data|blob|about):/.test(url) && new URL(url).origin !== allowedOrigin) {
+      problems.push(`external request: ${url}`);
+    }
+  });
   page.on('response', (r) => { if (r.status() >= 400 && !page.__expectedFailure?.(r.url())) problems.push(`${r.status()} ${r.url()}`); });
   await page.addInitScript(({ camera, delayFirstCamera, storage, savedLanguage }) => {
+    window.__cspViolations = [];
+    document.addEventListener('securitypolicyviolation', (event) => {
+      window.__cspViolations.push(`${event.effectiveDirective}: ${event.blockedURI || 'inline'}`);
+    });
     localStorage.setItem('gse.quality', 'low');
     localStorage.setItem('gse.passport', JSON.stringify({ jezero: Date.UTC(2026, 0, 1), tranquility: Date.UTC(2026, 0, 1) }));
     // These checks read English messages: a saved English preference (a new visit defaults to Japanese). A test's own
@@ -246,6 +291,36 @@ test('privacy: a model that fails after the camera is granted stops the camera',
     states: window.__cameraStreams.flatMap((s) => s.getTracks().map((t) => t.readyState)),
     detached: document.querySelector('#preview video').srcObject === null,
   })), { states: ['ended'], detached: true });
+});
+
+test('security: production responses enforce vercel.json CSP, privacy headers, and immutable WASM cache', async () => {
+  const docHeaders = {};
+  await open({
+    path: '/?base=jezero&lang=en',
+    setup: (p) => {
+      p.on('response', (r) => {
+        if (r.request().resourceType() === 'document' && new URL(r.url()).pathname === '/') {
+          Object.assign(docHeaders, r.headers());
+        }
+      });
+    },
+  });
+  await statusKind('keyboard');
+  await atJezero();
+  await frames(3);
+  const wasm = await page.evaluate(async () => {
+    const res = await fetch('/native/normal-map-v1.wasm');
+    return { status: res.status, cacheControl: res.headers.get('cache-control') };
+  });
+  assert.equal(wasm.status, 200);
+  if (process.env.SMOKE_PREVIEW === '1' || process.env.SMOKE_URL) {
+    assert.match(docHeaders['permissions-policy'] ?? '', /camera=\(self\)/);
+    assert.equal(docHeaders['x-content-type-options'], 'nosniff');
+    assert.equal(docHeaders['referrer-policy'], 'no-referrer');
+    assert.match(docHeaders['content-security-policy'] ?? '', /connect-src 'self' data: blob:/);
+    assert.match(docHeaders['content-security-policy'] ?? '', /'wasm-unsafe-eval'/);
+    assert.equal(wasm.cacheControl, 'public, max-age=31536000, immutable');
+  }
 });
 
 test('Turn on hand control retries the camera without a reload', async () => {
