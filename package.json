@@ -5,6 +5,7 @@
   "scripts": {
     "postinstall": "node scripts/copy-mediapipe-assets.mjs && node scripts/copy-draco-assets.mjs",
     "prebuild": "node scripts/copy-mediapipe-assets.mjs && node scripts/copy-draco-assets.mjs && node scripts/validate-spaceport.mjs",
+    "postbuild": "node scripts/verify-dist-privacy.mjs",
     "assets:validate": "node scripts/validate-spaceport.mjs",
     "assets:validate:source": "node scripts/validate-spaceport.mjs --source",
     "dev": "vite",

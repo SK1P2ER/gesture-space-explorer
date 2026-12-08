@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import { preparePrivateMediaPipe } from './scripts/mediapipe-privacy/prepare.mjs';
 import { prepareRecoveryThree } from './scripts/three-recovery/prepare.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
@@ -12,8 +13,11 @@ const appVersion: string = JSON.parse(readFileSync(new URL('./package.json', imp
 
 export default defineConfig(async () => ({
   resolve: {
-    // Use a hash-verified patched copy; never rewrite the installed dependency.
-    alias: [{ find: /^three$/, replacement: await prepareRecoveryThree(root) }],
+    // Use hash-verified patched copies; never rewrite installed dependencies.
+    alias: [
+      { find: /^three$/, replacement: await prepareRecoveryThree(root) },
+      { find: /^@mediapipe\/tasks-vision$/, replacement: await preparePrivateMediaPipe(root) },
+    ],
   },
   define: {
     __MEDIAPIPE_VERSION__: JSON.stringify(mediapipeVersion),

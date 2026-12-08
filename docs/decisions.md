@@ -406,3 +406,20 @@ confirmed.
   - Every PR passed full CI (`check`, `destination-picker` 4 shards, `planetarium`, `smoke` 2 shards) on the first run; `Nightly browsers` cross-engine check triggered on `f00dfec`.
 - **Remaining backlog (deferred until needed):** `main.ts` quality controller, session start/checkpoint, `trackingDeps` arbitration, and named frame-loop phases; `mission.ts` trip ledger, mode-split `handle()`, and `fly`/`dockCamera`; picker view orb/sheet/entry subviews.
 
+## 27. Strip MediaPipe's hardcoded ODML telemetry logger at build time
+
+- **Date:** 2026-12-08. Chosen as Option A in the PR #72 CSP investigation (see PR #78).
+- **Finding (`@mediapipe/tasks-vision@1.1.1`):**
+  - `vision_bundle.mjs` unconditionally constructs an internal ODML usage logger (`Nh` / `$h`) inside `HandLandmarker.createFromOptions`, with no SDK opt-out flag (`enableLogging` appears only in `vision.d.ts`).
+  - The logger flushes queued protobuf task-usage and latency metrics (no camera frames or hand landmarks) via `fetch("https://odml.pa.googleapis.com/v1/log", { method: "POST" })` every 60 s and on `landmarker.close()` while events are queued. After its first failed send it sets `error` and clears its timer, so with CSP each `HandLandmarker` triggers at most one CSP violation (one per tracking session, plus one if a GPU→CPU fallback creates a second landmarker).
+  - While `vercel.json`'s `connect-src 'self' data: blob:` CSP (added in `64f1284`) blocks this request on deployments that serve the header, the live v2.6.0 deployment predated `64f1284` and dev / local preview / self-hosted deployments without CSP would still send third-party telemetry, violating `SECURITY.md`'s "makes no third-party requests" guarantee.
+- **Decision:**
+  - **Hash-verified build-time patch (`scripts/mediapipe-privacy/`):** following the `three-recovery` pattern (`vite.config.ts` `resolve.alias`), copy `vision_bundle.mjs` into `node_modules/.cache/gse-mediapipe-privacy/` without modifying `node_modules`, verify its exact version (`1.1.1`) and SHA-256 baseline, replace the single exact `Nh` class definition with a timer-free no-op (`this.error = !0` so MediaPipe's enqueue helper short-circuits without retaining events in memory), and assert zero remaining references to `odml.pa.googleapis.com`.
+  - **Build gate (`postbuild`):** `scripts/verify-dist-privacy.mjs` scans every built file under `dist/` after `vite build` and fails the build if `odml.pa.googleapis.com` appears anywhere.
+  - **Tests (`tests/mediapipePrivacy.test.ts`):** verify baseline hash pinning, exact single-anchor replacement, no-op logger behavior, cache-tampering rejection, and `verifyDistPrivacy`.
+- **Why not runtime `fetch` monkey-patching or CSP-only:**
+  - Patching `globalThis.fetch` introduces hidden global side effects and still leaves the 60 s timer running.
+  - Relying on `vercel.json` CSP alone leaves dev/preview/self-hosted environments sending telemetry and triggers up to one browser CSP violation error per `HandLandmarker` instance (per tracking session, plus one on a GPU→CPU fallback). With both the build-time patch and `vercel.json` CSP active, privacy is enforced with defense-in-depth and zero CSP console noise.
+- **Exit criterion:** remove `scripts/mediapipe-privacy/` and its `vite.config.ts` alias once an upstream `@mediapipe/tasks-vision` release provides a verified telemetry opt-out; keep `scripts/verify-dist-privacy.mjs` and PR #72's zero-external-request / zero-CSP-violation browser checks permanently.
+
+
