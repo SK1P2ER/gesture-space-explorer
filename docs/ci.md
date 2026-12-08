@@ -1,6 +1,6 @@
 # Continuous integration
 
-Review the results for the commit you intend to merge. As of 2026-12-03, this public repository has no branch protection or active ruleset requiring checks on `main`. Treat passing CI as the team’s release gate.
+Review the results for the commit you intend to merge. Since 2026-12-08, the `Protect main` ruleset requires five checks before anything merges into `main`: `check`, `smoke`, `destination-picker`, `planetarium` and `native & physics (gate)`. It also requires a pull request (no approvals needed), blocks force-pushes and branch deletion, and has no bypass, for admins too. A job skipped by its `if` (for example the browser suites on a docs-only pull request) counts as passed.
 
 ## What runs
 
@@ -13,6 +13,7 @@ The `CI` workflow runs for pull requests and pushes to `main` and `hotfix/**`. T
 | `smoke (browser, production build)` | After both smoke shards finish | Passes only if every smoke shard passed: one stable check name for branch protection. |
 | `destination-picker 1/4` to `4/4 (browser, picker suite)` | After `check` passes | Installs Chromium and runs its quarter of the 3D destination picker's suite (`npm run test:destination-picker` with `DP_SHARD=k/4`, split by CI-measured time in `tests/browser/destination-picker.test.mjs`) on the dev server, with the planetarium job's Roboto fonts. Runs beside the smoke shards, not after them. A shard that selects no tests fails. |
 | `destination-picker (browser, picker suite)` | After all four shards finish | Passes only if every destination-picker shard passed: one stable check name for branch protection. |
+| `planetarium (browser, targeted studio suite)` | After `check` passes | Installs Chromium and Roboto (as `sans-serif` and `system-ui`, so phone layouts are measured with an Android phone's fonts), then runs `npm run test:planetarium`: the planetarium cases of `tests/browser/studio.test.mjs` on the dev server. On failure, uploads the failing layouts' screenshots (`planetarium-failure-screenshots`, 14-day retention). A single job with no separate gate: its own name is the required check. |
 | `physics (consume Jolt WASM artifact)` | After `physics-wasm` passes | Downloads the matched `jolt-physics-wasm` artifact from the build job and runs the bridge smoke test on a fresh Node.js runner. |
 | `physics (Emscripten/Jolt integration)` | On `main`/`hotfix/**`, and on PRs touching physics/CI | Restores cached Emscripten SDK and CMake/Ninja build outputs; builds the WASM module, runs the bridge smoke test, and checks the Jolt lifecycle and memory stability. |
 | `physics (native C++ smoke, linux / windows-msvc)` | On `main`/`hotfix/**`, and on PRs touching physics/CI | Restores a native CMake/Ninja cache, builds `gse_physics` and runs CTest (`npm run physics:native:test`) on Linux and Windows MSVC, and verifies the `GSE_JOLT_*` CMake option and cache guards (`tests/physicsCmake.integration.mjs`). |
