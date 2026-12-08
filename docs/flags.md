@@ -98,7 +98,12 @@ kept.
 
 ### What diagnostics record
 
-The 🩺 Diagnostics report (`src/performance/diagnostics.ts`) keeps only `flags`, `lang`, `base` and `debug` from the
-address; every other parameter is left out. So a report doesn't show `handDelegate`, `site` or `previewModel`, and it
-doesn't record which delegate tracking used. The delegate is shown in the HUD's tracking status (for example
+The 🩺 Diagnostics report (`src/performance/diagnostics.ts`) keeps seven parameters from the address in
+`page.query`: `flags`, `lang`, `base`, `debug`, `handDelegate`, `site` and `previewModel` (`QUERY_KEYS`). Every other
+parameter is left out.
+
+Each segment also records the delegate tracking actually used, in `key.handDelegate`: `'GPU'`, `'CPU'`, or `null` while
+the camera isn't tracking (`src/main.ts` passes it in the diagnostics context). So a report shows the delegate even
+after a GPU that failed to start fell back to CPU, whatever `?handDelegate=` asked for. A change of delegate starts a
+new segment; that change alone adds no warm-up. The delegate is also shown in the HUD's tracking status (for example
 "✋ Tracking (GPU)") and in debug mode's readout.
