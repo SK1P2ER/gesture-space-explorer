@@ -167,6 +167,27 @@ describe('segments and the background', () => {
     ]);
   });
 
+  it('records the active handDelegate per segment and splits on delegate change without warm-up', () => {
+    const s = session();
+    frames(s, 0, 32, 16, ctx({ camera: 'keyboard', handDelegate: null }));
+    frames(s, 48, 64, 16, ctx({ camera: 'tracking', handDelegate: 'GPU' }));
+    s.timing(70, 6, 1);
+    frames(s, 80, 80, 16, ctx({ camera: 'tracking', handDelegate: 'GPU' }));
+    frames(s, 96, 112, 16, ctx({ camera: 'tracking', handDelegate: 'CPU' }));
+    s.timing(118, 18, 2);
+    frames(s, 128, 128, 16, ctx({ camera: 'tracking', handDelegate: 'CPU' }));
+    frames(s, 144, 176, 16, ctx({ camera: 'tracking' }));
+    const r = s.stop();
+    expect(r.segments.map((seg) => [keyOf(seg)?.camera, keyOf(seg)?.handDelegate, seg.warmupReason])).toEqual([
+      ['keyboard', null, 'start'],
+      ['tracking', 'GPU', null],
+      ['tracking', 'CPU', null],
+      ['tracking', null, null],
+    ]);
+    expect(r.segments[1].inference.maxMs).toBe(6);
+    expect(r.segments[2].inference.maxMs).toBe(18);
+  });
+
   it('keeps a short launch or landing segment, however short', () => {
     const s = session();
     frames(s, 0, 32);
@@ -575,6 +596,15 @@ describe('session boundaries, privacy and the report', () => {
     expect(r.device.entered.model).toHaveLength(80);
     expect(r.device.entered.os).toBe('iOS 26.1');
     expect(r.observations).toHaveLength(2000);
+  });
+
+  it('includes handDelegate, site and previewModel in page.query while still stripping unknown keys', () => {
+    const info = pageInfo(new URL('https://lab.example/?debug&handDelegate=gpu&base=cape&site=ground&previewModel=lite&secret=nope'));
+    expect(info).toEqual({
+      origin: 'https://lab.example',
+      path: '/',
+      query: { debug: '', handDelegate: 'gpu', base: 'cape', site: 'ground', previewModel: 'lite' },
+    });
   });
 
   it('exports no tracks, streams, landmarks or storage: only plain JSON', () => {

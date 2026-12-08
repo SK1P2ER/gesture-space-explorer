@@ -27,7 +27,7 @@ const A5_MS = 15_000;
 const A5_LIVE_MS = 2_000;
 const TEXT_MAX = 80;
 const NOTES_MAX = 2000;
-const QUERY_KEYS = ['flags', 'lang', 'base', 'debug'];
+const QUERY_KEYS = ['flags', 'lang', 'base', 'debug', 'handDelegate', 'site', 'previewModel'];
 const PERCENTILE_METHOD = `nearest-rank over ${BIN_MS} ms bins (approximate: the bin's bounds are reported); intervals of ${OVERFLOW_MS} ms or more are counted separately, the smallest ${OVERFLOW_VALUES} kept exactly: a rank among them is exact, a rank beyond them is reported as bounds`;
 
 export type Verdict = 'PASS' | 'FAIL' | 'INCONCLUSIVE';
@@ -101,6 +101,7 @@ export interface DiagnosticsContext {
   spaceport: boolean;
   phase: 'countdown' | 'horizon' | 'none';
   camera: string;
+  handDelegate?: string | null;
   tier: string;
   renderScale: number;
   pixelRatio: number;
@@ -136,7 +137,7 @@ type RecordedEvent = (CameraEvent | { type: 'snapshot'; sessionId: number | null
   | { type: 'track-state'; trackId: string; kind: string; readyState: MediaStreamTrackState; source: 'visible-recheck' | 'restart-check' }) & { t: number };
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
-export interface SegmentKey { scenario: string; mode: string; spaceport: boolean; phase: string; camera: string; visibility: 'visible'; tier: string; loading: boolean }
+export interface SegmentKey { scenario: string; mode: string; spaceport: boolean; phase: string; camera: string; handDelegate: string | null; visibility: 'visible'; tier: string; loading: boolean }
 
 interface Segment {
   key: SegmentKey | 'mixed';
@@ -322,7 +323,7 @@ export class DiagnosticsSession {
   }
 
   private segmentFor(t: number, c: DiagnosticsContext): Segment {
-    const key: SegmentKey = { scenario: this.o.scenario, mode: c.mode, spaceport: c.spaceport, phase: c.phase, camera: c.camera, visibility: 'visible', tier: c.tier, loading: c.loading };
+    const key: SegmentKey = { scenario: this.o.scenario, mode: c.mode, spaceport: c.spaceport, phase: c.phase, camera: c.camera, handDelegate: c.handDelegate || null, visibility: 'visible', tier: c.tier, loading: c.loading };
     const keyString = JSON.stringify(key);
     if (this.segment && (this.segment.keyString === keyString || this.segment.truncated)) return this.segment;
     let reason = this.nextWarmup;
