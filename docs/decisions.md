@@ -377,7 +377,7 @@ confirmed.
 
 ## 25. Biome for linting and formatting, without mass-reformatting
 
-- **Date:** 2026-12-08. Decided by the user; shipped in PR #61 (`046ba83`).
+- **Date:** 2026-12-08. Shipped in PR #61 (`046ba83`).
 - **Decision:**
   - **Tooling:** `@biomejs/biome` 2.6.10 pinned as a single devDependency (`biome.json`), with `npm run lint`, `npm run format`, and `npm run format:check`. `npm run lint` runs in CI's `check` job right before `npm run typecheck` (the status check name `check (typecheck, unit tests, build)` stays unchanged).
   - **Rules:** `linter.rules.preset = "recommended"` with five noisy repo-idiomatic rules disabled (`noImportantStyles`, `noDescendingSpecificity`, `noNonNullAssertion`, `noAssignInExpressions`, `useIterableCallbackReturn`), `noFocusedTests` scoped to `tests/**` so `src/ui/journeyStatusView.ts`'s `fit()` helper is not flagged, and `assist.enabled: false` so imports are not silently reordered.
