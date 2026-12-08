@@ -19,6 +19,8 @@ The `CI` workflow runs for pull requests and pushes to `main` and `hotfix/**`. T
 | `native (rebuild normal-map WASM)` | On `main`/`hotfix/**`, and on PRs touching native/CI | Rebuilds the normal-map kernel with pinned LLVM, compares it to the shipped file by SHA-256, runs the kernel and worker tests, and uploads the rebuilt `normal-map-wasm` artifact (5-day retention). |
 | `native & physics (gate)` | After C++/WASM jobs finish or skip | One stable check name for branch protection over all C++/WASM jobs: passes when non-C++ PRs skip heavy runners, and fails if any required job fails or is cancelled. |
 
+On pull requests whose changed files are strictly non-browser (`docs/`, root `*.md`, `LICENSE*`, `.github/workflows/nightly-browsers.yml`, `physics/`, `native/`, and their C++/CMake build or integration scripts), `changes` sets `browser=false` so the 7 Chromium runners (`smoke 1/2`–`2/2`, `planetarium`, `destination-picker 1/4`–`4/4`) are skipped while `check` still runs and the `smoke` and `destination-picker` gates stay green. Any change to `src/`, `public/` (including `public/native/*.wasm`), tests, configs, or `ci.yml` — as well as every push to `main` or `hotfix/**` — runs the full browser suite.
+
 The hidden-tab case uses Chromium’s fake camera and verifies that the built app releases its live track when the tab is genuinely backgrounded. The other camera cases and feature-specific browser suites run locally when a change touches their area. Before a release, also check the deployed preview on real phones.
 
 The physics cache is an incremental-build optimization only: a changed C++ or CMake input restores a compatible previous build directory so Ninja can rebuild affected targets. The physics build and tests still run on every CI invocation.
