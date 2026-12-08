@@ -32,7 +32,7 @@ A 3D Solar System you control with hand gestures in front of your webcam: rotate
 - **Jezero in real light (v2.3)** — on High and Ultra the base has its own Sun from its real sky, with shadows, sky reflections, and materials made in code (fabric, ribbed metal, solar cells, dust on the windward side). **🌅 Golden hour** in the base card jumps to the next sunset and puts you on the ground for the long shadows.
 - **AstroLife 2126 (v2.6, experimental: `?flags=astrolife`)** — a fictional space-travel app around the explorer. Read about four destinations, book Tanegashima → Jezero (nickname, departure, cabin), check in for a boarding pass whose QR code is a souvenir link, then fly it: the explorer opens at the spaceport on the departure date, taken from the next real Earth–Mars launch window (March 2127), and landing at Jezero earns the journey's stamp in the passport and a postcard to save or share. Fares, liners and the 9-day crossing are fiction, and say so. Everything stays on the device: no server, and the souvenir link carries the pass after the `#`, which browsers never send. The camera waits until the explorer opens. Without the flag, none of it is downloaded.
 - **Multilingual** — the in-app UI and planet facts are available in **English, Burmese and Japanese** (press `L` to cycle). This README is available in English and Japanese.
-- **Tested** — 386 Vitest tests, including gesture recognition replayed from real MediaPipe recordings, planet positions checked against real events (equinoxes, oppositions, perihelion), moons, Pluto and Halley checked against JPL Horizons, bright stars on the sky map, the camera's fly-in and framing, scale invariants, and a check that every texture file a planet can request actually ships.
+- **Tested** — over 1,400 Vitest unit tests, including gesture recognition replayed from real MediaPipe recordings, planet positions checked against real events (equinoxes, oppositions, perihelion), moons, Pluto and Halley checked against JPL Horizons, bright stars on the sky map, the camera's fly-in and framing, scale invariants, security/CSP headers, and a check that every texture file a planet can request actually ships, plus browser smoke/picker/planetarium suites and C++/WASM native and physics checks (see [docs/ci.md](docs/ci.md)).
 
 ## Before / After (v1.0 → v1.1)
 
@@ -78,18 +78,19 @@ Every gesture uses a **different hand pose**; speed alone never decides what a g
 Requirements: Node.js **24.x** (see `.node-version`) and a webcam.
 
 ```bash
-git clone <repo-url> hand-gesture
-cd hand-gesture
-npm ci            # postinstall copies the MediaPipe WASM + model into public/
+git clone <repo-url> gesture-space-explorer
+cd gesture-space-explorer
+npm ci            # postinstall copies MediaPipe WASM/model + Draco assets into public/
 npm run dev       # http://localhost:5173
 ```
 
 | Command | What it does |
 |---|---|
 | `npm run dev` | Dev server |
-| `npm run build` | Production build (`dist/`) |
+| `npm run build` | Production build (`dist/`, with `postbuild` privacy check) |
 | `npm run preview` | Serve the build locally |
-| `npm test` | Vitest |
+| `npm run lint` | Biome lint |
+| `npm test` | Vitest unit tests |
 | `npm run typecheck` | TypeScript check |
 | `npm run textures:build` | Rebuild `public/textures/` from the source images (see [Textures](#textures)) |
 
@@ -259,21 +260,22 @@ It's a static Vite app: no server code and no environment variables.
 | Output directory | `dist` |
 | Node.js version | **24.x** |
 
-- **Assets:** `prebuild` copies the MediaPipe WASM even if Vercel's install cache skipped `postinstall`. The copy script exits with an error if a file is missing or the model's SHA-256 doesn't match, so a broken build never deploys silently.
+- **Assets:** `prebuild` copies the MediaPipe WASM/model and Draco assets even if Vercel's install cache skipped `postinstall`, and validates the spaceport assets; `postbuild` verifies `dist/` contains zero MediaPipe telemetry endpoints. The copy script exits with an error if a file is missing or the model's SHA-256 doesn't match, so a broken build never deploys silently.
 - **Versioning:** the WASM goes to a **versioned path** (`/mediapipe/<version>/wasm/`), so it can be cached `immutable`. The hand model ships in `assets/models/`. Once npm dependencies are installed, the build copies the model from the checkout without downloading it.
 - **Normal maps:** the app build uses the checked-in `public/native/normal-map-v1.wasm`. LLVM is needed only to rebuild that kernel from C++ (see [native build instructions](native/README.md)).
-- **CI:** GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs typecheck, tests and build on every PR.
+- **CI:** GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs Biome lint, typecheck, unit tests, production build, browser smoke/picker/planetarium suites (serving `vercel.json` CSP and enforcing zero external requests), and scoped C++/WASM native and physics jobs (see [docs/ci.md](docs/ci.md)).
 
-`vercel.json` sets `Permissions-Policy: camera=(self)`, `immutable` caching for the versioned MediaPipe and model files, and one day plus stale-while-revalidate for `/textures/`, whose file names aren't versioned. COOP/COEP headers aren't needed (no `SharedArrayBuffer`). To embed the app in an iframe, use `<iframe allow="camera">`.
+`vercel.json` sets `Content-Security-Policy` (self-only connections), `Permissions-Policy: camera=(self), microphone=()`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `immutable` caching for versioned MediaPipe, model, native WASM and font files, and one day plus stale-while-revalidate for `/textures/`, `/spaceport/` and `/rocket/`. COOP/COEP headers aren't needed (no `SharedArrayBuffer`). To embed the app in an iframe, use `<iframe allow="camera">`.
 
-Every pull request gets a Vercel **preview URL**; merging to `main` deploys to production (CLI: `npx vercel`, `npx vercel --prod`).
+Vercel's Git integration is not connected (`docs/decisions.md`, entry 20): pull requests do not automatically get preview URLs, and merging to `main` does not deploy to production. Deployments are run manually with the Vercel CLI (`vercel deploy` for a preview; for production, stage with `vercel deploy --prod --skip-domain`, verify the staged URL, then promote with `vercel promote <deployment>`).
 
 **After deploying, check:**
 
 - [ ] `.wasm` files are served as `application/wasm` with status 200
 - [ ] `/models/*.task` doesn't 404
 - [ ] `/textures/2k/earth_day.jpg` loads
-- [ ] The response includes the `Permissions-Policy` header
+- [ ] The response includes the `Content-Security-Policy` header (along with `Permissions-Policy`, `X-Content-Type-Options` and `Referrer-Policy`)
+- [ ] The served `handTracker-*.js` chunk contains zero `odml` references
 - [ ] Denying the camera falls back to keyboard mode
 - [ ] Measure load time in a private window (empty cache)
 
@@ -289,9 +291,10 @@ No internet connection is needed. Open `http://localhost:4173` in Chrome's `--ki
 
 - Camera frames are processed in the browser and never sent to a server.
 - No video, images or landmark data are stored.
+- MediaPipe's built-in usage logger is removed at build time ([docs/decisions.md](docs/decisions.md), entry 27); a Content-Security-Policy blocks connections to other origins.
 - The weight you enter is kept only in this browser (`localStorage`) and never sent anywhere.
 - AstroLife's bookings, passes and stamps (`?flags=astrolife`) are kept only in this browser too; its passport can delete them all. A boarding pass's souvenir link holds the nickname, avatar, flight and cabin after the `#`, so it reaches whoever you share it with, but never a server.
-- The debug recorder downloads landmark numbers (not images) to your own machine, and only when you start it yourself.
+- The debug recorder and `?debug` Diagnostics reports stay local and are downloaded or shared only when you start and export them yourself.
 
 ## Credits & license
 
