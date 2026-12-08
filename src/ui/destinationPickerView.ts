@@ -13,11 +13,11 @@ import * as THREE from 'three';
 import { baseById } from '../data/bases';
 import { BODIES, type Lang } from '../data/bodies';
 import type { BodyNode } from '../planets/planet';
-import { dockNarrow, ellipseCompensation, layoutPicker, layoutTargets, orbDrawScale, orbLook, pickerDestinations, type PickerTarget, type Rect } from '../app/destinationPicker';
+import { dockNarrow, ellipseCompensation, layoutPicker, orbDrawScale, orbLook, pickerDestinations, type PickerTarget, type Rect } from '../app/destinationPicker';
 import { t as i18n } from './i18n';
-import { studioLayout } from './studioLayout';
 import { BASE_LAYER } from '../scene/baseKit/baseLighting';
 import { DOCK_WORDS, MAP_ALT, mapKind, myDigits, PORT_WORDS, THUMB_CAPTION, WORDS } from './destinationPickerCopy';
+import { dockLayout, freeBands, phoneLayout, studioRegions } from './pickerLayout';
 import './destinationPicker.css';
 
 export { mapKind };
@@ -511,23 +511,7 @@ export class DestinationPickerView {
   }
 
   private bands(scene = true): Rect[] {
-    const w = innerWidth, h = innerHeight, m = 12;
-    const rects = this.obstacles(scene);
-    // Columns beside any side panel, short ones too (in a short landscape view the room beside the mission card is
-    // what holds a whole destination card).
-    const lefts = [m, ...rects.filter((r) => r.left < w * 0.3 && r.right < w * 0.5).map((r) => r.right + 8)];
-    const rights = [w - m, ...rects.filter((r) => r.right > w * 0.7 && r.left > w * 0.5).map((r) => r.left - 8)];
-    const out: Rect[] = [];
-    for (const left of lefts) for (const right of rights) {
-      if (right - left < 120) continue;
-      const spans = rects.filter((r) => r.right > left && r.left < right).map((r) => [r.top - 8, r.bottom + 8] as const).sort((a, b) => a[0] - b[0]);
-      let edge = m;
-      for (const [top, bottom] of [...spans, [h - m, h] as const]) {
-        if (top > edge) out.push({ left, top: edge, right, bottom: top });
-        edge = Math.max(edge, bottom);
-      }
-    }
-    return out;
+    return freeBands(this.obstacles(scene), { width: innerWidth, height: innerHeight });
   }
 
   /** Watches every obstacle now in the page (a hidden one too: it reports when it gets a box); forgets removed ones. */
@@ -780,57 +764,22 @@ export class DestinationPickerView {
   }
 
   private layoutDock(ids: string[]) {
-    const narrow = dockNarrow(innerWidth, innerHeight);
-    const shortLandscape = !narrow && innerHeight <= 500;
-    const pad = narrow || shortLandscape ? 12 : 20;
+    const viewport = { width: innerWidth, height: innerHeight };
     const obstacles = this.obstacles(false);
-    const items = narrow ? obstacles : this.obstacles(false, true);
-    const cardRight = innerWidth - pad;
-    let cardLeft = narrow ? pad : innerWidth - pad - 310;
-    if (shortLandscape) {
-      // Footer items reaching in from the left under the card's column (Settings, on a 568px phone on its side) would
-      // end the card at the footer: when it can stay 220px wide (its buttons wrap their labels, see data-slim and the
-      // short-landscape row in destinationPicker.css), the card starts after them and reaches the bottom.
-      const under = items.filter((o) => o.top > innerHeight * .5 && o.right > cardLeft && o.left < cardRight);
-      const after = Math.max(...under.map((o) => o.right + 8));
-      if (under.length && under.every((o) => o.left < cardLeft) && cardRight - after >= 220) cardLeft = after;
-    }
-    // The planet row ends where the footer starts; beside the card, where any footer item under the row starts (a
-    // Burmese place name sits higher than the threshold below).
-    const bottom = Math.min(innerHeight - pad,
-      ...obstacles.filter((r) => r.top > innerHeight * .72).map((r) => r.top - 8),
-      ...(narrow ? [] : items.filter((r) => r.top > innerHeight * .5 && r.left < cardLeft).map((r) => r.top - 8)));
-    const top = Math.max(pad, ...obstacles.filter((r) => r.top < innerHeight * .16).map((r) => r.bottom + 8));
-    // Beside the card: 26px clear of it with the 12px edge, 18px with the 20px one (the card 310px wide: innerWidth - 348).
-    const row = { left: pad, top: bottom - 94, right: narrow ? innerWidth - pad : Math.min(cardLeft - 38 + pad, 560), bottom };
-    const slot = (row.right - row.left) / ids.length;
-    const r = Math.min(26, slot * .28);
-    this.targets = ids.map((baseId, i) => ({ baseId, x: row.left + (i + .5) * slot, y: row.top + 29, r }));
+    const footerItems = dockNarrow(viewport.width, viewport.height) ? obstacles : this.obstacles(false, true);
+    const previewEl = document.querySelector<HTMLElement>('#preview');
+    const preview = previewEl && !previewEl.hidden && getComputedStyle(previewEl).visibility !== 'hidden'
+      ? previewEl.getBoundingClientRect()
+      : null;
+    const { targets, cardRect, row, slim } = dockLayout({ ids, obstacles, footerItems, preview, viewport });
+    this.targets = targets;
     this.dockSurface.style.transform = `translate(${row.left}px, ${row.top}px)`;
     this.dockSurface.style.width = `${row.right - row.left}px`;
     this.dockSurface.style.height = `${row.bottom - row.top}px`;
-    const cardObstacles = narrow ? obstacles : items.filter((o) => o.right > cardLeft && o.left < cardRight);
-    let cardTopLimit = narrow
-      ? top
-      : Math.max(pad, ...cardObstacles.filter((o) => o.bottom < innerHeight * .5).map((o) => o.bottom + 8));
-    let cardBottom = narrow
-      ? row.top - 10
-      : Math.min(innerHeight - pad, ...cardObstacles.filter((o) => o.top > innerHeight * .5).map((o) => o.top - 8));
-    const preview = document.querySelector<HTMLElement>('#preview');
-    if (preview && !preview.hidden && getComputedStyle(preview).visibility !== 'hidden') {
-      const rect = preview.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0 && rect.right > cardLeft && rect.left < cardRight) {
-        // Below the card's top it ends the card; in the top corner (a short landscape phone's dock) it starts it.
-        if (rect.top > cardTopLimit + 10) cardBottom = Math.min(cardBottom, rect.top - 10);
-        else if (!narrow && rect.bottom < innerHeight * .5) cardTopLimit = Math.max(cardTopLimit, rect.bottom + 10);
-      }
-    }
-    const cardTop = Math.max(cardTopLimit, cardBottom - (narrow ? Math.min(420, innerHeight * .56) : 390));
-    this.cardRect = { left: cardLeft, right: cardRight, top: cardTop, bottom: cardBottom };
+    this.cardRect = cardRect;
     this.bandsCache = [this.cardRect];
     delete this.card.dataset.compact;
-    // The narrowest cards take the compact confirm layout (destinationPicker.css, data-slim).
-    if (narrow ? innerWidth <= 380 : cardRight - cardLeft < 280) this.card.dataset.slim = 'true';
+    if (slim) this.card.dataset.slim = 'true';
     else delete this.card.dataset.slim;
   }
 
@@ -853,61 +802,27 @@ export class DestinationPickerView {
   }
 
   private layoutPhone(ids: string[], portrait: boolean, confirmation: boolean) {
-    const bands = this.bandsCache;
-    if (portrait) {
-      const band = bands.filter((b) => b.left === 12 && b.right === innerWidth - 12)
-        .sort((a, b) => (b.bottom - b.top) - (a.bottom - a.top))[0];
-      const height = Math.min(352, Math.round(innerHeight * .45));
-      if (!band) return null;
-      const card = { ...band, top: band.bottom - height };
-      const stage = { ...band, bottom: card.top - 12 };
-      const targets = layoutTargets(ids, stage);
-      if (!targets) return null;
-      if (confirmation) targets[0].r = Math.max(targets[0].r, Math.min(64, (stage.bottom - stage.top - 58) / 2.4));
-      return { card, targets };
-    }
-
-    const split = Math.round(innerWidth * .56);
-    const obstacles = this.obstacles();
-    const card = { left: split, right: innerWidth - 12, top: 12, bottom: innerHeight - 12 };
-    for (const r of obstacles) {
-      if (r.left >= card.right || r.right <= card.left) continue;
-      if (r.top < innerHeight / 2) card.top = Math.max(card.top, r.bottom + 8);
-      else card.bottom = Math.min(card.bottom, r.top - 8);
-    }
-    if (card.bottom - card.top < 210) return null;
-    const stages = bands.map((b) => ({ ...b, right: Math.min(b.right, split - 12) }))
-      .filter((b) => b.right - b.left >= 90)
-      .sort((a, b) => (b.bottom - b.top) * (b.right - b.left) - (a.bottom - a.top) * (a.right - a.left));
-    for (const stage of stages) {
-      const targets = layoutTargets(ids, stage);
-      if (!targets) continue;
-      if (confirmation) targets[0].r = Math.max(targets[0].r, Math.min(64, (stage.bottom - stage.top - 58) / 2.4));
-      return { card, targets };
-    }
-    return null;
+    return phoneLayout({
+      ids,
+      bands: this.bandsCache,
+      obstacles: portrait ? [] : this.obstacles(),
+      viewport: { width: innerWidth, height: innerHeight },
+      portrait,
+      confirmation,
+    });
   }
 
   /** SPIKE: the studio's fixed regions inside the page's free area (below the status header, above the footer). */
   private layoutStudio(ids: string[], cardHeight: number) {
-    const h = innerHeight;
-    let top = 0, bottom = h;
-    const rects = this.obstacles(false);
-    for (const r of rects) { if (r.bottom <= h * 0.4) top = Math.max(top, r.bottom); else if (r.top >= h * 0.6) bottom = Math.min(bottom, r.top); }
-    const L = studioLayout(ids, { left: 0, top, right: innerWidth, bottom }, { width: innerWidth, height: h });
-    if (!L.portrait) {
-      // Landscape: the console column takes the whole height its own side of the page has free (the status header
-      // and the footer's buttons sit on the left), so a phone on its side keeps a whole card.
-      let cTop = 8, cBottom = h - 8;
-      for (const r of rects) { if (r.right <= L.cell.left || r.left >= L.cell.right) continue; if (r.bottom <= h * 0.4) cTop = Math.max(cTop, r.bottom + 8); else if (r.top >= h * 0.6) cBottom = Math.min(cBottom, r.top - 8); }
-      L.cell.top = cTop; L.cell.bottom = cBottom;
-      L.header.right = L.cell.left - 8;
-    }
+    const L = studioRegions({
+      ids,
+      obstacles: this.obstacles(false),
+      cardHeight,
+      viewport: { width: innerWidth, height: innerHeight },
+    });
     delete this.card.dataset.compact;
     this.targets = L.targets;
-    const cellH = L.cell.bottom - L.cell.top, ch = Math.min(cardHeight, cellH);
-    const cardTop = L.portrait ? L.cell.top : L.cell.top + (cellH - ch) / 2;
-    this.cardRect = { left: L.cell.left, right: L.cell.right, top: cardTop, bottom: cardTop + ch };
+    this.cardRect = L.cardRect;
     this.bandsCache = [L.cell];
     this.root.dataset.studio = L.arrangement;
     this.studioTitle.style.transform = `translate(${Math.round(L.header.left)}px, ${Math.round(L.header.top)}px)`;
