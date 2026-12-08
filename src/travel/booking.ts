@@ -98,6 +98,7 @@ export const cleanName = (raw: string) => raw.normalize('NFC').replace(/​/g, '
  * travels in a shareable souvenir link (travel/souvenir.ts), so it can't carry markup, a URL, or a
  * text-direction override that makes a pass read backwards.
  */
+// biome-ignore lint/suspicious/noMisleadingCharacterClass: NICKNAME intentionally allows ZWNJ/ZWJ for emoji and Burmese names.
 const NICKNAME = /^[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\p{Emoji_Modifier}‌‍ .'’\-・]+$/u;
 
 /** What's wrong with a cleaned nickname, if anything. */
