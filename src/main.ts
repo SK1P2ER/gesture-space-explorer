@@ -81,7 +81,7 @@ import { SkyLabels } from './ui/skyLabels';
 import { ChromeUi } from './ui/chrome';
 import { CleanView } from './ui/cleanView';
 import './ui/experience.css';
-import { MissionHud, type MapView } from './ui/missionHud';
+import { MissionHud } from './ui/missionHud';
 import { PassportPanel, type PassportMoonShortcut } from './ui/passportPanel';
 import { JezeroPostcard } from './ui/jezeroPostcard';
 import { MoonPostcard } from './ui/moonPostcard';
@@ -92,8 +92,13 @@ import { JezeroPractice } from './ui/jezeroPractice';
 import type { MoonObservationId } from './app/moonObservations';
 import { SunsetPreview } from './app/sunsetPreview';
 import { StampToast } from './app/stampToast';
+import { GroundPick } from './scene/groundPick';
+import { exploreClear } from './ui/exploreClear';
+import { GoldenCache } from './app/goldenCache';
+import { gestureMessage } from './app/gestureMessage';
+import { miniMap } from './app/miniMap';
 import { localHours, presetTimes, type TimePreset } from './app/timePresets';
-import { clearViewFor, nextJezeroLandmark, type ClearView, type LandmarkId } from './app/jezeroLandmarks';
+import { nextJezeroLandmark, type LandmarkId } from './app/jezeroLandmarks';
 
 // ?reset (user tests): a first visit. Before anything reads what was saved (app/settings.ts).
 const unreset = resetIfAsked(location.search, storage);
@@ -922,28 +927,12 @@ showcases.operationsAt = (id) => {
   return modes.mode === 'build' ? 'maintenance' : modes.mode === 'baseView' ? 'active' : 'standby';
 };
 const buildSite = () => mission.base?.base.id === 'jezero' ? { id: 'jezero', layout: LAYOUTS.jezero } : null;
-const ray = new THREE.Raycaster();
-/** A screen point (0–1) → the base's ground there, in base units (the curved ground, to within a hair). */
+const groundPick = new GroundPick();
+/** A screen point (0–1) → the base's ground there, in base units (the curved ground, to within a hair: scene/groundPick.ts). */
 function groundAt(x: number, y: number): [number, number] | null {
   const b = mission.base;
   if (!b) return null;
-  const g = b.group;
-  g.updateWorldMatrix(true, false);
-  ray.setFromCamera(new THREE.Vector2(x * 2 - 1, -(y * 2 - 1)), rig.camera);
-  const inv = g.matrixWorld.clone().invert();
-  const o = ray.ray.origin.clone().applyMatrix4(inv);
-  const d = ray.ray.direction.clone().transformDirection(inv);
-  const R = 1 / g.scale.x;
-  let h = 0;
-  for (let k = 0; k < 3; k++) {
-    if (Math.abs(d.y) < 1e-6) return null;
-    const s = (h - o.y) / d.y;
-    if (s <= 0) return null;
-    const [px, pz] = [o.x + d.x * s, o.z + d.z * s];
-    h = Math.sqrt(Math.max(0, R * R - px * px - pz * pz)) - R; // the ground curves away
-    if (k === 2) return [px, pz];
-  }
-  return null;
+  return groundPick.at(b.group, rig.camera, x, y);
 }
 const build = new Build({
   state, modes, site: buildSite, groundAt,
@@ -1015,20 +1004,7 @@ const sunsetPreview = new SunsetPreview();
 // (below it on phones and desktop, left of it in short landscape). The mission measures it once when a landmark is framed
 // and again only when the viewport changes shape (never on the card's own changes). The landmark intents
 // reach the mission like toggleHorizon (intentHandler passes them on); they move only the camera, never the clock.
-function exploreClear(): ClearView {
-  const card = document.querySelector<HTMLElement>('#mission-overlay.explore');
-  const rect = card && !card.hidden && card.getClientRects().length ? card.getBoundingClientRect() : null;
-  // The header and the time bar above, the camera preview and the bottom controls below: the landmark stays between.
-  let bottom = 0, top = 0;
-  for (const el of document.querySelectorAll<HTMLElement>('header.hud, #preview, #timebar, footer.hud.bottom > *:not(#footer-menu)')) {
-    if (el.hidden || !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
-    const r = el.getBoundingClientRect();
-    if (r.height <= 0) continue;
-    if (r.top > innerHeight * 0.5) bottom = Math.max(bottom, innerHeight - r.top + 8);
-    else if (r.bottom < innerHeight * 0.4) top = Math.max(top, r.bottom + 8);
-  }
-  return clearViewFor(innerWidth, innerHeight, rect, 8, bottom, top);
-}
+// ui/exploreClear.ts measures the clear part.
 let sunsetBefore: number | null = null;
 bus.on((intent) => { if (intent.type === 'goldenHour') sunsetBefore = clock.time; });
 const jezeroPostcard = new JezeroPostcard();
@@ -1146,13 +1122,8 @@ missionOverlay.onPreset = (preset: TimePreset) => {
   sunsetPreview.presetApplied(preset, before, clock.time, site.id);
   missionOverlay.announceTime(tf('presetApplied', state.lang, { preset: t(`preset.${preset}`, state.lang), time: clockLabel(localHours(site, clock.time)) }));
 };
-/** Is there a Golden Hour for the sol of `anchor` (a sunset within the next days)? Cached per base and local hour. */
-let goldenCache = { key: '', value: true };
-function goldenAvailable(node: NonNullable<typeof mission.base>, anchor: number) {
-  const key = `${node.base.id}|${Math.floor(anchor / 3_600_000)}`;
-  if (goldenCache.key !== key) goldenCache = { key, value: presetTimes({ body: node.body.body, lat: node.base.lat, lon: node.base.lon }, anchor).golden !== null };
-  return goldenCache.value;
-}
+/** Is there a Golden Hour for the sol of `anchor`? Cached per base and local hour (app/goldenCache.ts). */
+const goldenCache = new GoldenCache();
 // Restore previous time: back to the saved original, still exploring; focus stays in the time group.
 missionOverlay.onRestore = () => {
   const to = sunsetPreview.restore();
@@ -1207,23 +1178,8 @@ document.querySelector('#credits-link')!.addEventListener('click', (e) => {
 const debug = setupDebugTools(renderer, overlay, recorder, debugUrl, () => mission.lastLanding);
 
 // ------------------------------------------------------------- tracking ----
-/** On-screen confirmation for discrete gesture events (after the intent is applied). */
-function gestureMessage(intent: Intent): string | null {
-  const vars = { name: BODIES[state.focus].name[state.lang] };
-  switch (intent.type) {
-    case 'next':
-    case 'prev':
-      return tf('flash.switch', state.lang, vars);
-    case 'select':
-      return tf('flash.select', state.lang, vars);
-    case 'togglePause':
-      return tf(clock.paused ? 'flash.paused' : 'flash.resumed', state.lang, vars);
-    default:
-      return null;
-  }
-}
 const trackingDeps: TrackingDeps = {
-  state, bus, gestures, extras, overlay, recorder, gestureHud, gestureMessage,
+  state, bus, gestures, extras, overlay, recorder, gestureHud, gestureMessage: (intent) => gestureMessage(intent, state, clock),
   timing:(...values)=>{runtimeMetrics.tracking(...values);diagnostics?.timing(values[0],values[1],values[2]);},
   // A count or a 👍 held when the camera stopped must be made again in the next session.
   stopped: () => { countdownGesture.reset(); guided?.cameraStopped(); picker?.logic.trackingLost(); spaceport.trackingStopped(); practice.handLost(); },
@@ -1299,27 +1255,6 @@ bus.on((intent) => {
 bus.on((intent) => {
   if (intent.type === 'stopTracking' && (state.status.kind === 'loading' || state.status.kind === 'tracking')) handControl.turnOff();
 });
-
-// The mission HUD's map: the planets where they are now, the bases' worlds marked, the rocket and its route.
-const MAP_BODIES = BODIES.map((b, i) => ({ b, i })).filter(({ b }) => b.kind === 'planet' || b.kind === 'dwarf');
-const MAP_RADIUS = Math.max(...MAP_BODIES.map(({ b }) => b.orbitRadius));
-const planetIndex = (bodyId: string) => {
-  const b = BODIES.find((x) => x.id === bodyId)!;
-  return BODIES.findIndex((x) => x.id === (b.parent ?? b.id));
-};
-const BASE_PLANETS = new Set(BASES.map((x) => planetIndex(x.body)));
-const mapPos = new THREE.Vector3();
-const flat = (v: THREE.Vector3) => ({ x: v.x, z: v.z });
-function miniMap(): MapView {
-  const here = mission.base ? planetIndex(mission.base.base.body) : -1;
-  const trip = mission.trip;
-  return {
-    bodies: MAP_BODIES.map(({ b, i }) => ({ ...flat(system.worldPosition(i, mapPos)), color: `#${b.color.toString(16).padStart(6, '0')}`, base: BASE_PLANETS.has(i), here: i === here && !trip })),
-    rocket: modes.mode === 'travel' ? flat(mission.rocket.position) : null,
-    route: trip ? [flat(system.worldPosition(planetIndex(trip.from.base.body), mapPos)), flat(system.worldPosition(planetIndex(trip.to.base.body), mapPos))] : null,
-    maxRadius: MAP_RADIUS,
-  };
-}
 
 // ----------------------------------------------------------------- loop ----
 const focusPos = new THREE.Vector3();
@@ -1806,7 +1741,7 @@ renderer.setAnimationLoop((now) => {
       passportReturn: moonPassportOrigin !== null,
       // Jezero's time group: the active preset, Restore's original, whether a sunset is ahead (Golden Hour).
       time: mission.base.base.id === 'jezero' ? { preset: sunsetPreview.activePreset(clock.time), restore: sunsetPreview.state?.original ?? null,
-        golden: goldenAvailable(mission.base, sunsetPreview.state?.original ?? clock.time) } : null,
+        golden: goldenCache.available(mission.base, sunsetPreview.state?.original ?? clock.time) } : null,
       // Jezero's Landmarks list: the framed landmark, and whether Back to overview has a pose to return to.
       landmarks: mission.base.base.id === 'jezero' ? { selected: mission.landmark, canReturn: mission.landmarkCanReturn,
         complete: jezeroLandmarksComplete(), returnAvailable: canPlanJourney(RETURN_ROUTE, true) } : null } : null,
@@ -1834,7 +1769,7 @@ renderer.setAnimationLoop((now) => {
   }
   updateJourney(now);
   const readout = mission.readout();
-  missionHud.render(readout, readout && miniMap(), state.lang);
+  missionHud.render(readout, readout && miniMap(mission, modes.mode === 'travel', system), state.lang);
   if (moonPassportOrigin && (modes.mode !== 'baseView' || mission.base?.base.id !== 'tranquility' || (!mission.horizon && !moonExploreBeforePicker))) {
     moonPassportOrigin = null;
   }
