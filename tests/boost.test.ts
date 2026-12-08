@@ -7,35 +7,73 @@ import { keyToIntent } from '../src/input/keyboard';
 import { config } from '../src/config';
 
 type V = [number, number, number];
+interface SceneEntry {
+  id: string;
+  parent: string | undefined;
+  p: V;
+  r: number;
+}
 const limits = boostLimits(BODIES);
 const reach = (b: Body) => b.radius * reachFactor(b);
 const sub = (a: V, b: V) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const toScene = ([x, y, z]: V): V => [x, z, -y];
 
-/** Every boosted body as drawn at this time and boost level: center and how far it reaches. */
-function scene(ms: number, level: number) {
-  const out: { id: string; p: V; r: number }[] = [{ id: 'sun-glow', p: [0, 0, 0], r: SCALE.sunRadius * 1.6 }];
-  const at = new Map<string, V>();
-  for (const b of BODIES) {
-    const s = boostScale(limits.get(b.id)!, level);
+const SUN_GLOW: SceneEntry = { id: 'sun-glow', parent: undefined, p: [0, 0, 0], r: SCALE.sunRadius * 1.6 };
+const NON_MOONS = BODIES.filter((b) => b.kind === 'planet' || b.kind === 'dwarf').map((b) => ({
+  body: b,
+  reach: reach(b),
+  limit: limits.get(b.id)!,
+}));
+const NON_MOON_INDEX = new Map(NON_MOONS.map((entry, idx) => [entry.body.id, idx]));
+const MOONS = BODIES.filter((b) => b.kind === 'moon').map((m) => {
+  const parentIndex = NON_MOON_INDEX.get(m.parent!)!;
+  return { body: m, parentIndex, parent: NON_MOONS[parentIndex] };
+});
+
+/** Precompute the time-only ephemeris once per timestamp, then sweep boost levels cheaply. */
+function positionsAt(ms: number) {
+  const nonMoonPos: V[] = NON_MOONS.map(({ body: b }) => {
     if (b.kind === 'planet') {
       const lon = longitude(heliocentric(b.orbit!, ms));
-      const p: V = [b.orbitRadius * Math.cos(lon), 0, -b.orbitRadius * Math.sin(lon)];
-      at.set(b.id, p);
-      out.push({ id: b.id, p, r: reach(b) * s });
-    } else if (b.kind === 'dwarf') {
-      const h = sunCentered(b, ms);
-      const d = sceneDistance(length(h)) / length(h);
-      out.push({ id: b.id, p: toScene(h).map((x) => x * d) as V, r: reach(b) * s });
+      return [b.orbitRadius * Math.cos(lon), 0, -b.orbitRadius * Math.sin(lon)];
     }
+    const h = sunCentered(b, ms);
+    const len = length(h);
+    const d = sceneDistance(len) / len;
+    const [sx, sy, sz] = toScene(h);
+    return [sx * d, sy * d, sz * d];
+  });
+  const moonDirs: V[] = MOONS.map(({ body: m, parent }) =>
+    toScene(moonDirection(m.moon!, parent.body, moonAngle(m.moon!, ms), ms)),
+  );
+  return { nonMoonPos, moonDirs };
+}
+
+/** Every boosted body as drawn at this time and boost level: center and how far it reaches. */
+function scene(positions: ReturnType<typeof positionsAt>, level: number): SceneEntry[] {
+  const out: SceneEntry[] = [SUN_GLOW];
+  for (let i = 0; i < NON_MOONS.length; i++) {
+    const item = NON_MOONS[i];
+    out.push({
+      id: item.body.id,
+      parent: item.body.parent,
+      p: positions.nonMoonPos[i],
+      r: item.reach * boostScale(item.limit, level),
+    });
   }
   if (moonOpacity(level) > 0.01) {
-    for (const m of BODIES.filter((b) => b.kind === 'moon')) {
-      const parent = BODIES.find((b) => b.id === m.parent)!;
-      const grown = (boostScale(limits.get(parent.id)!, level) - 1) * reach(parent);
-      const dir = toScene(moonDirection(m.moon!, parent, moonAngle(m.moon!, ms), ms));
-      const c = at.get(parent.id)!;
-      out.push({ id: m.id, p: [0, 1, 2].map((k) => c[k] + dir[k] * (m.orbitRadius + grown)) as V, r: m.radius });
+    for (let i = 0; i < MOONS.length; i++) {
+      const { body: m, parentIndex, parent } = MOONS[i];
+      const grown = (boostScale(parent.limit, level) - 1) * parent.reach;
+      const dist = m.orbitRadius + grown;
+      const c = positions.nonMoonPos[parentIndex];
+      const dir = positions.moonDirs[i];
+      out.push({
+        id: m.id,
+        parent: m.parent,
+        p: [c[0] + dir[0] * dist, c[1] + dir[1] * dist, c[2] + dir[2] * dist],
+        r: m.radius,
+      });
     }
   }
   return out;
@@ -45,15 +83,20 @@ describe('overview boost', () => {
   it('never lets two bodies (rings, moons, the Sun’s glow included) touch, 1800–2200, at any zoom', () => {
     let closest = { gap: Infinity, what: '' };
     for (let t = Date.UTC(1800, 0, 1); t < Date.UTC(2200, 0, 1); t += 30.44 * 86_400_000) {
+      const positions = positionsAt(t);
       for (let level = 0; level <= 1.0001; level += 0.1) {
-        const bodies = scene(t, level);
-        for (let i = 0; i < bodies.length; i++)
+        const bodies = scene(positions, level);
+        for (let i = 0; i < bodies.length; i++) {
+          const a = bodies[i];
           for (let j = i + 1; j < bodies.length; j++) {
-            const [a, b] = [bodies[i], bodies[j]];
-            if (BODIES.find((x) => x.id === a.id)?.parent === b.id || BODIES.find((x) => x.id === b.id)?.parent === a.id) continue; // a moon and its own planet: checked below
+            const b = bodies[j];
+            if (a.parent === b.id || b.parent === a.id) continue; // a moon and its own planet: checked below
             const gap = sub(a.p, b.p) - a.r - b.r;
-            if (gap < closest.gap) closest = { gap, what: `${a.id}–${b.id} ${new Date(t).toISOString().slice(0, 7)} level ${level.toFixed(1)}` };
+            if (gap < closest.gap) {
+              closest = { gap, what: `${a.id}–${b.id} ${new Date(t).toISOString().slice(0, 7)} level ${level.toFixed(1)}` };
+            }
           }
+        }
       }
     }
     expect(closest.gap, closest.what).toBeGreaterThan(0);
