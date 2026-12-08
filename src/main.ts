@@ -91,6 +91,7 @@ import { JourneyStatusView } from './ui/journeyStatusView';
 import { JezeroPractice } from './ui/jezeroPractice';
 import type { MoonObservationId } from './app/moonObservations';
 import { SunsetPreview } from './app/sunsetPreview';
+import { StampToast } from './app/stampToast';
 import { localHours, presetTimes, type TimePreset } from './app/timePresets';
 import { clearViewFor, nextJezeroLandmark, type ClearView, type LandmarkId } from './app/jezeroLandmarks';
 
@@ -254,20 +255,13 @@ const spaceport = new SpaceportEntry();
 const localSpaceport=new LocalSpaceport((x,y)=>bus.emit({type:'steer',x,y}));
 photo.captureCanvas=()=>localSpaceport.canvas??canvas;
 photo.captureSubject=()=>localSpaceport.active?{id:'tanegashima-spaceport',name:{en:'Japan spaceport',my:'ဂျပန်အာကာသစခန်း',ja:'日本の宇宙港'}[state.lang]}:state.focus===0?{id:'solar-system',name:t('solarSystem',state.lang)}:{id:BODIES[state.focus].id,name:BODIES[state.focus].name[state.lang]};
-let pendingStampText: string | null = null;
-let activeStampText: string | null = null;
-let stampClearTimer = 0;
-function showPassportStampToast(text: string) {
-  if (pickerOwns()) { pendingStampText = text; return; }
-  activeStampText = text;
-  gestureHud.flash(text);
-  clearTimeout(stampClearTimer);
-  stampClearTimer = window.setTimeout(() => { if (activeStampText === text) activeStampText = null; }, 1250);
-}
+// Passport stamps wait while the picker owns the screen (app/stampToast.ts). `owning` is read only when a stamp
+// arrives: pickerOwns reads state declared further down.
+const stampToast = new StampToast({ flash: (text) => gestureHud.flash(text), hideFlash: () => gestureHud.hideFlash(), owning: () => pickerOwns() });
 const mission = new Mission({
   state, modes, rig, clock, bases: system.bases, bodies: system.nodes, scene: system.scene, setFocus,
-  flash: (text) => { activeStampText = null; clearTimeout(stampClearTimer); gestureHud.flash(text); },
-  flashStamp: (text) => showPassportStampToast(text),
+  flash: (text) => stampToast.plainFlash(text),
+  flashStamp: (text) => stampToast.show(text),
   reducedMotion: () => reducedMotion.matches,
   goldenHour: (node) => {
     const ms = nextSetting(node.body.body, node.base.lat, node.base.lon, clock.time);
@@ -1635,18 +1629,7 @@ renderer.setAnimationLoop((now) => {
   if (flow) { flow.sync(flowMission()); flowChanged(); }
   const owning = pickerOwns();
   // Hold passport stamp notifications while the picker is open; if already visible, clear and retain for return.
-  if (owning) {
-    if (activeStampText !== null) {
-      pendingStampText = activeStampText;
-      activeStampText = null;
-      clearTimeout(stampClearTimer);
-      gestureHud.hideFlash();
-    }
-  } else if (pendingStampText !== null && !spaceport.active && !checkpointPending && !state.menuOpen && !state.passportOpen && !state.weightOpen) {
-    const deferred = pendingStampText;
-    pendingStampText = null;
-    showPassportStampToast(deferred);
-  }
+  stampToast.frame(owning, () => spaceport.active || checkpointPending || state.menuOpen || state.passportOpen || state.weightOpen);
   const flowScreen = owning && !pickerGuided() && flow ? flow.screen : 'closed';
   const dock = planetarium && flowScreen !== 'closed';
   const portSwitcher = tanegashimaSwitcherAvailable();
