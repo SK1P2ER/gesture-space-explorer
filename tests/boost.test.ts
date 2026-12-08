@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { BODIES, reachFactor, sceneDistance, type Body } from '../src/data/bodies';
 import { BOOST, boostLevel, boostLimits, boostScale, moonOpacity } from '../src/data/boost';
@@ -5,6 +6,8 @@ import { heliocentric, length, longitude, moonAngle, moonDirection, sunCentered 
 import { SCALE } from '../src/data/scale';
 import { keyToIntent } from '../src/input/keyboard';
 import { config } from '../src/config';
+import type { BodyNode } from '../src/planets/planet';
+import { fadeBody } from '../src/scene/solarSystem';
 
 type V = [number, number, number];
 interface SceneEntry {
@@ -136,5 +139,28 @@ describe('overview boost', () => {
   it('T toggles true scale', () => {
     expect(keyToIntent('t', config.keyboard)).toEqual({ type: 'toggleTrueScale' });
     expect(keyToIntent('T', config.keyboard)).toEqual({ type: 'toggleTrueScale' });
+  });
+
+  it('fadeBody restores opaque moon materials even when first called with opacity < 1', () => {
+    const anchor = new THREE.Group();
+    const tilt = new THREE.Group();
+    const opaqueMat = new THREE.MeshStandardMaterial({ transparent: false });
+    const transparentMat = new THREE.MeshStandardMaterial({ transparent: true });
+    tilt.add(new THREE.Mesh(new THREE.BufferGeometry(), opaqueMat));
+    tilt.add(new THREE.Mesh(new THREE.BufferGeometry(), transparentMat));
+    anchor.add(tilt);
+    const node = { anchor, tilt } as unknown as BodyNode;
+
+    // First frame starts in the overview with moons partially faded (opacity < 1).
+    fadeBody(node, 0.5);
+    expect(opaqueMat.transparent).toBe(true);
+    expect(transparentMat.transparent).toBe(true);
+
+    // Arriving at the moon returns opacity to 1: the moon surface must become opaque again,
+    // while materials that started transparent stay transparent.
+    fadeBody(node, 1);
+    expect(opaqueMat.transparent).toBe(false);
+    expect(opaqueMat.opacity).toBe(1);
+    expect(transparentMat.transparent).toBe(true);
   });
 });

@@ -111,7 +111,7 @@ export class HorizonSky {
   private readonly airless: boolean;
 
   /** @param uvAt the planet texture's coordinates under a point of the plain (base units) */
-  constructor(uvAt: (x: number, z: number) => [number, number], world: StationWorld = 'mars') {
+  constructor(uvAt: (x: number, z: number) => [number, number], world: StationWorld = 'mars', tint?: THREE.ColorRepresentation) {
     const airless = this.airless = world === 'moon' || world === 'europa';
     const titan = world === 'titan';
     this.group.name = 'horizon';
@@ -132,7 +132,7 @@ export class HorizonSky {
     }
     g.setAttribute('color', new THREE.BufferAttribute(color, 4));
     g.translate(0, 0.001, 0);
-    this.plain = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+    this.plain = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: tint ?? 0xffffff, vertexColors: true, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
     this.plain.name = 'horizon:plain';
 
     this.dome = new THREE.Mesh(

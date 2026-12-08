@@ -376,14 +376,16 @@ function makeOrbitLine(radius: number, color: number, opacity: number) {
 }
 
 /** Fades a moon in or out (opacity 0–1); hidden when gone, opaque again when fully back. */
-function fadeBody(node: BodyNode, opacity: number) {
+export function fadeBody(node: BodyNode, opacity: number) {
   node.anchor.visible = opacity > 0.01;
   node.tilt.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.Material | undefined;
     if (!m) return;
     if (m instanceof THREE.ShaderMaterial) o.visible = opacity > 0.99; // the halo: no opacity of its own
     else {
-      m.transparent = opacity < 1 || (m.userData.transparent ??= m.transparent);
+      // Cache the material's resting transparency before `opacity < 1` can flip it to true.
+      const baseTransparent = (m.userData.transparent ??= m.transparent);
+      m.transparent = opacity < 1 || baseTransparent;
       m.opacity = opacity;
     }
   });

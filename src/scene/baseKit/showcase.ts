@@ -23,6 +23,8 @@ export interface ShowcaseOptions {
   /** Experimental moving parts; default batching stays unchanged until hardware profiling. */
   operations?: boolean;
   world?: StationWorld;
+  /** Planet surface tint (e.g. Europa, Titan) so the ground patch matches the sphere beneath. */
+  tint?: THREE.ColorRepresentation;
   /** Generated texture size (the quality profile's kitTexture). */
   textureSize?: number;
   /** The world's radius in base units (the ground curves away). */
@@ -248,16 +250,21 @@ function terrainGeometry(radius: number, R: number, rings: number, segments: num
   const index: number[] = [];
   const m = new THREE.Vector3();
   const lift = 0.004;
+  const sinHalf = Math.sin(Math.PI / segments);
   for (let i = 0; i <= rings; i++) {
     const r = (i / rings) * radius;
+    const sinTheta = Math.min(0.99, r / R);
+    // Lift slightly along the normal so straight ring chords never sag below a curved moon.
+    const chordLift = (R + lift) / Math.sqrt(1 - (sinTheta * sinHalf) ** 2) - R;
     for (let j = 0; j < segments; j++) {
       const a = (j / segments) * Math.PI * 2;
       const [x, z] = [Math.cos(a) * r, Math.sin(a) * r];
       // Gentle bumps away from the pad, flattening out toward the rim so it meets the sphere exactly.
       const t = r / radius;
       const bump = r < 0.5 ? 0 : 0.012 * Math.sin(x * 7.1 + 1.3) * Math.cos(z * 6.3) * Math.min(1, (r - 0.5) * 3) * (1 - t) ** 2;
-      const { y } = onSphere(x, z, R);
-      pos.push(x, y + lift + bump, z);
+      const { y, up } = onSphere(x, z, R);
+      const h = chordLift + bump;
+      pos.push(x + up[0] * h, y + up[1] * h, z + up[2] * h);
       // Its spot on the unit sphere, for the planet's own texture there.
       uv.push(...siteUv(site, x, z, m));
       const fade = THREE.MathUtils.smoothstep(t, 0.65, 1);
@@ -527,7 +534,7 @@ export class Showcase {
 
     // The ground patch, in the planet's own texture (set by syncMap), fading at its rim.
     const [rings, segments] = quality === 'high' ? [24, 48] : [12, 24];
-    const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    const terrainMat = new THREE.MeshStandardMaterial({ color: opts.tint ?? 0xffffff, vertexColors: true, transparent: true, depthWrite: false, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     this.terrain = new THREE.Mesh(terrainGeometry(layout.terrainRadius, R, rings, segments, opts.site), terrainMat);
     this.terrain.name = 'kit:terrain';
     this.terrain.renderOrder = -1; // under the transparent greenhouse glass
