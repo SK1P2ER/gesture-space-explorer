@@ -774,7 +774,7 @@ function diagnosticsContext(): DiagnosticsContext {
   return {
     mode: modes.mode, spaceport: localSpaceport.active,
     phase: mission.countdown ? 'countdown' : mission.horizon ? 'horizon' : 'none',
-    camera: state.status.kind, tier: state.quality,
+    camera: state.status.kind, handDelegate: state.status.kind === 'tracking' ? state.status.delegate : null, tier: state.quality,
     renderScale: localSpaceport.active ? Math.max(.6, governor.scale) : governor.scale,
     pixelRatio: (localSpaceport.renderer ?? renderer).getPixelRatio(),
     loading: loadingPill ? !loadingPill.hidden : false,
