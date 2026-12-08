@@ -263,7 +263,7 @@ const STRINGS = {
   'preset.day': { en: 'Day', my: 'နေ့ခင်း', ja: '昼' },
   'preset.golden': { en: 'Golden Hour', my: 'နေဝင်ခါနီး', ja: 'ゴールデンアワー' },
   'preset.night': { en: 'Night', my: 'ညအချိန်', ja: '夜' },
-  presetNote: { en: 'Changes the local time at Jezero', my: 'Jezero ရှိ ဒေသစံတော်ချိန်ကို ပြောင်းပါမည်', ja: 'ジェゼロの現地時刻を変更します' },
+  presetNote: { en: 'Changes the local time here', my: 'ဤနေရာရှိ ဒေသစံတော်ချိန်ကို ပြောင်းပါမည်', ja: 'この場所の現地時刻を変更します' },
   presetApplied: { en: '{preset} · {time} local time', my: '{preset} · ဒေသစံတော်ချိန် {time}', ja: '{preset}・現地時刻 {time}' },
   // Short landscape: the time row's visible word when Restore takes the long label's room (the long one still names the group).
   localTimeShort: { en: 'Local', my: 'ဒေသ', ja: '現地' },
