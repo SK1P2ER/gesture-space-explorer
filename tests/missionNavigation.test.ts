@@ -279,7 +279,7 @@ describe('authored Earth launch handoff', () => {
     for(let i=0;i<20;i++) mission.update(.05,rig.camera);
     expect(mission.dock).toBe(attempt); expect(attempt.state.alt).toBeLessThan(attempt.startAlt);
     if(!autoLand) mission.handle({type:'select'});
-    let view;for(let i=0;i<240&&modes.mode==='docking';i++) view=mission.update(.05,rig.camera);
+    let view: ReturnType<typeof mission.update> | undefined;for(let i=0;i<240&&modes.mode==='docking';i++) view=mission.update(.05,rig.camera);
     expect(modes.mode).toBe('baseView'); expect(mission.dock).toBeNull();
     expect(view).toBe('chase'); // no one-frame world-up camera flash at Japan touchdown
     expect(state.passport.cape).toBeDefined();

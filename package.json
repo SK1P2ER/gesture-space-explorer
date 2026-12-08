@@ -11,6 +11,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc",
+    "lint": "biome lint",
+    "format": "biome format --write",
+    "format:check": "biome format",
     "test": "vitest run",
     "physics:build": "node scripts/build-physics.mjs wasm",
     "physics:test": "npm run physics:build && node tests/physicsWasm.integration.mjs",
@@ -37,6 +40,7 @@
     "three": "^0.186.1"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.10",
     "@types/node": "^26.6.5",
     "@types/three": "^0.186.0",
     "playwright-core": "1.64.0",
