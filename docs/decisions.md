@@ -374,3 +374,35 @@ confirmed.
   - **Accessibility, automated:** on a 390 × 844 phone, in English, Burmese and Japanese, every AstroLife screen that needs no booking has a dialog title and no unnamed control, the page's language follows, and nothing scrolls sideways (a smoke case). Tabs are 44 px tall.
 - **Not verified, so not claimed:** real phones (Android Chrome, iOS Safari), Firefox and Safari on a desktop, a screen reader, the camera prompt on a real device, and the 113 new Burmese strings (`docs/i18n-review-my.md`, last section).
 - **Phone check for the release** (a Vercel preview, `?flags=astrolife`, with `?debug` once to copy its report): the hub over Mars; the camera prompt appears only after Open the explorer; book Jezero, check in, scan the QR with another phone (it opens the souvenir); Begin journey, launch, land (auto-land is fine); the stamp, a postcard saved to the photo library; back to the hub; the date is back to today in free roam; in Burmese and Japanese too.
+
+## 25. Biome for linting and formatting, without mass-reformatting
+
+- **Date:** 2026-12-08. Decided by the user; shipped in PR #61 (`046ba83`).
+- **Decision:**
+  - **Tooling:** `@biomejs/biome` 2.6.10 pinned as a single devDependency (`biome.json`), with `npm run lint`, `npm run format`, and `npm run format:check`. `npm run lint` runs in CI's `check` job right before `npm run typecheck` (the status check name `check (typecheck, unit tests, build)` stays unchanged).
+  - **Rules:** `linter.rules.preset = "recommended"` with five noisy repo-idiomatic rules disabled (`noImportantStyles`, `noDescendingSpecificity`, `noNonNullAssertion`, `noAssignInExpressions`, `useIterableCallbackReturn`), `noFocusedTests` scoped to `tests/**` so `src/ui/journeyStatusView.ts`'s `fit()` helper is not flagged, and `assist.enabled: false` so imports are not silently reordered.
+  - **No mass-reformat in the setup PR:** existing files were not reformatted en masse, avoiding diff churn and merge conflicts during concurrent refactoring. `npm run format` / `npm run format:check` are available for incremental use or a dedicated `.git-blame-ignore-revs` PR later.
+- **Why Biome:** one fast binary (~250 ms across 402 files) covering TS, JS/MJS, JSON and CSS natively, avoiding `typescript-eslint` peer-dependency friction on `typescript@^7.0.2`.
+
+## 26. Incremental decomposition of `main.ts`, `mission.ts` and `destinationPickerView.ts`
+
+- **Date:** 2026-12-08. Continues entries 15 and 19; shipped in PRs #62–#69 (`2223709`..`f00dfec`).
+- **Decision:** Split the three largest files along narrow, behaviour-preserving seams in eight small PRs (zero reformatting of untouched lines, new unit test files only, no changes to public `__app` test hooks):
+  - **`src/main.ts`:**
+    - `src/app/stampToast.ts` (PR #63): deferred/reclaimed passport stamp toast queue (`tests/stampToast.test.ts`).
+    - `src/scene/groundPick.ts`, `src/ui/exploreClear.ts`, `src/app/goldenCache.ts`, `src/app/gestureMessage.ts`, `src/app/miniMap.ts` (PR #65): pure/self-contained helpers with dedicated unit tests.
+    - `src/scene/destinationPreviewCamera.ts` (PR #67): planetarium destination preview camera rig and marker projection (`tests/destinationPreviewCamera.test.ts`).
+    - `src/app/pickerFlowController.ts` (PR #69): 3D destination picker and free-mode screen flow controller, taking late-bound host state through getters/callbacks to avoid TDZ issues while keeping `beforeMission` gate, `bus.on`, and frame-loop ordering intact (`tests/pickerFlowController.test.ts`).
+  - **`src/app/mission.ts`:**
+    - `src/scene/missionRocket.ts` (PR #66): lazy rocket + pad-dust kit lifecycle, quality rebuilds, single-shot disposal, and base-layer/shadow caching (`tests/missionRocket.test.ts`).
+    - `src/app/exploreCamera.ts` (PR #68): Explore (horizon) camera framing, Jezero landmark framing/refitting/overview return, Tranquility moon observations, and near/far clip plane lifecycle, leaving trip ledger writes in `Mission` (`tests/exploreCamera.test.ts`).
+  - **`src/ui/destinationPickerView.ts`:**
+    - `src/ui/destinationPickerCopy.ts` (PR #62): localised `en`/`ja`/`my` copy tables and map-label helpers moved byte-for-byte (`tests/destinationPickerCopy.test.ts`).
+    - `src/ui/pickerLayout.ts` (PR #64): pure screen-space layout geometry (`freeBands`, `dockLayout`, `phoneLayout`, `studioRegions`) without DOM or Three.js dependencies (`tests/pickerLayout.test.ts`).
+- **Measured (`origin/main` `e6b1c76` → `f00dfec`):**
+  - `src/main.ts`: 1,902 → **1,407** lines (−495)
+  - `src/app/mission.ts`: 1,267 → **1,097** lines (−170)
+  - `src/ui/destinationPickerView.ts`: 1,303 → **1,160** lines (−143)
+  - Every PR passed full CI (`check`, `destination-picker` 4 shards, `planetarium`, `smoke` 2 shards) on the first run; `Nightly browsers` cross-engine check triggered on `f00dfec`.
+- **Remaining backlog (deferred until needed):** `main.ts` quality controller, session start/checkpoint, `trackingDeps` arbitration, and named frame-loop phases; `mission.ts` trip ledger, mode-split `handle()`, and `fly`/`dockCamera`; picker view orb/sheet/entry subviews.
+
