@@ -17,8 +17,7 @@ import { createState } from './app/state';
 import { KEYS, readJezeroCompletedAt, readJezeroVisits, resetIfAsked, storage, writeLanguage } from './app/settings';
 import {readCheckpoint,writeCheckpoint} from './app/checkpoint';
 import {ResumeMission} from './ui/resumeMission';
-import { DestinationPicker, dockNarrow, pickerDestinations, pickerIntents } from './app/destinationPicker';
-import { padFrame } from './scene/bases';
+import { DestinationPicker, pickerDestinations, pickerIntents } from './app/destinationPicker';
 import { StudioStage } from './scene/studioStage';
 import { DestinationFlow, type FlowMission } from './app/destinationFlow';
 import type { DestinationPickerView, PickerScreen } from './ui/destinationPickerView';
@@ -97,6 +96,7 @@ import { exploreClear } from './ui/exploreClear';
 import { GoldenCache } from './app/goldenCache';
 import { gestureMessage } from './app/gestureMessage';
 import { miniMap } from './app/miniMap';
+import { DestinationPreviewCamera } from './scene/destinationPreviewCamera';
 import { localHours, presetTimes, type TimePreset } from './app/timePresets';
 import { nextJezeroLandmark, type LandmarkId } from './app/jezeroLandmarks';
 
@@ -460,11 +460,10 @@ let flow = pickerEnabled ? new DestinationFlow() : null;
 // Null denotes the wide Explore view; undefined means the picker was opened elsewhere.
 let returnExploreLandmark: LandmarkId | null | undefined;
 let focusRestoredJezeroReturn = false;
-const previewRig = planetarium ? new CameraRig(innerWidth / innerHeight) : null;
-const previewPoint = new THREE.Vector3();
+// The destination preview camera (scene/destinationPreviewCamera.ts); inspecting stays here.
+const previewCamera = planetarium ? new DestinationPreviewCamera(new CameraRig(innerWidth / innerHeight)) : null;
 let inspecting = false;
 let journeyOpen = false;
-let previewKey = '';
 let dockBase: string | null = null;
 let portPreview: string | null = null;
 let openPortOverview = false;
@@ -737,8 +736,8 @@ function flowIntercept(intent: Intent): boolean {
           return true;
       }
     }
-    if (previewKey && intent.type === 'rotate') { previewRig!.rotate(intent.dx, intent.dy); return true; }
-    if (previewKey && intent.type === 'zoom') { previewRig!.zoom(intent.factor); return true; }
+    if (intent.type === 'rotate' && previewCamera?.rotate(intent.dx, intent.dy)) return true;
+    if (intent.type === 'zoom' && previewCamera?.zoom(intent.factor)) return true;
   }
   switch (intent.type) {
     case 'next': case 'prev':
@@ -871,38 +870,15 @@ const cinematicControls = new CinematicControls((request) => {
   else if (mission.horizon) mission.exitHorizon();
   cinematicRequest = request;
 }, cancelCinematic);
-const previewCenter = new THREE.Vector3();
-const previewNormal = new THREE.Vector3();
-const previewMarker = new THREE.Vector3();
-
 function updateDestinationCamera(dt: number) {
   const id = planetarium && !pickerGuided() && pickerOwns() ? pickerSelected() : null;
   const site = id ? system.bases.find((node) => node.base.id === id) : undefined;
-  if (!previewRig || !site) {
-    previewKey = '';
+  const frame = { site, inspecting, camera: rig.camera, reducedMotion: reducedMotion.matches, width: innerWidth, height: innerHeight,
+    origin: () => mission.base!.group.getWorldPosition(new THREE.Vector3()) };
+  if (!previewCamera?.update(dt, frame)) {
     inspecting = false;
     return false;
   }
-  const body = site.body.body;
-  const pad = padFrame(site, previewPoint, previewNormal);
-  site.body.anchor.getWorldPosition(previewCenter);
-  const key = `${id}|${inspecting}`;
-  const first = !previewKey;
-  previewRig.reducedMotion = reducedMotion.matches;
-  if (previewRig.camera.aspect !== rig.camera.aspect) previewRig.resize(rig.camera.aspect);
-  const narrow = dockNarrow(innerWidth, innerHeight);
-  previewRig.setInsets({ top: 0, left: 0, right: narrow ? 0 : Math.min(.36, 360 / innerWidth), bottom: narrow ? .48 : .15 });
-  if (previewKey !== key) {
-    previewKey = key;
-    if (first) previewRig.adopt(rig.camera.position, mission.base!.group.getWorldPosition(new THREE.Vector3()));
-    previewRig.setViewDirection(pad.normal);
-    const extent = inspecting ? pad.size * 0.9 : body.radius * reachFactor(body);
-    previewRig.focus(inspecting ? pad.size * .25 : body.radius, extent, false);
-  }
-  previewRig.setTarget(inspecting ? pad.center : previewCenter);
-  previewRig.update(dt);
-  rig.camera.copy(previewRig.camera, false);
-  rig.camera.updateMatrixWorld();
   return true;
 }
 
@@ -1480,7 +1456,7 @@ renderer.setAnimationLoop((now) => {
     portPreview = null;
     if (!flowOpen()) pickerOpen();
   } else if (planetarium && !mission.base) { dockBase = null; portPreview = null; }
-  if (previewKey && (!pickerOwns() || cinematic.active)) { previewKey = ''; inspecting = false; }
+  if (previewCamera?.active && (!pickerOwns() || cinematic.active)) { previewCamera.reset(); inspecting = false; }
   const holdLanding=modes.mode==='docking'&&mission.base?.base.id==='cape'&&localSpaceport.requested&&localSpaceport.status==='loading';
   const view = mission.update(holdLanding?0:dt, rig.camera);
   if (bookedJourney && !journeyOngoing(modes.mode, mission.base?.base.id ?? null, bookedJourney)) {
@@ -1518,7 +1494,7 @@ renderer.setAnimationLoop((now) => {
   if (view !== 'chase') {
     rig.setTarget(view?.target ?? system.worldPosition(state.focus, focusPos));
     rig.update(dt);
-  } else if (!cinematic.active && !previewKey) {
+  } else if (!cinematic.active && !previewCamera?.active) {
     if (modes.mode === 'docking' && !cleanView.active) {
       // The landing camera still follows the same rocket and pad. Reserve the
       // controls' measured space, including expanded Help, just as the orbit view does.
@@ -1527,7 +1503,7 @@ renderer.setAnimationLoop((now) => {
       rig.camera.clearViewOffset();
     }
   }
-  if(atJapan&&modes.mode==='baseView'&&!previewKey) {
+  if(atJapan&&modes.mode==='baseView'&&!previewCamera?.active) {
     const insets=rig.viewInsets;
     rig.camera.setViewOffset(innerWidth,innerHeight,(insets.right-insets.left)*innerWidth/2,(insets.bottom-insets.top)*innerHeight/2,innerWidth,innerHeight);
   }
@@ -1537,7 +1513,7 @@ renderer.setAnimationLoop((now) => {
     cinematicRequest = null;
   }
   system.setHorizon(mission.horizon ? state.focus : null);
-  if(atJapan&&!localSpaceport.active&&!previewKey)mission.japanMapCamera(rig.camera);
+  if(atJapan&&!localSpaceport.active&&!previewCamera?.active)mission.japanMapCamera(rig.camera);
   const japanNight=atJapan?skyFor('cape').local.night:0;
   japanDetail.update();
   const siteView=localSpaceport.active?'ground':atJapan?'globe':'none';
@@ -1545,7 +1521,7 @@ renderer.setAnimationLoop((now) => {
   if(canvas.dataset.siteDetail!==localSpaceport.status)canvas.dataset.siteDetail=localSpaceport.status;
   document.body.classList.toggle('local-spaceport-view',localSpaceport.active);
   document.body.classList.toggle('horizon', mission.horizon !== null);
-  system.updateView(rig.camera, previewKey && pickerSelected() ? BODIES.findIndex((b) => b.id === baseById(pickerSelected()!).body) : state.focus, { height: innerHeight, pixelRatio: fullPixelRatio() }, dt, previewKey && previewRig ? previewRig.zoomDistance : rig.zoomDistance, state.trueScale,atJapan && !previewKey);
+  system.updateView(rig.camera, previewCamera?.active && pickerSelected() ? BODIES.findIndex((b) => b.id === baseById(pickerSelected()!).body) : state.focus, { height: innerHeight, pixelRatio: fullPixelRatio() }, dt, previewCamera?.active ? previewCamera.zoomDistance : rig.zoomDistance, state.trueScale,atJapan && !previewCamera?.active);
   showcases.syncMaps(); // updateView can finish a fade and close the previously borrowed image.
   // A photo gets every pixel the tier allows; auto-quality measures afresh afterwards.
   if ((photo.pending || moonPostcardRequest) && governor.scale < 1) {
@@ -1585,9 +1561,7 @@ renderer.setAnimationLoop((now) => {
   // Acceptance shows as the launch countdown (or Guided's own ✓), never as a claim of the picker's.
   picker?.view.update({
     active: owning && !document.body.classList.contains('photo-mode'), camera: studioOn ? studioStage!.camera : rig.camera, studio: studioOn, dock, portMode: portSwitcher ? (dock ? 'worlds' : 'spaceport') : undefined, inspecting, journeyOpen, handControl: state.status.kind === 'tracking', lang: state.lang,
-    marker: dock && previewKey && !inspecting && !previewRig?.flying &&
-      previewNormal.dot(previewMarker.copy(rig.camera.position).sub(previewPoint)) > 0
-      ? previewMarker.copy(previewPoint).project(rig.camera) : null,
+    marker: previewCamera?.marker(rig.camera, dock, inspecting) ?? null,
     currentBase: mission.base?.base.id ?? null, selected: pickerSelected(), hover: picker.logic.hover,
     focusProgress: picker.logic.focusProgress,
     confirmProgress: pickerGuided() ? guided!.holdProgress : picker.logic.confirmProgress,
