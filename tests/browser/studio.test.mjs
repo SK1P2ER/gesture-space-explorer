@@ -3,9 +3,11 @@
 //   node --test --test-concurrency=1 tests/browser/studio.test.mjs
 // Dev server. State is read and hand frames are INJECTED through the dev-only window.__app (synthetic observations,
 // not a camera, not a hand). Desktop Chromium with the camera refused: nothing here is phone or real-hand evidence.
+//   ENGINE=firefox|webkit picks another Playwright engine (default chromium; the nightly cross-engine workflow).
+//   ENGINE_PATH=<executable> launches a browser build other than the one playwright-core pins.
 import assert from 'node:assert/strict';
 import { after, before, test as rawTest } from 'node:test';
-import { chromium } from 'playwright-core';
+import * as playwright from 'playwright-core';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, rmSync } from 'node:fs';
@@ -13,6 +15,12 @@ import { join } from 'node:path';
 import { warmUp } from './helpers/warmup.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+const ENGINE = process.env.ENGINE || 'chromium';
+assert.ok(['chromium', 'firefox', 'webkit'].includes(ENGINE), `ENGINE must be chromium, firefox or webkit, not ${ENGINE}`);
+// Firefox blocklists a GPU-less CI runner's software GL ("AllowWebgl2:false restricts context creation on this
+// system"), so the app gets no WebGL context at all: force it on, as the GPU a phone has would allow.
+const firefoxUserPrefs = ENGINE === 'firefox' ? { 'webgl.force-enabled': true } : undefined;
+const engine = { launch: (options) => playwright[ENGINE].launch({ ...options, firefoxUserPrefs, executablePath: process.env.ENGINE_PATH || undefined }) };
 const only = process.env.STUDIO_ONLY !== undefined ? new RegExp(process.env.STUDIO_ONLY || '(?!)') : null;
 let selectedCases = 0;
 // FAIL_SCREENSHOTS=<dir> (CI): every page is photographed as its context closes, which the tests do in finally, so
@@ -48,8 +56,8 @@ before(async () => {
   server = await createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 0 } });
   await server.listen();
   url = server.resolvedUrls.local[0].replace(/\/$/, '');
-  await warmUp(chromium, url);
-  browser = await chromium.launch({ headless: true });
+  await warmUp(engine, url);
+  browser = await engine.launch({ headless: true });
   // EXPECT_SYSTEM_UI=<family> (CI): the layouts are measured with that font for Latin text and spaces. If the runner's
   // fontconfig did not take it, stop here, not with a layout failure that would send someone after the wrong cause.
   if (process.env.EXPECT_SYSTEM_UI) {
@@ -73,11 +81,29 @@ async function open(path, { width = 1280, height = 800, lang = 'en' } = {}) {
   await context.addInitScript((lang) => {
     localStorage.setItem('gse.quality', 'low');
     localStorage.setItem('gse.lang', lang);
+    // Playwright's Windows WebKit has neither (Linux WebKit and phones have both): stand-ins, so a local run on
+    // Windows reaches the app instead of stopping here or on the first tap's audio unlock.
+    if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: {}, configurable: true });
+    window.AudioContext ??= class { resume() { return Promise.resolve(); } };
     window.__cameraRequests = 0;
-    navigator.mediaDevices.getUserMedia = async () => {
+    const getUserMedia = async () => {
       window.__cameraRequests++;
       throw new DOMException('test: no camera', 'NotAllowedError');
     };
+    // On the prototype and the object itself: in Linux WebKit a plain assignment did not last (the real one was called).
+    const stub = { value: getUserMedia, configurable: true, writable: true };
+    if (window.MediaDevices) Object.defineProperty(MediaDevices.prototype, 'getUserMedia', stub);
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', stub);
+    window.__getUserMedia = getUserMedia;
+    window.__mediaDevices = navigator.mediaDevices;
+    // Evidence for a click that seems to do nothing: every press and click the page received.
+    window.__input = [];
+    for (const type of ['pointerdown', 'click']) {
+      addEventListener(type, (e) => {
+        const t = e.target instanceof Element ? e.target : null;
+        window.__input.push(`${type} ${t ? t.id || t.className || t.tagName : '?'} detail=${e.detail} trusted=${e.isTrusted}`);
+      }, { capture: true });
+    }
     // Raw counters: draw calls per WebGL context, the contexts created, listeners on window and document.
     const draws = new Map(), contexts = new Set(), listeners = { window: 0, document: 0 };
     for (const fn of ['drawElements', 'drawArrays', 'drawArraysInstanced', 'drawElementsInstanced']) {
@@ -98,6 +124,9 @@ async function open(path, { width = 1280, height = 800, lang = 'en' } = {}) {
     window.__listeners = () => ({ ...listeners });
   }, lang);
   const page = await context.newPage();
+  // The front page is the visible one. A hand-control session that starts on a hidden page stops at once, without
+  // asking for the camera (tracking.ts), and headless WebKit on Linux may not count a new page as shown.
+  await page.bringToFront();
   page.setDefaultTimeout(60000);
   // LATIN_FONT=<family>: draw the Latin text and spaces in that font, as a platform whose system-ui it is would (Burmese
   // stays in the self-hosted Noto Sans Myanmar): LATIN_FONT=Roboto is CI's phone font; LATIN_FONT=Verdana is close to the
@@ -137,9 +166,46 @@ const showPreview = async (page) => {
 /** Which WebGL contexts drew during n frames (true / false per canvas). */
 const drew = async (page, n = 20) => { await frames(page, 3); await page.evaluate(() => window.__drawsReset()); await frames(page, n); return page.evaluate(() => Object.fromEntries(Object.entries(window.__draws()).map(([k, v]) => [k, v > 0]))); };
 const entryShown = (page) => page.waitForFunction(() => window.__app.picker && !document.querySelector('#picker-entry').hidden);
+/**
+ * Waits until the element is visible and its box has stayed put for `n` frames, so a click lands on it. A page that
+ * is still loading moves things: the header's loading row going away shifts the header's buttons and the dock.
+ */
+const steady = async (page, selector, n = 3) => {
+  const still = await page.locator(selector).evaluate((e, n) => new Promise((done) => {
+    const box = () => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(); };
+    const visible = () => e.checkVisibility?.({ visibilityProperty: true }) ?? getComputedStyle(e).visibility === 'visible';
+    let last = box(), same = 0, left = 600;
+    const tick = () => {
+      const now = box();
+      same = now === last && visible() && e.getClientRects().length > 0 ? same + 1 : 0;
+      last = now;
+      if (same >= n) done(true); else if (--left <= 0) done(false); else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }), n);
+  assert.ok(still, `${selector} never stayed visible and still for ${n} frames`);
+};
 const shown = (page) => page.waitForFunction(() => window.__app.picker && !document.querySelector('#destination-picker').hidden && window.__app.picker.view.currentTargets.length > 0);
 const openStudio = async (page) => { await entryShown(page); await page.locator('#picker-open').click(); await shown(page); await frames(page, 6); };
 const target = (id) => `#destination-picker .picker-target[data-base="${id}"]`;
+/**
+ * Taps a destination and waits for its preview. First the page loads and the orb stays put, since the loading row going
+ * away moves the dock (a tap aimed before that lands where the orb was). If the preview never comes, the error says
+ * which case it was, the presses and clicks the page received, the flow's screen and generation, and the loading row.
+ */
+const tapTarget = async (page, id, where) => {
+  await loaded(page);
+  await steady(page, target(id));
+  await page.locator(target(id)).click();
+  await page.waitForFunction((id) => window.__app.flow.preview === id, id).catch(async (error) => {
+    const state = await page.evaluate(() => {
+      const flow = window.__app.flow, loading = document.querySelector('#loading');
+      return { input: window.__input.slice(-10), screen: flow.screen, preview: flow.preview, generation: flow.generation,
+        loading: loading && { hidden: loading.hidden, text: loading.textContent.trim().slice(0, 60) } };
+    });
+    throw new Error(`${where}: ${id} never became the preview\n${error.message}\n${JSON.stringify(state)}`, { cause: error });
+  });
+};
 const pose = (page, which) => page.evaluate((which) => { const a = window.__app, c = which === 'rig' ? a.rig.camera : a.localSpaceport.camera; return [...c.position.toArray(), ...c.quaternion.toArray(), c.fov, c.zoom, JSON.stringify(c.view)]; }, which);
 /** Position, quaternion, fov and zoom within 1e-9, and the same view offset (when given). */
 const samePose = (p, q) => p.slice(0, 9).every((v, i) => Math.abs(v - q[i]) < 1e-9) && p[9] === q[9];
@@ -484,12 +550,47 @@ test('planetarium previews Mars and inspects Jezero over the live scene without 
   const { context, page, errors } = await open('/?flags=planetarium&lang=my', { width: 1280, height: 800 });
   try {
     await shown(page);
+    await loaded(page);
     assert.equal(await page.locator('body').evaluate((b) => b.classList.contains('planetarium')), true);
     assert.equal((await ui(page)).orbsIn, 'system');
     assert.equal((await ui(page)).base, 'cape');
     assert.equal(await page.evaluate(() => window.__cameraRequests), 0, 'camera is opt-in');
+    await steady(page, '#hand-control');
+    // Each intent the click leads to, with the status it met (restartTracking is refused while loading or tracking).
+    await page.evaluate(() => {
+      window.__intents = [];
+      window.__app.bus.on((i) => window.__intents.push(`${i.type} status=${document.querySelector('#status').dataset.kind}`));
+    });
     await page.locator('#hand-control').click();
-    await page.waitForFunction(() => window.__cameraRequests === 1 && document.querySelector('#status').dataset.kind === 'keyboard');
+    await page.waitForFunction(() => window.__cameraRequests === 1 && document.querySelector('#status').dataset.kind === 'keyboard')
+      .catch(async (error) => {
+        // Which half did not happen, and whether the app could have asked for the camera at all. A new error: the test
+        // runner prints a Playwright error's stack, which keeps the message it was made with.
+        const state = await page.evaluate(() => {
+          const button = document.querySelector('#hand-control'), r = button?.getBoundingClientRect();
+          return { cameraRequests: window.__cameraRequests,
+            status: document.querySelector('#status').dataset.kind, secure: isSecureContext,
+            getUserMedia: typeof navigator.mediaDevices?.getUserMedia,
+            overridden: navigator.mediaDevices?.getUserMedia === window.__getUserMedia,
+            // Where the getUserMedia the app sees comes from, if not from the stand-in.
+            stub: (() => {
+              const describe = (o) => {
+                const d = o && Object.getOwnPropertyDescriptor(o, 'getUserMedia');
+                return d ? { stub: d.value === window.__getUserMedia, writable: d.writable, configurable: d.configurable,
+                  accessor: Boolean(d.get) } : null;
+              };
+              return { sameObject: navigator.mediaDevices === window.__mediaDevices,
+                own: describe(navigator.mediaDevices), proto: describe(window.MediaDevices?.prototype),
+                source: String(navigator.mediaDevices?.getUserMedia).slice(0, 80) };
+            })(),
+            input: window.__input.slice(-10), intents: window.__intents,
+            visibilityState: document.visibilityState, hasFocus: document.hasFocus(),
+            handControl: button && { hidden: button.hidden, visibility: getComputedStyle(button).visibility,
+              box: [r.x, r.y, r.width, r.height].map(Math.round),
+              atCentre: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('#hand-control') === button } };
+        });
+        throw new Error(`${error.message}\n${JSON.stringify(state)}`, { cause: error });
+      });
     const before = await pose(page, 'rig');
     const mars = await orb(page, 'jezero');
     await feed(page, 200, { pose: 'point', pointer: mars });
@@ -547,12 +648,20 @@ test('planetarium previews Mars and inspects Jezero over the live scene without 
     await page.locator('.picker-sheet-toggle[aria-expanded="true"]').waitFor();
     assert.equal(await page.locator('.picker-facts').isVisible(), true);
     const box = await mobileSheet.boundingBox();
-    const touch = await context.newCDPSession(page);
     const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 55 }] });
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await touch.detach();
+    if (ENGINE === 'chromium') {
+      const touch = await context.newCDPSession(page);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 55 }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await touch.detach();
+    } else {
+      // Playwright drives touch drags through CDP, which only Chromium has. The same pointer handlers, with a mouse.
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + 55);
+      await page.mouse.up();
+    }
     await page.locator('.picker-sheet-toggle[aria-expanded="false"]').waitFor();
     await mobileSheet.click();
     await page.locator('.picker-sheet-toggle[aria-expanded="true"]').waitFor();
@@ -576,8 +685,7 @@ test('planetarium previews Mars and inspects Jezero over the live scene without 
     assert.equal((await ui(page)).mode, 'baseView');
     assert.equal((await ui(page)).destination, 'jezero');
     assert.equal(await page.locator(target('kraken')).isEnabled(), true);
-    await page.locator(target('kraken')).click();
-    await page.waitForFunction(() => window.__app.flow.preview === 'kraken');
+    await tapTarget(page, 'kraken', 'Mars');
     assert.equal((await ui(page)).destination, 'jezero');
     assert.deepEqual(errors, []);
   } finally {
@@ -589,7 +697,7 @@ test('planetarium requires a visible thumb release after confirmation, even if t
   const { context, page, errors } = await open('/?flags=planetarium');
   try {
     await shown(page);
-    await page.locator(target('jezero')).click();
+    await tapTarget(page, 'jezero', 'thumb release');
     await page.locator('.picker-plan').click();
     await showHand(page);
     await thumbFor(page, 600);
@@ -621,8 +729,7 @@ test('planetarium keeps confirmation and launch fully visible at 320 pixels', as
   const { context, page, errors } = await open('/?flags=planetarium&lang=my', { width: 320, height: 568, lang: 'my' });
   try {
     await shown(page);
-    await page.locator(target('jezero')).click();
-    await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+    await tapTarget(page, 'jezero', '320x568 my');
     await frames(page, 3);
     const checkFitsWithoutScroll = async (locator, label) => {
       const scrollTop = await page.locator('.picker-card').evaluate((el) => el.scrollTop);
@@ -661,8 +768,7 @@ test('planetarium shows the whole From / To route above Launch on narrow phones 
       try {
         await shown(page);
         if (hand) await page.evaluate(() => { window.__app.state.status = { kind: 'tracking', delegate: 'GPU' }; });
-        await page.locator(target('jezero')).click();
-        await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+        await tapTarget(page, 'jezero', `${width}x${height} ${lang}${hand ? ' hand control' : ''}`);
         await page.locator('.picker-plan').click();
         const action = page.locator('.picker-confirm');
         await action.waitFor();
@@ -675,7 +781,18 @@ test('planetarium shows the whole From / To route above Launch on narrow phones 
           const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
           const r = route.getBoundingClientRect();
           const inner = { top: r.top + route.clientTop, bottom: r.top + route.clientTop + route.clientHeight };
-          const bases = [...route.querySelectorAll('.picker-route-leg:not([hidden]) .picker-route-base')].map((e) => ({ text: e.textContent, ...box(e) }));
+          // A base name is inline text. Each of its lines is checked by its inline box: the glyphs' content area with half
+          // the leading above and below, so line-height tall and centred on it (CSS 2.1 §10.8.1). Engines size Noto Sans
+          // Myanmar's content area differently (20 px in Chromium, 28 px in WebKit at 320x568) but agree on that box,
+          // which is what the route's height is made of.
+          const lines = (e) => {
+            const lineHeight = parseFloat(getComputedStyle(e).lineHeight);
+            return [...e.getClientRects()].map((r) => {
+              const h = Number.isFinite(lineHeight) ? lineHeight : r.height, middle = (r.top + r.bottom) / 2;
+              return { top: middle - h / 2, bottom: middle + h / 2 };
+            });
+          };
+          const bases = [...route.querySelectorAll('.picker-route-leg:not([hidden]) .picker-route-base')].map((e) => ({ text: e.textContent, ...box(e), lines: lines(e) }));
           return { inner, bases, routeTop: route.scrollTop, cardTop: card.scrollTop, scroll: route.scrollHeight, client: route.clientHeight,
             route: box(route), confirm: box(document.querySelector('#destination-picker .picker-confirm')), card: box(card),
             back: box(document.querySelector('#destination-picker .picker-back')),
@@ -691,7 +808,7 @@ test('planetarium shows the whole From / To route above Launch on narrow phones 
         assert.equal(m.bases.length, 2, `${where}: both From and To legs are shown`);
         assert.equal(m.routeTop, 0, `${where}: the route must stay unscrolled`);
         for (const b of m.bases) {
-          assert.ok(b.y >= m.inner.top - 0.5 && b.y + b.h <= m.inner.bottom + 0.5,
+          assert.ok(b.lines.length > 0 && b.lines.every((l) => l.top >= m.inner.top - 0.5 && l.bottom <= m.inner.bottom + 0.5),
             `${where}: base name "${b.text}" must be fully visible in the route: ${JSON.stringify(m)}`);
         }
         assert.equal(m.cardTop, 0, `${where}: the card must stay unscrolled`);
@@ -718,8 +835,7 @@ test('planetarium shows the 👍 hold-to-launch hint and the whole route in 844x
         // Hand control as the tracker reports it once it runs (src/app/tracking.ts); no camera is used.
         await page.evaluate(() => { window.__app.state.status = { kind: 'tracking', delegate: 'GPU' }; });
         await frames(page, 4);
-        await page.locator(target('jezero')).click();
-        await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+        await tapTarget(page, 'jezero', `844x390 ${lang}${preview ? ' with preview' : ''}`);
         await page.locator('.picker-plan').click();
         await page.locator('.picker-confirm').waitFor();
         await showHand(page);
@@ -792,10 +908,9 @@ test('planetarium keeps dock CTAs apart while the short-landscape card overflows
     const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width, height, lang });
     try {
       await shown(page);
-      await page.locator(target('jezero')).click();
-      await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
-      await showPreview(page);
       const where = `${width}x${height} ${lang}`;
+      await tapTarget(page, 'jezero', where);
+      await showPreview(page);
       const problems = await check(page, `${where} select`, ['inspect', 'plan']);
       // A DOM click: with the bug, another CTA may sit on top of Plan and a pointer click would wait for it.
       await page.locator('#destination-picker .picker-plan').evaluate((el) => el.click());
@@ -859,13 +974,12 @@ test('planetarium gives a short landscape phone the whole side card, with or wit
     const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width, height, lang });
     try {
       await shown(page);
-      await page.locator(target('jezero')).click();
-      await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
-      // The header's loading row takes the card's height while it lasts (a Burmese card at 740x340 then hides 30px).
-      await loaded(page);
+      const where = `${width}x${height} ${lang}${preview ? ' with preview' : ''}`;
+      // tapTarget waits out the header's loading row first: it takes the card's height while it lasts (a Burmese card
+      // at 740x340 then hides 30px).
+      await tapTarget(page, 'jezero', where);
       if (preview) await showPreview(page);
       else await frames(page, 12);
-      const where = `${width}x${height} ${lang}${preview ? ' with preview' : ''}`;
       const problems = check(await measure(page), `${where} select`, ['inspect', 'plan'], rowScrolls);
       await page.locator('#destination-picker .picker-plan').evaluate((el) => el.click());
       await page.locator('#destination-picker .picker-confirm').waitFor();
@@ -888,8 +1002,7 @@ test('planetarium keeps Plan and Launch visible without scrolling in 844x390 lan
     const { context, page, errors } = await open(`/?flags=planetarium&base=tanegashima&lang=${lang}`, { width: 844, height: 390, lang });
     try {
       await shown(page);
-      await page.locator(target('jezero')).click();
-      await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+      await tapTarget(page, 'jezero', `844x390 ${lang}`);
       await frames(page, 4);
 
       const checkVisibleInCard = async (locator, label) => {
@@ -976,8 +1089,7 @@ test('Tanegashima switcher restores base controls and opens the existing 3D laun
     const worlds = nav.getByRole('button', { name: '惑星・衛星' });
     const port = nav.getByRole('button', { name: '種子島宇宙港' });
     assert.equal(await worlds.getAttribute('aria-pressed'), 'true');
-    await page.locator(target('jezero')).click();
-    await page.waitForFunction(() => window.__app.flow.preview === 'jezero');
+    await tapTarget(page, 'jezero', 'Tanegashima switcher');
     await port.click();
     await page.locator('#base-panel').waitFor();
     assert.equal(await port.getAttribute('aria-pressed'), 'true');
