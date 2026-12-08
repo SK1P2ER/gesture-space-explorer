@@ -32,7 +32,7 @@ Webカメラの前で手を動かして操作する、3D太陽系のWebアプリ
 - **本物の光のジェゼロ（v2.3）**：High・Ultraでは基地に実際の空からの太陽があり、影、空の映り込み、コードで生成した素材（布、波板、太陽電池、風上側の砂汚れ）で描きます。基地カードの **🌅 ゴールデンアワー** で次の日没前に移動し、地平線ビューで長い影を見られます。
 - **AstroLife 2126（v2.6、試験機能：`?flags=astrolife`）**：エクスプローラーを中心にした架空の宇宙旅行アプリです。4つの行き先を読み、種子島→ジェゼロを予約し（ニックネーム、出発便、客室）、チェックインするとQRコード付きの搭乗券がもらえます（QRはお土産リンク）。そして実際に飛びます：エクスプローラーが宇宙港で開き、日付は次の実在の地球–火星打ち上げウィンドウ（2127年3月）による出発日に移ります。ジェゼロに着陸すると、パスポートに旅のスタンプが押され、保存・共有できるポストカードが作れます。運賃・定期船・9日間の航行は架空で、画面にもそう表示されます。データはすべて端末内に残り、サーバーはありません。お土産リンクは搭乗券を`#`の後ろに載せるため、ブラウザがサーバーに送ることはありません。カメラはエクスプローラーを開くまで使いません。フラグがなければ、何もダウンロードされません。
 - **多言語対応**：アプリのUIと惑星の解説は**英語・ビルマ語・日本語**に対応しています（`L`キーで順に切り替え）。このREADMEは英語版と日本語版があります。
-- **テスト**：Vitestによる236件のテストがあります。実際のMediaPipeの記録データを再生するジェスチャー認識のテスト、実際の天文現象（春分・秋分、衝、近日点）と照合した惑星の位置、JPL Horizonsと照合した衛星・冥王星・ハレー彗星の位置、星図上の明るい星の位置、カメラの移動と構図、スケールの不変条件、惑星が要求しうるテクスチャファイルがすべて同梱されているかの確認を含みます。
+- **テスト**：1,400件以上のVitestユニットテストがあります。実際のMediaPipeの記録データを再生するジェスチャー認識のテスト、実際の天文現象（春分・秋分、衝、近日点）と照合した惑星の位置、JPL Horizonsと照合した衛星・冥王星・ハレー彗星の位置、星図上の明るい星の位置、カメラの移動と構図、スケールの不変条件、セキュリティ／CSPヘッダーの検証、惑星が要求しうるテクスチャファイルがすべて同梱されているかの確認に加え、ブラウザのsmoke・picker・planetariumスイートやC++／WASMのnative・physicsチェックを実行します（詳細は[docs/ci.md](docs/ci.md)を参照）。
 
 ## Before / After（v1.0 → v1.1）
 
@@ -67,23 +67,26 @@ v1.0ではすべてのテクスチャを最大768×384のサイズでプログ�
 
 **キーボード／マウス：** `←` `→` 惑星の切り替え（その後に冥王星、ハレー彗星） · `↑` `↓`／ホイール ズーム · ドラッグ 回転 · `Enter` 選択 · `Esc` 閉じる · `Space` 一時停止 · `[` `]` 時間の速さ · `B` 時間の逆行 · `N` 現在に戻る · `M` フォーカス中の惑星の衛星を順に表示 · 惑星や衛星をクリックしてそこへ移動 · `P` 写真 · `W` 透かしのオン／オフ · `T` 実際の大きさ（全体表示での拡大をオフ） · `G` 体重パネル · `V` 基地を訪問（基地では `←` `→` で行き先、`Enter` で発射。着陸中は矢印で誘導、`Enter` で自動着陸） · `O` ジェゼロの地平線ビュー（ドラッグで見回す） · `A` 常に自動着陸 · `J` パスポート · `L` 言語（英語 → ビルマ語 → 日本語） · `D` デバッグ表示 · `F` FPSカウンター（開発ビルド、または `?debug` 付きのとき）。マウスやタッチでは、タイムバーの速さスライダー（中央＝停止）、**今** ボタン、一時停止ボタンを使えます。
 
+**リンクとフラグ：** すべてのリンクパラメーターと試験的な `?flags=` の一覧は [docs/flags.md](docs/flags.md) にまとめています。
+
 ## クイックスタート
 
 必要なもの：Node.js **24.x**（`.node-version` を参照）、Webカメラ
 
 ```bash
-git clone <repo-url> hand-gesture
-cd hand-gesture
-npm ci            # postinstallでMediaPipeのWASMとモデルをpublic/にコピーします
+git clone <repo-url> gesture-space-explorer
+cd gesture-space-explorer
+npm ci            # postinstallでMediaPipeのWASM・モデルとDracoアセットをpublic/にコピーします
 npm run dev       # http://localhost:5173
 ```
 
 | コマンド | 内容 |
 |---|---|
 | `npm run dev` | 開発サーバー |
-| `npm run build` | 本番ビルド（`dist/`） |
+| `npm run build` | 本番ビルド（`dist/`、`postbuild`のプライバシーチェック付き） |
 | `npm run preview` | ビルドをローカルで確認 |
-| `npm test` | Vitest |
+| `npm run lint` | BiomeによるLintチェック |
+| `npm test` | Vitestユニットテスト |
 | `npm run typecheck` | TypeScriptの型チェック |
 | `npm run textures:build` | 元画像から `public/textures/` を作り直す（[テクスチャ](#テクスチャ)を参照） |
 
@@ -248,24 +251,26 @@ npm run textures:build   # 元画像を .texture-sources/（gitの管理対象�
 | Output Directory | `dist` |
 | Node.js Version | **24.x** |
 
-- **アセット：** Vercelのインストールキャッシュで `postinstall` が飛ばされても、`prebuild` でMediaPipeのWASMをコピーします。コピー用のスクリプトは、ファイルが見つからない場合やモデルのSHA-256が一致しない場合にエラーで終了するため、不完全なビルドが黙ってデプロイされることはありません。
+- **アセット：** Vercelのインストールキャッシュで `postinstall` が飛ばされても、`prebuild` でMediaPipeのWASM・モデルとDracoアセットをコピーし、宇宙港アセットを検証します。また `postbuild` で `dist/` にMediaPipeのテレメトリ送信先が含まれないことを確認します。コピー用のスクリプトは、ファイルが見つからない場合やモデルのSHA-256が一致しない場合にエラーで終了するため、不完全なビルドが黙ってデプロイされることはありません。
 - **バージョン管理：** WASMは**バージョン付きのパス**（`/mediapipe/<version>/wasm/`）に置くので、`immutable` でキャッシュできます。ハンドモデルはnpmパッケージに含まれないため `assets/models/` にコミットしており、インストールとビルドにネットワークは不要です。
-- **CI：** GitHub Actions（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）が、PRごとに型チェック・テスト・ビルドを実行します。
+- **CI：** GitHub Actions（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）が、Biome Lint・型チェック・ユニットテスト・本番ビルドに加え、`vercel.json` のCSPと外部通信ゼロを検証するブラウザテスト（smoke・picker・planetarium）や、変更範囲に応じたC++／WASMのnative・physicsジョブを実行します（詳細は[docs/ci.md](docs/ci.md)を参照）。
 
 `vercel.json` では次を設定しています。COOP／COEPヘッダーは不要です（`SharedArrayBuffer` を使っていないため）。iframeに埋め込む場合は `<iframe allow="camera">` が必要です。
 
-- `Permissions-Policy: camera=(self)`
-- バージョン付きのMediaPipeとモデルのファイルに `immutable` キャッシュ
-- ファイル名にバージョンを含まない `/textures/` に、1日のキャッシュとstale-while-revalidate
+- `Content-Security-Policy`（同一オリジンのみ通信許可）
+- `Permissions-Policy: camera=(self), microphone=()`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`
+- バージョン付きのMediaPipe・モデル・native WASM・フォントファイルに `immutable` キャッシュ
+- ファイル名にバージョンを含まない `/textures/`・`/spaceport/`・`/rocket/` に、1日のキャッシュとstale-while-revalidate
 
-プルリクエストごとにVercelの**プレビューURL**が発行され、`main` にマージすると本番環境にデプロイされます（CLIの場合は `npx vercel`、`npx vercel --prod`）。
+VercelのGit連携は接続していません（`docs/decisions.md` エントリ20）。PR作成でプレビューURLが自動発行されることはなく、`main` へのマージでも本番デプロイは走らないため、Vercel CLIから手動でデプロイします（プレビューは `vercel deploy`、本番は `vercel deploy --prod --skip-domain` でステージング検証してから `vercel promote <deployment>`）。
 
 **デプロイ後の確認項目：**
 
 - [ ] `.wasm` が `application/wasm`、ステータス200で配信されている
 - [ ] `/models/*.task` が404にならない
 - [ ] `/textures/2k/earth_day.jpg` が読み込める
-- [ ] レスポンスヘッダーに `Permissions-Policy` が含まれている
+- [ ] レスポンスヘッダーに `Content-Security-Policy`（および `Permissions-Policy`・`X-Content-Type-Options`・`Referrer-Policy`）が含まれている
+- [ ] 配信されている `handTracker-*.js` チャンクに `odml` の文字列が0件である
 - [ ] カメラを拒否するとキーボード操作に切り替わる
 - [ ] シークレットウィンドウ（キャッシュなし）で読み込み時間を計測する
 
@@ -281,8 +286,9 @@ npm run build && npm run preview
 
 - カメラの映像はブラウザ内で処理され、サーバーには送信されません。
 - 映像・画像・ランドマークのデータは保存しません。
+- MediaPipeに組み込まれている利用統計ロガーはビルド時に除去しており（[docs/decisions.md](docs/decisions.md) エントリ27）、Content-Security-Policy によって外部オリジンへの通信もブロックしています。
 - AstroLifeの予約・搭乗券・スタンプ（`?flags=astrolife`）もこのブラウザ内だけに保存され、パスポート画面からすべて削除できます。搭乗券のお土産リンクは、ニックネーム・アバター・便・客室を`#`の後ろに載せるため、共有した相手には届きますが、サーバーには届きません。
-- デバッグ用のレコーダーは、利用者が自分で開始した場合にだけ、ランドマークの数値（画像ではありません）を手元にダウンロードします。
+- デバッグ用のレコーダーや `?debug` 診断レポートも端末内で完結し、利用者が自分で開始・書き出ししたときだけ手元に保存・共有されます。
 
 ## クレジットとライセンス
 
