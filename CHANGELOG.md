@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 2.6.1 — Unreleased
+
+A privacy fix on top of 2.6.0, with no other changes.
+
+### Privacy
+
+- **2.6.0 and every earlier release sent usage metrics to Google.** MediaPipe's hand-tracking library (`@mediapipe/tasks-vision` 1.1.1, used by every release so far) has a built-in usage logger that can't be turned off. While hand tracking ran, it sent protobuf usage and latency metrics to `https://odml.pa.googleapis.com/v1/log` with MediaPipe's own built-in Google API key: about once a minute, and when tracking stopped. No camera frames, images or hand landmarks were included. Like any web request, it reached Google with the visitor's IP address.
+- **Fixed:** the build replaces that logger with one that does nothing (`scripts/mediapipe-privacy/`). A hash check refuses any other MediaPipe bundle, and the build fails if the endpoint appears anywhere in `dist/`. The installed package is not modified.
+- **Also:** the site now sends a Content-Security-Policy that allows connections only to the app itself, with `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+- The decision and its details: `docs/decisions.md`, entry 27, on `main`.
+
 ## 2.6.0 — 2026-10-31
 
 AstroLife 2126 behind `?flags=astrolife`, and the polish and upkeep prepared as 2.5.0. 2.5.0 was prepared but not released; its changes ship here.
