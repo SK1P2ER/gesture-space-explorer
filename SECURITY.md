@@ -32,8 +32,10 @@ user saves or shares it. Anything that breaks that is in scope, for example:
 - the app loading code or data from anywhere other than its own site (it serves its
   own hand-tracking model and textures, and makes no third-party requests);
 - links that make the app run script or show content it shouldn't (deep links:
-  `?body=`, `?base=`, `?date=`, `?lang=`, `?flags=`, `?debug`, `?reset`, and
-  AstroLife's souvenir links, `?flags=astrolife#souvenir=…`);
+  `?body=`, `?base=`, `?view=`, `?date=`, `?lang=`, `?site=`, `?flags=`,
+  `?debug`, `?reset`, `?previewModel=`, `?handDelegate=`, `?journeysim=`, and
+  AstroLife's souvenir links, `?flags=astrolife#souvenir=…`; all listed in
+  `docs/flags.md`);
 - what it keeps in the browser (`localStorage`: settings, passport, weight, Build
   layouts, AstroLife's bookings) leaking to other sites;
 - the deployment's own headers, such as the camera `Permissions-Policy`.
