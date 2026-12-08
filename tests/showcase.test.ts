@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { onSphere } from '../src/data/baseLayout';
 import { JEZERO } from '../src/data/baseLayouts/jezero';
+import { TRANQUILITY } from '../src/data/baseLayouts/tranquility';
+import { HorizonSky } from '../src/scene/baseKit/horizon';
 import { Showcase, type KitQuality } from '../src/scene/baseKit/showcase';
 
 const R = 1.574 / 0.28; // Mars' radius in base units
@@ -58,8 +60,39 @@ describe('the Jezero showcase', () => {
     expect(color.getW(0)).toBe(1);
     expect(color.getW(color.count - 1)).toBe(0); // rim: invisible, so no edge
     expect(s.terrain.visible).toBe(false); // until the planet's texture is in
+    expect(s.terrain.material.depthWrite).toBe(false);
     s.syncMap(new THREE.Texture());
     expect(s.terrain.visible).toBe(true);
+
+    const tint = 0xf2e4c8;
+    const tinted = new Showcase(TRANQUILITY, { quality: 'low', R: 1 / 0.22, site: { ...site, scale: 0.22 }, world: 'europa', tint });
+    expect(tinted.terrain.material.color.getHex()).toBe(tint);
+    tinted.dispose();
+
+    const sky = new HorizonSky(() => [0.5, 0.5], 'europa', tint);
+    const plain = sky.group.getObjectByName('horizon:plain') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+    expect(plain.material.color.getHex()).toBe(tint);
+    sky.dispose();
+  });
+
+  it('keeps every outer terrain rim chord above the curved planet surface on Low and High', () => {
+    for (const [layout, radius] of [[TRANQUILITY, 1 / 0.22], [JEZERO, R]] as const) {
+      for (const quality of ['low', 'high'] as const) {
+        const s = new Showcase(layout, { quality, R: radius, site: { ...site, scale: 1 / radius } });
+        const pos = s.terrain.geometry.getAttribute('position');
+        const segments = quality === 'high' ? 48 : 24;
+        const rimStart = pos.count - segments;
+        for (let j = 0; j < segments; j++) {
+          const i0 = rimStart + j;
+          const i1 = rimStart + ((j + 1) % segments);
+          const mx = (pos.getX(i0) + pos.getX(i1)) / 2;
+          const my = (pos.getY(i0) + pos.getY(i1)) / 2;
+          const mz = (pos.getZ(i0) + pos.getZ(i1)) / 2;
+          expect(Math.hypot(mx, my + radius, mz)).toBeGreaterThan(radius);
+        }
+        s.dispose();
+      }
+    }
   });
 
   it('frees every geometry and material it made, but not the planet’s texture', () => {

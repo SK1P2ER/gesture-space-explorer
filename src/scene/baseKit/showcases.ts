@@ -141,13 +141,14 @@ export class Showcases {
         const R = flat ? FLAT_R : 1 / g.scale.x;
         const world = WORLDS[id];
         const airless = world === 'moon' || world === 'europa';
-        const showcase = new Showcase(layout, { quality, R, site, textureSize: this.textureSize, operations: operationsEnabled, world });
+        const tint = (node.body.mesh.material as THREE.MeshStandardMaterial).color;
+        const showcase = new Showcase(layout, { quality, R, site, textureSize: this.textureSize, operations: operationsEnabled, world, tint });
         g.add(showcase.group);
         const landing = new LandingPad(quality);
         g.add(landing.group);
         const build = new BuildView(R);
         g.add(build.group);
-        const sky = flat ? new HorizonSky((x, z) => siteUv(site, x, z), world) : null;
+        const sky = flat ? new HorizonSky((x, z) => siteUv(site, x, z), world, tint) : null;
         if (sky) g.add(sky.group);
         const light = new BaseLighting(g, this.lighting, layout.terrainRadius, airless, world === 'titan');
         showcase.setEnvironment(light.envMap);
