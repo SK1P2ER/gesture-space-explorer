@@ -7,12 +7,11 @@ import type { CameraRig } from '../scene/cameraRig';
 import type { BodyNode } from '../planets/planet';
 import { OUTER_STATION_POSES, isOuterStation } from '../data/baseLayouts/outerStations';
 import { LAYOUTS } from '../scene/baseKit/showcases';
-import { setBaseLayer } from '../scene/baseKit/baseLighting';
 import { padFrame, type BaseNode } from '../scene/bases';
+import { MissionRocket } from '../scene/missionRocket';
 import { WarpStreaks } from '../scene/rocket';
-import { Rocket, SEPARATE_AT, type RocketOptions } from '../scene/rocketKit';
-import { DUST_PUFFS, PadDust } from '../scene/padDust';
-import { atmosphereOf, dustFor, type Atmosphere } from '../data/atmosphere';
+import { SEPARATE_AT, type RocketOptions } from '../scene/rocketKit';
+import { atmosphereOf, type Atmosphere } from '../data/atmosphere';
 import type { SimClock } from '../sim/clock';
 import { dockingParams, startDocking, stepDocking, STEER_RANGE, type DockingParams, type DockingState } from '../sim/docking';
 import type { LandingContext } from '../sim/landingReplay';
@@ -178,14 +177,11 @@ export class Mission {
   lastJezeroTrip: JezeroTripSummary | null = null;
   /** The docking mini-game, while in Docking. */
   dock: { state: DockingState; params: DockingParams; steer: { x: number; y: number } | null; auto: boolean; startAlt: number; misses: number; settle: number; legT: number; fromId?: string } | null = null;
-  /** The rocket (v2.2): built the first time it's needed, freed when you leave the bases and trips. */
-  private kit: { rocket: Rocket; key: string; dust: PadDust; layers?: string } | null = null;
+  /** The rocket + pad-dust lifecycle (scene/missionRocket.ts): built lazily on first use, freed off-base. */
+  private readonly vehicle: MissionRocket;
   /** A full stack (booster attached), or the lander alone after a separation. Kept here: the rocket itself may be freed and rebuilt. */
   private stacked = true;
   get vehicleStacked(){return this.stacked;}
-  private night = 0;
-  /** The pad the dust is on (it settles there after the engines stop). */
-  private dustPad: BaseNode | null = null;
   readonly warp = new WarpStreaks();
   /** The clock's speed before you came down to a base: bases run in real time, so they don't spin away. */
   private savedRate: number | null = null;
@@ -244,42 +240,18 @@ export class Mission {
   lastLanding: LandingContext | null = null;
 
   constructor(private readonly d: MissionDeps) {
+    this.vehicle = new MissionRocket(d.scene, () => d.rocketOptions());
     d.scene.add(this.warp.lines);
   }
 
   /** The rocket's scene object (built on first use, at the current quality). */
   get rocket(): THREE.Group {
-    if (!this.kit) this.buildRocket();
-    return this.kit!.rocket.group;
-  }
-
-  /** Once a frame: rebuild if the quality changed (the options are compared here, not on every read). */
-  private checkRocket() {
-    if (this.kit && this.kit.key !== JSON.stringify(this.d.rocketOptions())) this.freeRocket();
-  }
-
-  private buildRocket() {
-    const opts = this.d.rocketOptions();
-    const key = JSON.stringify(opts);
-    {
-      const rocket = new Rocket(opts);
-      if (!this.stacked) rocket.separate(true); // the booster is long gone: a lander
-      const dust = new PadDust(opts.quality === 'low' ? DUST_PUFFS.few : DUST_PUFFS.full);
-      this.d.scene.add(rocket.group, dust.mesh);
-      this.kit = { rocket, key, dust };
-    }
-  }
-
-  private freeRocket() {
-    this.kit?.rocket.dispose();
-    this.kit?.dust.dispose();
-    this.kit = null;
+    return this.vehicle.group(this.stacked);
   }
 
   /** Windows glow after dark; sunlit paint and dust dim. */
   setRocketNight(night: number) {
-    this.night = night;
-    this.kit?.rocket.setNight(night, this.rocketOnBaseLayer);
+    this.vehicle.setNight(night, this.rocketOnBaseLayer);
   }
 
   /**
@@ -293,7 +265,7 @@ export class Mission {
 
   /** The rocket and its dust, as scene branches (the base pass draws only what it needs). */
   baseRoots(): THREE.Object3D[] {
-    return this.kit ? [this.kit.rocket.group, this.kit.dust.mesh] : [];
+    return this.vehicle.roots();
   }
 
   /** A showcase base has its own Sun, pass and shadows (High, Ultra; Low: off). Set by main from the quality. */
@@ -301,16 +273,16 @@ export class Mission {
 
   /** Engines at this level, in this air (whichever stage is firing; steady with reduced motion). */
   private thrust(level: number, air: Atmosphere) {
-    this.kit?.rocket.setThrust(level, this.seconds, air, this.d.reducedMotion());
+    this.vehicle.setThrust(level, this.seconds, air, this.d.reducedMotion());
   }
 
   /** The rocket's numbers, if it exists (for tests and the budget). */
   rocketStats() {
-    return this.kit?.rocket.stats() ?? null;
+    return this.vehicle.stats();
   }
 
   private legs(deploy: number) {
-    this.kit?.rocket.setLegs(deploy);
+    this.vehicle.setLegs(deploy);
   }
 
   node(baseId: string) {
@@ -339,7 +311,7 @@ export class Mission {
     if (this.destination === b) this.destination = null;
     this.stampPassport(b);
     this.stacked = true;
-    this.kit?.rocket.restack();
+    this.vehicle.restack();
     state.selected = null;
     if (this.savedRate === null && !clock.paused) {
       this.savedRate = clock.rate;
@@ -390,7 +362,7 @@ export class Mission {
     this.base=this.node(snapshot.baseId);this.destination=snapshot.destinationId?this.node(snapshot.destinationId):null;
     state.lang=snapshot.lang;state.selected=null;clock.jumpTo(snapshot.time);
     if(!clock.paused){this.savedRate=clock.rate;clock.setRate(1);}
-    this.stacked=snapshot.stacked;this.checkRocket();if(!this.kit)this.buildRocket();
+    this.stacked=snapshot.stacked;this.vehicle.sync();this.vehicle.group(this.stacked);
     this.lastTripFuel=snapshot.fuel;
     const from = snapshot.phase === 'travel' ? snapshot.trip?.fromId : snapshot.dock?.fromId;
     const to = snapshot.phase === 'travel' ? snapshot.trip?.toId : snapshot.baseId;
@@ -398,7 +370,7 @@ export class Mission {
     this.lunarTrip = snapshot.lunarTrip ?? (from === 'cape' && to === 'tranquility' ? startLunarTrip() : null);
     this.jezeroTrip = snapshot.jezeroTrip ?? (to === 'jezero' || (from === 'jezero' && to === 'cape')
       ? startJezeroTrip(from === 'cape' && to === 'jezero') : null);
-    if(this.stacked)this.kit!.rocket.restack();else{this.kit!.rocket.separate(true);this.kit!.rocket.setLander(true);}
+    if(this.stacked)this.vehicle.restack();else{this.vehicle.separate(true);this.vehicle.setLander(true);}
     this.frameBase(this.base);
     if (snapshot.phase === 'base' && snapshot.baseId === 'jezero' && snapshot.lastLandmarkId !== undefined) {
       this.openJezeroExplore(snapshot.lastLandmarkId);
@@ -988,21 +960,16 @@ export class Mission {
     this.seconds += dt;
     const mode = this.d.modes.mode;
     const shown = mode === 'baseView' || mode === 'launch' || mode === 'travel' || mode === 'docking' || mode === 'build';
-    if (!shown) this.freeRocket(); // nothing to show it in: free it (rebuilt when needed)
+    if (!shown) this.vehicle.free(); // nothing to show it in: free it (rebuilt when needed)
     else {
-      this.checkRocket();
+      this.vehicle.sync();
       this.rocket.visible = true;
-      this.kit!.rocket.update(dt);
+      this.vehicle.update(dt);
       // The rocket and its pad dust: in the base pass at a showcase base (lit by its Sun, sorted with its glass), else with the planets.
       const onBase = this.rocketOnBaseLayer;
-      const dustOnBase = this.baseShadows && !!this.dustPad && !!LAYOUTS[this.dustPad.base.id] && this.d.modes.mode !== 'travel';
-      const key = `${onBase}|${dustOnBase}|${this.baseShadows}|${this.stacked}`;
-      if (this.kit!.layers !== key) {
-        setBaseLayer(this.kit!.rocket.group, onBase);
-        this.kit!.rocket.setShadows(onBase && this.baseShadows);
-        setBaseLayer(this.kit!.dust.mesh, dustOnBase);
-        this.kit!.layers = key;
-      }
+      const dustPad = this.vehicle.dustPad;
+      const dustOnBase = this.baseShadows && !!dustPad && !!LAYOUTS[dustPad.base.id] && this.d.modes.mode !== 'travel';
+      this.vehicle.setLayers(onBase, dustOnBase, this.baseShadows, this.stacked);
       this.updateDust(dt, camera);
     }
 
@@ -1030,7 +997,7 @@ export class Mission {
     this.rocket.position.copy(pad.center).addScaledVector(pad.normal, pad.size * 0.02);
     this.rocket.quaternion.setFromUnitVectors(UP, pad.normal);
     this.rocket.scale.setScalar(pad.size * 0.5 * (this.horizon ? 0.3 : 1)); // from the ground it would tower over the base
-    this.kit!.rocket.setLander(!this.stacked);
+    this.vehicle.setLander(!this.stacked);
     this.thrust(mode === 'launch' ? 0.25 : 0, atmosphereOf(this.base.base.body));
     this.legs(this.stacked ? 0 : 1); // a stack stands on the booster; the lander on its legs
     const side = new THREE.Vector3().crossVectors(UP, pad.normal);
@@ -1149,7 +1116,7 @@ export class Mission {
     const lean = new THREE.Vector3().copy(n).addScaledVector(right, s.vx * 0.12).addScaledVector(toward, s.vz * 0.12).normalize();
     this.rocket.quaternion.setFromUnitVectors(UP, lean);
     this.rocket.scale.setScalar(pad.size * 0.5);
-    this.kit!.rocket.setLander(!this.stacked);
+    this.vehicle.setLander(!this.stacked);
     this.thrust(s.outcome ? 0 : 0.6, atmosphereOf(this.base!.base.body));
     this.dockCamera(camera, pad.center, n, toward, s.alt * unit, pad.size, dt);
     return 'chase';
@@ -1180,21 +1147,20 @@ export class Mission {
   private updateDust(dt: number, camera: THREE.Camera) {
     const mode = this.d.modes.mode;
     let emit = 0;
+    let activePad: BaseNode | null = null;
     if (mode === 'launch' && this.countdown && this.base) {
       emit = this.countdown.count === 1 ? 1 : this.countdown.count === 2 ? 0.25 : 0;
-      this.dustPad = this.base;
+      activePad = this.base;
     } else if (mode === 'travel' && this.trip) {
       emit = Math.max(0, 1 - this.trip.elapsed / 2.5);
-      this.dustPad = this.trip.from;
+      activePad = this.trip.from;
     } else if (mode === 'docking' && this.dock && this.base) {
       const progress = 1 - this.dock.state.alt / this.dock.startAlt;
       emit = this.dock.state.outcome ? 0.5 * (this.dock.settle / 0.8) : THREE.MathUtils.smoothstep(progress, DUST_FROM, 0.97);
-      this.dustPad = this.base;
+      activePad = this.base;
     }
     if (this.d.reducedMotion()) emit = 0;
-    const pad = this.dustPad;
-    const dust = pad ? dustFor(pad.base.body) : { amount: 0, color: 0 };
-    this.kit!.dust.update(dt, pad ? padFrame(pad) : null, camera, emit, dust.amount, dust.color, this.night);
+    this.vehicle.updateDust(dt, camera, emit, activePad);
   }
 
   /** Travel: the rocket along the arc, the chase camera behind it, the warp streaks. */
@@ -1202,14 +1168,13 @@ export class Mission {
     const trip = this.trip!;
     trip.elapsed += dt;
     const fraction = trip.elapsed / trip.seconds;
-    const rocket = this.kit!.rocket;
     // Booster separation partway out; the upper stage flies on (and will land on its own legs).
     if (this.stacked && fraction >= SEPARATE_AT) {
       this.stacked = false;
-      rocket.separate(this.d.reducedMotion());
+      this.vehicle.separate(this.d.reducedMotion());
       if (!this.d.reducedMotion()) trip.lookBack = 0; // a look back at the booster falling away
     }
-    rocket.setLander(trip.lander);
+    this.vehicle.setLander(trip.lander);
     this.legs(trip.lander ? Math.max(0, 1 - trip.elapsed) : 0); // a lander folds its legs in the first second
     const arc = this.arc(trip);
     const u = flightProgress(fraction);
@@ -1243,7 +1208,7 @@ export class Mission {
       const w = lookBackWeight(trip.lookBack);
       if (trip.lookBack >= LOOK_BACK_SECONDS) trip.lookBack = null;
       else if (w > 0) {
-        const booster = rocket.booster.getWorldPosition(new THREE.Vector3());
+        const booster = this.vehicle.boosterWorldPosition(new THREE.Vector3());
         const side = new THREE.Vector3().crossVectors(dir, up).normalize();
         const eye = pos.clone().addScaledVector(side, back * 0.55).addScaledVector(dir, back * 0.2).addScaledVector(up, back * 0.15);
         for (const node of [trip.from, trip.to]) keepAbove(eye, node.body.mesh.getWorldPosition(new THREE.Vector3()), node.body.body.radius * node.body.tilt.scale.x * 1.06);
