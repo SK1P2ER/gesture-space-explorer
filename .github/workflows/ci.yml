@@ -14,13 +14,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Scope heavy C++/WASM/Windows jobs on pull requests while always running everything
-  # on pushes to main/hotfix branches. Fails open (runs all) if the diff cannot be read.
+  # Scope heavy C++/WASM/Windows and browser jobs on pull requests while always running
+  # everything on pushes to main/hotfix branches. Fails open (runs all) if the diff cannot be read.
   changes:
-    name: changes (scope heavy C++ jobs)
+    name: changes (scope heavy CI jobs)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      browser: ${{ steps.filter.outputs.browser }}
       native: ${{ steps.filter.outputs.native }}
       physics: ${{ steps.filter.outputs.physics }}
     steps:
@@ -33,19 +34,30 @@ jobs:
         shell: bash
         run: |
           if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "browser=true" >> "$GITHUB_OUTPUT"
             echo "native=true" >> "$GITHUB_OUTPUT"
             echo "physics=true" >> "$GITHUB_OUTPUT"
-            echo "Event ${{ github.event_name }}: running all native and physics jobs."
+            echo "Event ${{ github.event_name }}: running all browser, native, and physics jobs."
             exit 0
           fi
           if ! CHANGED="$(git diff --name-only HEAD^1 HEAD 2>/dev/null)"; then
+            echo "browser=true" >> "$GITHUB_OUTPUT"
             echo "native=true" >> "$GITHUB_OUTPUT"
             echo "physics=true" >> "$GITHUB_OUTPUT"
-            echo "Could not compute PR diff: falling back to running all native and physics jobs."
+            echo "Could not compute PR diff: falling back to running all jobs."
             exit 0
           fi
           echo "Changed files:"
           echo "$CHANGED"
+          # Skip the 7 Chromium runners only when every changed file is strictly non-browser
+          # (docs, licenses, standalone C++/CMake physics/native sources). Shipped binaries
+          # like public/native/*.wasm, any src/** change, and ci.yml always run browser suites.
+          NON_BROWSER_RE='^(docs/|[^/]+\.md$|LICENSE($|-)|\.github/workflows/nightly-browsers\.yml$|physics/|scripts/build-physics\.mjs$|tests/physics(Wasm|Cmake)\.(integration|lifecycle)\.mjs$|native/|scripts/build-native\.mjs$)'
+          if [ -n "$CHANGED" ] && ! printf '%s\n' "$CHANGED" | grep -Eqv "$NON_BROWSER_RE"; then
+            echo "browser=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "browser=true" >> "$GITHUB_OUTPUT"
+          fi
           if echo "$CHANGED" | grep -Eq '^(native/|public/native/|src/native/|scripts/build-native\.mjs|tests/(nativeNormalMap|normalMapAsync)\.test\.ts|\.github/workflows/ci\.yml$|package\.json$|\.node-version$)'; then
             echo "native=true" >> "$GITHUB_OUTPUT"
           else
@@ -85,7 +97,8 @@ jobs:
   # the count, edit both lists below and the `n` in SMOKE_SHARD.
   smoke-shard:
     name: smoke ${{ matrix.shard }}/2 (browser, production build)
-    needs: check
+    needs: [changes, check]
+    if: needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -122,21 +135,29 @@ jobs:
         env:
           CAMERA_LIFECYCLE_ONLY: '^a really hidden tab holds no live camera track'
 
-  # One stable check name over every shard (fails unless all of them passed), for branch protection.
+  # One stable check name over every shard (passes when skipped on non-browser PRs,
+  # fails if check/changes or any required shard fails), for branch protection.
   smoke:
     name: smoke (browser, production build)
-    needs: smoke-shard
+    needs: [changes, check, smoke-shard]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - run: |
-          echo "smoke shards: ${{ needs.smoke-shard.result }}"
-          test "${{ needs.smoke-shard.result }}" = success
+          echo "changes: ${{ needs.changes.result }}, check: ${{ needs.check.result }}, browser: ${{ needs.changes.outputs.browser }}, smoke shards: ${{ needs.smoke-shard.result }}"
+          test "${{ needs.changes.result }}" = success
+          test "${{ needs.check.result }}" = success
+          if [ "${{ needs.changes.outputs.browser }}" = "true" ]; then
+            test "${{ needs.smoke-shard.result }}" = success
+          else
+            test "${{ needs.smoke-shard.result }}" = skipped
+          fi
 
   planetarium:
     name: planetarium (browser, targeted studio suite)
-    needs: check
+    needs: [changes, check]
+    if: needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -189,7 +210,8 @@ jobs:
   # edit the list below and the `n` in DP_SHARD.
   destination-picker-shard:
     name: destination-picker ${{ matrix.shard }}/4 (browser, picker suite)
-    needs: check
+    needs: [changes, check]
+    if: needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -227,17 +249,24 @@ jobs:
         env:
           DP_SHARD: ${{ matrix.shard }}/4
 
-  # One stable check name over every shard (fails unless all of them passed), for branch protection.
+  # One stable check name over every shard (passes when skipped on non-browser PRs,
+  # fails if check/changes or any required shard fails), for branch protection.
   destination-picker:
     name: destination-picker (browser, picker suite)
-    needs: destination-picker-shard
+    needs: [changes, check, destination-picker-shard]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - run: |
-          echo "destination-picker shards: ${{ needs.destination-picker-shard.result }}"
-          test "${{ needs.destination-picker-shard.result }}" = success
+          echo "changes: ${{ needs.changes.result }}, check: ${{ needs.check.result }}, browser: ${{ needs.changes.outputs.browser }}, destination-picker shards: ${{ needs.destination-picker-shard.result }}"
+          test "${{ needs.changes.result }}" = success
+          test "${{ needs.check.result }}" = success
+          if [ "${{ needs.changes.outputs.browser }}" = "true" ]; then
+            test "${{ needs.destination-picker-shard.result }}" = success
+          else
+            test "${{ needs.destination-picker-shard.result }}" = skipped
+          fi
 
   normal-map-wasm:
     name: native (rebuild normal-map WASM)
