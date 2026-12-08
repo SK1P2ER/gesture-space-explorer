@@ -5,7 +5,7 @@ import type { Intent } from '../intents';
 import { nextInSystem } from '../navigation';
 import type { CameraRig } from '../scene/cameraRig';
 import type { BodyNode } from '../planets/planet';
-import { OUTER_STATION_POSES, isOuterStation } from '../data/baseLayouts/outerStations';
+import { isOuterStation } from '../data/baseLayouts/outerStations';
 import { LAYOUTS } from '../scene/baseKit/showcases';
 import { padFrame, type BaseNode } from '../scene/bases';
 import { MissionRocket } from '../scene/missionRocket';
@@ -27,8 +27,10 @@ import type { AppState } from './state';
 import type {MissionCheckpoint} from './checkpoint';
 import { completeLunarTrip, readLunarTrips, startLunarTrip, type LunarTrip, type LunarTripSummary } from './lunarTrip';
 import type { MoonObservationId } from './moonObservations';
-import { TRANQUILITY_OBSERVATION_POSE, TRANQUILITY_PAD_POSE } from '../data/baseLayouts/tranquility';
-import { clearDistance, distanceRange, FULL_VIEW, isLandmarkId, landmarkPose, lookTurn, type ClearView, type LandmarkId } from './jezeroLandmarks';
+import type { ClearView, LandmarkId } from './jezeroLandmarks';
+import { ExploreCamera, type HorizonState } from './exploreCamera';
+
+export type { HorizonState };
 
 export interface MissionDeps {
   state: AppState;
@@ -62,9 +64,6 @@ export interface MissionDeps {
    */
   exploreClear?: () => ClearView;
 }
-
-/** An Explore (horizon view) pose: the eye orbits `centre` (base frame; the base origin unless a landmark is framed). */
-export interface HorizonState { yaw: number; pitch: number; distance: number; centre: THREE.Vector3; /** The eye above the ground (standing: 0.055). */ height: number }
 
 /** How the camera is driven this frame: the rig, aimed at a point; or by the mission itself (the chase view). */
 export type CameraControl = { target: THREE.Vector3 } | 'chase' | null;
@@ -167,12 +166,7 @@ export class Mission {
   get onLunarTrip() { return this.lunarTrip !== null; }
   lunarTrips = readLunarTrips(storage);
   lastLunarTrip: LunarTripSummary | null = null;
-  private moonObservationId: MoonObservationId | null = null;
-  private moonObservationFrame: { width: number; height: number; view: ClearView } | null = null;
-  private readonly moonEarth = new THREE.Vector3();
-  private readonly moonCentre = new THREE.Vector3();
-  private readonly moonOrientation = new THREE.Quaternion();
-  get moonObservation() { return this.moonObservationId; }
+  get moonObservation() { return this.explore.moonObservation; }
   jezeroTrips = readJezeroTrips(storage);
   lastJezeroTrip: JezeroTripSummary | null = null;
   /** The docking mini-game, while in Docking. */
@@ -198,38 +192,24 @@ export class Mission {
     camera.position.copy(pad.center).addScaledVector(direction,pad.size*this.japanDistance);camera.up.copy(pad.normal);camera.lookAt(pad.center);camera.updateMatrixWorld();
     this.d.rig.adopt(camera.position,pad.center);
   }
+  /** Explore (horizon) camera framing and pose state (app/exploreCamera.ts). */
+  private readonly explore: ExploreCamera;
   /** The horizon view (showcase bases): standing on the ground, looking along it. Yaw turns round the base. */
-  horizon: HorizonState | null = null;
-  /** Explore's framed Jezero landmark (null: none), and the Explore pose saved at the first one of the session. */
-  private landmarkId: LandmarkId | null = null;
-  private landmarkReturn: HorizonState | null = null;
-  private pendingLandmark: LandmarkId | null = null;
-  /**
-   * The framed landmark's clear band, measured once when it was framed and again only when the viewport changes shape
-   * (aspect): the card's own changes (a preset's Restore, the hint going, the list folding) never swing the view.
-   * `fit` is the distance that framed it for this band (a resize scales the user's distance by the new fit).
-   */
-  private landmarkFrame: { view: ClearView; aspect: number; fit: number } | null = null;
+  get horizon(): HorizonState | null { return this.explore.horizon; }
+  set horizon(value: HorizonState | null) { this.explore.horizon = value; }
   /** The stored clear band a framed landmark is centred in (for tests), or null. */
-  get landmarkBand(): ClearView | null { return this.landmarkFrame ? { ...this.landmarkFrame.view } : null; }
+  get landmarkBand(): ClearView | null { return this.explore.landmarkBand; }
   /** The landmark framed in Explore, if any (camera only: the clock is never touched). */
-  get landmark(): LandmarkId | null { return this.landmarkId; }
+  get landmark(): LandmarkId | null { return this.explore.landmark; }
   /** Back to overview has a pose to return to (saved at the session's first landmark). */
-  get landmarkCanReturn() { return this.landmarkReturn !== null; }
+  get landmarkCanReturn() { return this.explore.landmarkCanReturn; }
   /** The pose Back to overview returns to (a copy), or null. */
-  get landmarkReturnPose(): { yaw: number; pitch: number; distance: number; centre: [number, number, number]; height: number } | null {
-    const r = this.landmarkReturn;
-    return r ? { yaw: r.yaw, pitch: r.pitch, distance: r.distance, centre: [r.centre.x, r.centre.y, r.centre.z], height: r.height } : null;
-  }
-  /** Where Explore's look point is heading this frame (base frame), as horizonEye is for the eye. */
-  private readonly horizonLook = new THREE.Vector3();
+  get landmarkReturnPose() { return this.explore.landmarkReturnPose; }
   /** Looks taken in the horizon view (drag, wheel, keys, the open hand): the explore hint goes after the first. */
-  horizonLooks = 0;
+  get horizonLooks() { return this.explore.looks; }
+  set horizonLooks(value: number) { this.explore.looks = value; }
   /** Where the horizon view's eye stands, in the base's frame (for the sky dome). */
-  readonly horizonEye = new THREE.Vector3();
-  private savedClip: { near: number; far: number } | null = null;
-  /** The horizon camera's eye and look point, in the base's frame (eased there, so it rides along with the ground). */
-  private horizonCam: { eye: THREE.Vector3; look: THREE.Vector3 } | null = null;
+  get horizonEye(): THREE.Vector3 { return this.explore.eye; }
   /** Build mode: where the camera looks on the ground (base units; drag pans), and how much it frames (set by main for the screen). */
   readonly buildPan = new THREE.Vector2();
   buildFrame = 1.2;
@@ -241,6 +221,39 @@ export class Mission {
 
   constructor(private readonly d: MissionDeps) {
     this.vehicle = new MissionRocket(d.scene, () => d.rocketOptions());
+    this.explore = new ExploreCamera({
+      camera: d.rig.camera,
+      reducedMotion: () => d.reducedMotion(),
+      exploreClear: d.exploreClear,
+      earthNode: () => this.node('cape'),
+      onExit: (base) => {
+        this.d.rig.adopt(this.d.rig.camera.position, padFrame(base).center);
+        this.frameBase(base);
+      },
+      onEnter: (baseId) => {
+        if (baseId === 'tranquility' && this.lunarTrip && !this.lunarTrip.observed) {
+          this.lunarTrip = { ...this.lunarTrip, observed: true };
+        }
+      },
+      onLandmark: (id) => {
+        this.jezeroTrip ??= startJezeroTrip(false);
+        if (!this.jezeroTrip.landmarks.includes(id)) {
+          this.jezeroTrip = { ...this.jezeroTrip, landmarks: [...this.jezeroTrip.landmarks, id] };
+        }
+        const { state } = this.d;
+        if (!state.jezeroVisits.includes(id)) {
+          const { visited, completedAt } = writeJezeroVisits([...state.jezeroVisits, id]);
+          state.jezeroVisits = visited;
+          state.jezeroCompletedAt = completedAt;
+        }
+      },
+      onMoonObservation: (id) => {
+        if (this.lunarTrip) {
+          const observations = this.lunarTrip.observations ?? [];
+          if (!observations.includes(id)) this.lunarTrip = { ...this.lunarTrip, observations: [...observations, id] };
+        }
+      },
+    });
     d.scene.add(this.warp.lines);
   }
 
@@ -336,7 +349,7 @@ export class Mission {
     }
     if (modes.mode === 'baseView' && snapshot.baseId === 'tranquility' && this.horizon) {
       snapshot.lunarExplore = true;
-      if (this.moonObservationId) snapshot.moonObservation = this.moonObservationId;
+      if (this.moonObservation) snapshot.moonObservation = this.moonObservation;
     }
     if(modes.mode==='travel'&&this.trip) {
       const t=this.trip;snapshot.phase='travel';
@@ -344,7 +357,7 @@ export class Mission {
     }else if(modes.mode==='docking'&&this.dock) {
       const d=this.dock;snapshot.phase='docking';snapshot.dock={state:{...d.state},auto:d.auto,misses:d.misses,settle:d.settle,legT:d.legT,fromId:d.fromId};
     } else if (modes.mode === 'baseView' && this.base.base.id === 'jezero' && this.horizon) {
-      snapshot.lastLandmarkId = this.pendingLandmark ?? this.landmarkId;
+      snapshot.lastLandmarkId = this.explore.checkpointLandmark;
     }
     if(modes.mode==='baseView'&&this.horizon&&isOuterStation(this.base.base.id))snapshot.outpostExplore=true;
     return snapshot;
@@ -390,30 +403,15 @@ export class Mission {
   }
 
   openMoonExplore(id: MoonObservationId | null = null) {
-    if (this.base?.base.id !== 'tranquility' || this.d.modes.mode !== 'baseView') return false;
-    if (!this.horizon) this.toggleHorizon();
-    if (id) this.frameMoonObservation(id);
-    return !!this.horizon;
+    return this.explore.openMoon(this.base, this.d.modes.mode === 'baseView', id);
   }
 
   private frameMoonObservation(id: MoonObservationId) {
-    const h = this.horizon;
-    if (!h || this.base?.base.id !== 'tranquility') return;
-    const { centre, ...pose } = id === 'pad' ? TRANQUILITY_PAD_POSE : TRANQUILITY_OBSERVATION_POSE;
-    Object.assign(h, pose);
-    h.centre.set(centre[0], centre[1], centre[2]);
-    this.moonObservationId = id;
-    this.moonObservationFrame = null;
-    if (this.lunarTrip) {
-      const observations = this.lunarTrip.observations ?? [];
-      if (!observations.includes(id)) this.lunarTrip = { ...this.lunarTrip, observations: [...observations, id] };
-    }
+    this.explore.frameMoonObservation(this.base, id);
   }
 
   fitMoonObservation(width: number, height: number) {
-    const frame = this.moonObservationFrame;
-    if (!this.moonObservationId || (frame?.width === width && frame.height === height)) return;
-    this.moonObservationFrame = { width, height, view: this.d.exploreClear?.() ?? FULL_VIEW };
+    this.explore.fitMoonObservation(width, height);
   }
 
   /** Back up to orbit around the base's body. */
@@ -426,27 +424,7 @@ export class Mission {
 
   /** O or the 🌄 button at a showcase base: down to the ground and back. */
   toggleHorizon() {
-    if (this.horizon) return this.exitHorizon();
-    if (!this.base || !LAYOUTS[this.base.base.id] || this.d.modes.mode !== 'baseView') return;
-    const id = this.base.base.id;
-    const pose = id === 'tranquility' ? TRANQUILITY_OBSERVATION_POSE :
-      isOuterStation(id) ? OUTER_STATION_POSES[id] :
-        { yaw: Math.PI / 2 - 0.25, pitch: 0.04, distance: 2.1, centre: [0, 0, 0] as const, height: 0.055 };
-    this.horizon = { ...pose, centre: new THREE.Vector3(...pose.centre) };
-    if (id === 'tranquility' && this.lunarTrip && !this.lunarTrip.observed) this.lunarTrip = { ...this.lunarTrip, observed: true };
-    this.landmarkId = this.landmarkReturn = this.landmarkFrame = null; // every Explore session starts without a landmark
-    // Start from where the camera is now, in the base's frame, and glide down from there.
-    const g = this.base.group;
-    g.updateWorldMatrix(true, false);
-    const eye = g.worldToLocal(this.d.rig.camera.position.clone());
-    const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(this.d.rig.camera.quaternion).add(this.d.rig.camera.position);
-    this.horizonCam = { eye, look: g.worldToLocal(ahead) };
-    // The eye is a few cm (scene units) off the ground: clip much nearer than the orbit views need.
-    const cam = this.d.rig.camera;
-    this.savedClip = { near: cam.near, far: cam.far };
-    cam.near = 0.002;
-    cam.far = 1200; // the starfield is 600–1000 out
-    cam.updateProjectionMatrix();
+    this.explore.toggle(this.base, this.d.modes.mode === 'baseView');
   }
 
   /**
@@ -469,14 +447,11 @@ export class Mission {
 
   /** Resume Explore or open it from Passport, then frame the landmark after the controls are laid out. */
   openJezeroExplore(id: LandmarkId | null) {
-    if (this.base?.base.id !== 'jezero' || this.d.modes.mode !== 'baseView') return false;
-    if (!this.horizon) this.toggleHorizon();
-    this.pendingLandmark = id;
-    return !!this.horizon;
+    return this.explore.openJezero(this.base, this.d.modes.mode === 'baseView', id);
   }
 
   finishJezeroExploreEntry() {
-    if (this.pendingLandmark) this.frameLandmark(this.pendingLandmark);
+    this.explore.finishJezeroEntry(this.base, this.d.modes.mode === 'baseView');
   }
 
   /**
@@ -485,78 +460,25 @@ export class Mission {
    * orbiting the landmark. Camera only: the clock, presets and Restore are untouched.
    */
   frameLandmark(id: LandmarkId) {
-    const h = this.horizon;
-    if (!h || !isLandmarkId(id) || this.base?.base.id !== 'jezero' || this.d.modes.mode !== 'baseView') return;
-    this.pendingLandmark = null;
-    this.landmarkReturn ??= { yaw: h.yaw, pitch: h.pitch, distance: h.distance, centre: h.centre.clone(), height: h.height };
-    const cam = this.d.rig.camera;
-    // The band is measured at the session's first landmark (or after a viewport change), then kept: switching or
-    // re-selecting frames the same way whatever the card shows now (Back to overview, Restore, the hint).
-    const kept = this.landmarkFrame && Math.abs(this.landmarkFrame.aspect - cam.aspect) < 1e-3 ? this.landmarkFrame.view : null;
-    const view = kept ?? this.d.exploreClear?.() ?? FULL_VIEW;
-    const pose = landmarkPose(id, THREE.MathUtils.degToRad(cam.fov), cam.aspect, view);
-    this.landmarkFrame = { view, aspect: cam.aspect, fit: pose.distance };
-    this.landmarkId = id;
-    this.jezeroTrip ??= startJezeroTrip(false);
-    if (!this.jezeroTrip.landmarks.includes(id)) {
-      this.jezeroTrip = { ...this.jezeroTrip, landmarks: [...this.jezeroTrip.landmarks, id] };
-    }
-    const { state } = this.d;
-    if (!state.jezeroVisits.includes(id)) {
-      const { visited, completedAt } = writeJezeroVisits([...state.jezeroVisits, id]);
-      state.jezeroVisits = visited;
-      state.jezeroCompletedAt = completedAt;
-    }
-    h.yaw = pose.yaw;
-    h.pitch = pose.pitch;
-    h.distance = pose.distance;
-    h.centre.set(...pose.centre);
-    h.height = pose.height;
+    this.explore.frameLandmark(this.base, this.d.modes.mode === 'baseView', id);
   }
 
   /** Back to overview: exactly the Explore pose saved before the first landmark; the selection and the saved pose go. */
   landmarkOverview() {
-    const h = this.horizon, back = this.landmarkReturn;
-    this.pendingLandmark = null;
-    this.landmarkId = this.landmarkReturn = this.landmarkFrame = null;
-    if (!h || !back) return;
-    h.yaw = back.yaw;
-    h.pitch = back.pitch;
-    h.distance = back.distance;
-    h.centre.copy(back.centre);
-    h.height = back.height;
+    this.explore.landmarkOverview();
   }
 
   /**
    * Explore's camera in the base's frame (for tests and ?debug): the eye and look point now (eased) and where they are
    * heading, the orbit centre, and the camera's world position and look point. Null outside Explore.
    */
-  horizonView(): { eye: THREE.Vector3; look: THREE.Vector3; goalEye: THREE.Vector3; goalLook: THREE.Vector3; centre: THREE.Vector3; world: { eye: THREE.Vector3; look: THREE.Vector3 } } | null {
-    const h = this.horizon, cam = this.horizonCam;
-    if (!h || !cam || !this.base) return null;
-    const g = this.base.group;
-    g.updateWorldMatrix(true, false);
-    return { eye: cam.eye.clone(), look: cam.look.clone(), goalEye: this.horizonEye.clone(), goalLook: this.horizonLook.clone(), centre: h.centre.clone(),
-      world: { eye: g.localToWorld(cam.eye.clone()), look: g.localToWorld(cam.look.clone()) } };
+  horizonView() {
+    return this.explore.view(this.base);
   }
 
   /** Back up to the usual view over the base. */
   exitHorizon() {
-    this.pendingLandmark = null;
-    this.moonObservationId = this.moonObservationFrame = null;
-    this.landmarkId = this.landmarkReturn = this.landmarkFrame = null; // leaving Explore by any path: no landmark, no saved pose
-    if (!this.horizon) return;
-    this.horizon = null;
-    this.horizonCam = null;
-    const cam = this.d.rig.camera;
-    if (this.savedClip) [cam.near, cam.far] = [this.savedClip.near, this.savedClip.far];
-    this.savedClip = null;
-    cam.updateProjectionMatrix();
-    cam.up.set(0, 1, 0);
-    if (this.base) {
-      this.d.rig.adopt(cam.position, padFrame(this.base).center);
-      this.frameBase(this.base);
-    }
+    this.explore.exit(this.base);
   }
 
   /** Done with bases: forget them and give the clock its speed back. */
@@ -840,21 +762,12 @@ export class Mission {
         if (this.horizon) {
           // On the ground: drag (or the open hand) looks around, zoom steps closer or back, Esc stands up.
           // With a landmark framed both orbit it, in its own zoom range (near it, the eye on the ground patch).
-          const lm = this.landmarkId;
           if (intent.type === 'rotate') {
-            this.horizonLooks++;
-            this.horizon.yaw += intent.dx;
-            this.horizon.pitch = THREE.MathUtils.clamp(this.horizon.pitch - intent.dy * 0.5, this.moonObservationId === 'pad' ? -0.7 : -0.15, 0.6);
-            if (lm) {
-              const r = distanceRange(lm, this.horizon.yaw);
-              this.horizon.distance = THREE.MathUtils.clamp(this.horizon.distance, r.min, r.max);
-            }
+            this.explore.rotate(intent.dx, intent.dy);
             return true;
           }
           if (intent.type === 'zoom') {
-            this.horizonLooks++;
-            const r = lm ? distanceRange(lm, this.horizon.yaw) : { min: 0.7, max: 2.3 };
-            this.horizon.distance = THREE.MathUtils.clamp(this.horizon.distance * intent.factor, r.min, r.max);
+            this.explore.zoom(intent.factor);
             return true;
           }
           if (intent.type === 'dismiss' && !state.weightOpen) {
@@ -1005,7 +918,10 @@ export class Mission {
     // Keep framing the base as the planet's overview boost fades on the way in (the size changes).
     this.d.rig.reframe(pad.size * 0.2, pad.size * (this.base.base.id==='cape'?1.1:LAYOUTS[this.base.base.id]?.frame ?? 0.55));
     if (mode === 'baseView' && this.d.modes.mode === 'baseView' && this.baseCamera?.(dt, camera)) return 'chase';
-    if (this.horizon && mode === 'baseView') return this.horizonCamera(dt, camera);
+    if (this.horizon && mode === 'baseView') {
+      this.explore.update(this.base, dt, camera);
+      return 'chase';
+    }
     if (mode === 'build') {
       // From above, tilted a little toward the south: the grid reads, and dragging pans across the base.
       this.exitHorizon();
@@ -1020,57 +936,6 @@ export class Mission {
       this.japanMapCamera(camera);return 'chase';
     }else this.d.rig.setViewDirection(pad.normal.clone().multiplyScalar(0.8).addScaledVector(side.normalize(), 0.6));
     return { target: pad.center };
-  }
-
-  /** A framed landmark after the viewport changed shape (resize, rotation): measure the band again, re-fit the distance. */
-  private refitLandmark(id: LandmarkId, h: HorizonState, camera: THREE.PerspectiveCamera) {
-    const f = this.landmarkFrame;
-    if (f && Math.abs(camera.aspect - f.aspect) < 1e-3) return;
-    const view = this.d.exploreClear?.() ?? FULL_VIEW;
-    const fit = landmarkPose(id, THREE.MathUtils.degToRad(camera.fov), camera.aspect, view).distance;
-    const r = distanceRange(id, h.yaw);
-    if (f) h.distance = THREE.MathUtils.clamp(h.distance * (fit / f.fit), r.min, r.max);
-    this.landmarkFrame = { view, aspect: camera.aspect, fit };
-  }
-
-  /** Standing on the plain outside the base, eye height, looking in across it with the sky behind. */
-  private horizonCamera(dt: number, camera: THREE.PerspectiveCamera): CameraControl {
-    const h = this.horizon!;
-    const g = this.base!.group;
-    g.updateWorldMatrix(true, false);
-    // The eye orbits the centre: the base origin, or a framed landmark's (the eye kept clear of the modules).
-    const lm = this.landmarkId;
-    if (lm) this.refitLandmark(lm, h, camera);
-    const distance = lm ? clearDistance(lm, h.yaw, h.distance) : h.distance;
-    const eye = this.horizonEye.set(h.centre.x + Math.cos(h.yaw) * distance, h.height, h.centre.z + Math.sin(h.yaw) * distance);
-    // A framed landmark sits in the middle of what the Explore card leaves clear: the view turns that much aside.
-    const clear = this.landmarkFrame?.view ?? this.moonObservationFrame?.view;
-    const turn = clear ? lookTurn(clear, THREE.MathUtils.degToRad(camera.fov), camera.aspect) : null;
-    let yaw = h.yaw;
-    let pitch = h.pitch;
-    if (this.moonObservationId === 'earth') {
-      const earth = this.node('cape').body.mesh.getWorldPosition(this.moonEarth);
-      this.base!.body.mesh.getWorldPosition(this.moonCentre);
-      g.getWorldQuaternion(this.moonOrientation).invert();
-      const direction = earth.sub(this.moonCentre).normalize().applyQuaternion(this.moonOrientation);
-      yaw += Math.atan2(-direction.z, -direction.x) - TRANQUILITY_OBSERVATION_POSE.yaw;
-      pitch += Math.asin(THREE.MathUtils.clamp(direction.y, -1, 1)) - TRANQUILITY_OBSERVATION_POSE.pitch;
-    }
-    const heading = new THREE.Vector3(-Math.cos(yaw), 0, -Math.sin(yaw));
-    if (turn) heading.applyAxisAngle(UP, turn.yaw);
-    heading.y = Math.tan(THREE.MathUtils.clamp(pitch + (turn?.pitch ?? 0), -1.55, 1.55));
-    const look = this.horizonLook.copy(heading).add(eye);
-    // Eased in the base's frame, then placed: if the planet jumps (a time jump), the view jumps with it.
-    const cam = (this.horizonCam ??= { eye: eye.clone(), look: look.clone() });
-    const k = this.d.reducedMotion() ? 1 : 1 - Math.exp(-dt * 4);
-    cam.eye.lerp(eye, k);
-    cam.look.lerp(look, k);
-    const up = new THREE.Vector3(0, 1, 0).transformDirection(g.matrixWorld);
-    camera.position.copy(g.localToWorld(cam.eye.clone()));
-    camera.up.copy(up);
-    camera.lookAt(g.localToWorld(cam.look.clone()));
-    camera.updateMatrixWorld();
-    return 'chase';
   }
 
   /** Docking: the sim steps, the rocket hovers over the pad accordingly, the camera watches from above. */
