@@ -30,4 +30,10 @@ describe('i18n', () => {
   it('cycles English → Burmese → Japanese', () => {
     expect(LANGS).toEqual(['en', 'my', 'ja']);
   });
+
+  it('keeps the shared explore time-preset note station-agnostic across all languages', () => {
+    for (const lang of LANGS) {
+      expect(t('presetNote', lang)).not.toMatch(/jezero|ジェゼロ/i);
+    }
+  });
 });

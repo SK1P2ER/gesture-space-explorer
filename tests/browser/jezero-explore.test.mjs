@@ -98,7 +98,7 @@ test('from the arrival (mouse): place and Return to orbit, the mouse hint until 
     assert.ok(await golden.isVisible());
     assert.equal(await golden.getAttribute('data-preset'), 'golden');
     assert.equal(await golden.getAttribute('aria-describedby'), 'horizon-sunset-note explore-golden-desc');
-    assert.equal(await page.locator('#horizon-sunset-note').textContent(), 'Changes the local time at Jezero');
+    assert.equal(await page.locator('#horizon-sunset-note').textContent(), 'Changes the local time here');
     assert.equal(await page.locator('#explore-golden-desc').textContent(), 'Changes local time to near sunset');
     assert.ok(await page.locator('#horizon-sunset-note').isVisible());
     // The sky facts are folded away, still there.
