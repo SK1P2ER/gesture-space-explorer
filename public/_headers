@@ -1,0 +1,36 @@
+# Cloudflare Workers Static Assets / Pages response headers.
+# Must stay in parity with vercel.json (verified by tests/securityHeaders.test.ts).
+# Do not add X-Frame-Options or frame-ancestors: README documents <iframe allow="camera"> embedding.
+
+/*
+  Permissions-Policy: camera=(self), microphone=()
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/mediapipe/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/models/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/native/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/textures/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/spaceport/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/rocket/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json
