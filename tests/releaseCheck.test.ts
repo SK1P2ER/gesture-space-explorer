@@ -5,14 +5,17 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { FORBIDDEN_TELEMETRY_HOST } from '../scripts/mediapipe-privacy/patch-mediapipe.mjs';
 import {
+  checkCloudflareSecurityHeaders,
   checkRelease,
   checkVercelSecurityHeaders,
+  compareHostSecurityHeaders,
   parseCliArgs,
   parseTopChangelogHeading,
 } from '../scripts/release-check.mjs';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const repoVercel = JSON.parse(readFileSync(path.join(repoRoot, 'vercel.json'), 'utf8'));
+const repoCloudflare = readFileSync(path.join(repoRoot, 'public', '_headers'), 'utf8');
 
 function makeFixture(overrides: {
   pkgVersion?: string;
@@ -20,6 +23,8 @@ function makeFixture(overrides: {
   lockRootPkgVersion?: string;
   changelog?: string;
   vercel?: object;
+  /** public/_headers; null leaves it out. */
+  cloudflare?: string | null;
   distVersion?: string;
   distTelemetryLeak?: boolean;
   omitDist?: boolean;
@@ -38,6 +43,10 @@ function makeFixture(overrides: {
     overrides.changelog ?? `# Changelog\n\n## ${pkgVersion} — 2026-12-08\n\n### Added\n- Release.\n`,
   );
   writeFileSync(path.join(dir, 'vercel.json'), JSON.stringify(overrides.vercel ?? repoVercel));
+  if (overrides.cloudflare !== null) {
+    mkdirSync(path.join(dir, 'public'), { recursive: true });
+    writeFileSync(path.join(dir, 'public', '_headers'), overrides.cloudflare ?? repoCloudflare);
+  }
 
   if (!overrides.omitDist) {
     mkdirSync(path.join(dir, 'dist', 'assets'), { recursive: true });
@@ -135,6 +144,49 @@ describe('release-check', () => {
         expect.stringMatching(/Referrer-Policy/),
       ]),
     );
+  });
+
+  it('accepts the real repository public/_headers and finds it identical to vercel.json', () => {
+    expect(checkCloudflareSecurityHeaders(repoCloudflare)).toEqual([]);
+    expect(compareHostSecurityHeaders(repoVercel, repoCloudflare)).toEqual([]);
+  });
+
+  it('rejects a missing, loosened, or diverging public/_headers', () => {
+    const loosened = repoCloudflare.replace(
+      "connect-src 'self' data: blob:",
+      "connect-src 'self' data: blob: https://odml.pa.googleapis.com",
+    );
+    const noReferrer = repoCloudflare.replace(/^ {2}Referrer-Policy: no-referrer\r?\n/m, '');
+    expect(loosened).not.toBe(repoCloudflare);
+    expect(noReferrer).not.toBe(repoCloudflare);
+
+    expect(checkCloudflareSecurityHeaders(loosened)).toEqual([
+      'public/_headers Content-Security-Policy directive connect-src allows external/wildcard source https://odml.pa.googleapis.com',
+    ]);
+    expect(compareHostSecurityHeaders(repoVercel, loosened)).toEqual([
+      expect.stringMatching(/^content-security-policy differs between vercel\.json/),
+    ]);
+    expect(checkCloudflareSecurityHeaders(noReferrer)).toEqual([
+      'public/_headers must set Referrer-Policy: no-referrer',
+    ]);
+    expect(compareHostSecurityHeaders(repoVercel, noReferrer)).toEqual([
+      'referrer-policy differs between vercel.json (no-referrer) and public/_headers (missing)',
+    ]);
+    // A header only one host sends (Vercel's future X-Robots-Tag: noindex) is not a security header, so no difference.
+    expect(compareHostSecurityHeaders(repoVercel, `/*\n  X-Robots-Tag: noindex\n${repoCloudflare}`)).toEqual([]);
+    expect(checkCloudflareSecurityHeaders('  Referrer-Policy: no-referrer\n')[0]).toMatch(
+      /^public\/_headers cannot be parsed/,
+    );
+
+    const missing = makeFixture({ cloudflare: null });
+    const diverging = makeFixture({ cloudflare: loosened });
+    try {
+      expect(checkRelease(missing).errors).toEqual(['public/_headers is missing']);
+      expect(checkRelease(diverging).errors).toHaveLength(2);
+    } finally {
+      rmSync(missing, { recursive: true, force: true });
+      rmSync(diverging, { recursive: true, force: true });
+    }
   });
 
   it('rejects missing dist, stale built version, or MediaPipe telemetry leaks in dist', () => {
