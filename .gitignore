@@ -3,6 +3,7 @@ dist/
 __pycache__/
 /assets/spaceport-m03/.web-export/
 .vercel/
+.cloudflare/
 /public/physics/
 /physics/.cache/
 

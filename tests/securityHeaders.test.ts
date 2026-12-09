@@ -2,10 +2,18 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import cloudflareConfig from '../cloudflare.config';
+import {
+  cloudflareHeadersForPath,
+  parseCloudflareHeaders,
+  readCloudflareHeaders,
+} from './helpers/cloudflareHeaders.mjs';
 import { headersForPath, parseCsp, readVercelConfig } from './helpers/vercelHeaders.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const vercel = readVercelConfig(root);
+const cloudflareRaw = readCloudflareHeaders(root);
+const cloudflareRules = parseCloudflareHeaders(cloudflareRaw);
 
 const EXTERNAL_SOURCE_PATTERN = /^(https?|wss?):|^\*$/i;
 const EXTERNAL_ATTR_PATTERN = /\b(?:src|href)\s*=\s*["']https?:\/\//i;
@@ -88,5 +96,49 @@ describe('vercel.json security and CDN headers', () => {
       expect(attrs, 'every <script> tag must load an external module rather than inline code').toMatch(SRC_ATTR_PATTERN);
       expect(body.trim()).toBe('');
     }
+  });
+});
+
+describe('Cloudflare Workers Static Assets config and public/_headers parity', () => {
+  it('stays within Cloudflare _headers limits (≤ 100 rules, ≤ 2000 chars per line)', () => {
+    expect(cloudflareRules.length).toBeLessThanOrEqual(100);
+    for (const line of cloudflareRaw.split(/\r?\n/)) {
+      expect(line.length).toBeLessThanOrEqual(2000);
+    }
+  });
+
+  it('matches vercel.json security, privacy, cache, and content-type headers across routes', () => {
+    const routes = [
+      '/',
+      '/index.html',
+      '/mediapipe/1.1.1/wasm/vision_wasm_internal.wasm',
+      '/models/hand_landmarker.v1.task',
+      '/native/normal-map-v1.wasm',
+      '/fonts/noto-sans-myanmar-v27.woff2',
+      '/textures/2k/earth_day.jpg',
+      '/spaceport/tanegashima-m03.glb',
+      '/rocket/shuttle-high.glb',
+      '/manifest.webmanifest',
+    ];
+    for (const pathname of routes) {
+      expect(cloudflareHeadersForPath(pathname, cloudflareRules), pathname).toEqual(headersForPath(pathname, vercel));
+    }
+
+    // Content-hashed Vite bundles under /assets/* also get immutable caching alongside the catch-all security headers.
+    const assetHeaders = cloudflareHeadersForPath('/assets/index-abc123.js', cloudflareRules);
+    expect(assetHeaders['Cache-Control']).toBe('public, max-age=31536000, immutable');
+    expect(assetHeaders['Content-Security-Policy']).toBe(headersForPath('/', vercel)['Content-Security-Policy']);
+    expect(assetHeaders['X-Frame-Options']).toBeUndefined();
+  });
+
+  it('configures an assets-only Worker with real 404s and privacy-safe observability', () => {
+    const { worker } = cloudflareConfig;
+    expect(worker.name).toBe('gesture-space-explorer');
+    expect(worker.compatibilityDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(worker.assets.notFoundHandling).toBe('none');
+    expect(worker.observability.enabled).toBe(true);
+    expect(worker.observability.logs.enabled).toBe(true);
+    expect(worker.observability.traces.enabled).toBe(true);
+    expect(worker.observability.redactQueryString).toBe(true);
   });
 });
