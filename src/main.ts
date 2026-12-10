@@ -43,8 +43,8 @@ import {
   ResolutionGovernor, saveQuality, UltraGuard, writeAutoMemory, type Quality, type QualitySetting,
 } from './quality';
 import { CameraRig } from './scene/cameraRig';
-import { MarsCinematicDirector, type CinematicContext, type CinematicRequest } from './scene/marsCinematicDirector';
-import { CinematicControls } from './ui/cinematicControls';
+import type { CinematicContext, CinematicRequest, MarsCinematicDirector } from './scene/marsCinematicDirector';
+import type { CinematicControls } from './ui/cinematicControls';
 import { pickBody } from './scene/picking';
 import { ScenePipeline } from './scene/postprocessing';
 import { SolarSystem } from './scene/solarSystem';
@@ -67,8 +67,8 @@ import { MissionOverlay } from './ui/missionOverlay';
 import { LAYOUTS, Showcases } from './scene/baseKit/showcases';
 import { isOuterStation } from './data/baseLayouts/outerStations';
 import { Build } from './app/build';
-import { BuildPanel } from './ui/buildPanel';
-import { BuildGrab } from './gestures/buildGrab';
+import type { BuildPanel } from './ui/buildPanel';
+import type { BuildGrab } from './gestures/buildGrab';
 import { CELL } from './sim/buildRules';
 import { skyOver, type SkyReport } from './app/baseSky';
 import { clockLabel, nextSetting } from './sim/localSky';
@@ -417,6 +417,13 @@ const entryQuery = new URLSearchParams(location.search);
 const FLAGS = new Set((entryQuery.get('flags') ?? '').split(',').filter(Boolean));
 // The combined AstroLife/Guided URL opens the passenger prototype directly.
 const shellCode = FLAGS.has('astrolife') && !FLAGS.has('guided') ? await import('./shell/shell') : null;
+// Code that only ?flags=cinematic or ?flags=build uses loads only with its flag (v2.5): visitors never download it.
+// Without the flag, a stand-in does what the real object does until that feature is used: nothing.
+// (Without either flag nothing is awaited here.)
+const [cinematicCode, buildCode] = FLAGS.has('cinematic') || FLAGS.has('build') ? await Promise.all([
+  FLAGS.has('cinematic') ? Promise.all([import('./scene/marsCinematicDirector'), import('./ui/cinematicControls')]) : null,
+  FLAGS.has('build') ? Promise.all([import('./ui/buildPanel'), import('./gestures/buildGrab')]) : null,
+]) : [null, null];
 // Both flags are required; the normal Explorer and bare / retain their controls.
 const guided = FLAGS.has('astrolife') && FLAGS.has('guided') ? new GuidedMission(bus.emit, () => ({
   mode:modes.mode, base:mission.base?.base.id ?? null, lang:state.lang,
@@ -491,7 +498,13 @@ function pickerObserve(t: number) {
   const o = gestures.lastObs;
   return pickerFlow.observe({ t, pose: gestures.ui.pose, pointer: gestures.ui.pointer, thumbsUp: !!o?.thumbsUp, hand: !!o });
 }
-const cinematic = new MarsCinematicDirector(rig.camera);
+type Director = Pick<MarsCinematicDirector, 'active' | 'animating' | 'selected' | 'eye' | 'validate' | 'start' | 'update' | 'cancel' | 'dispose'>;
+/** Never started, so never active: what the real director is without ?flags=cinematic. */
+const idleDirector: Director = {
+  active: false, animating: false, selected: null, eye: new THREE.Vector3(),
+  validate() {}, start: () => false, update: () => false, cancel() {}, dispose() {},
+};
+const cinematic: Director = cinematicCode ? new cinematicCode[0].MarsCinematicDirector(rig.camera) : idleDirector;
 let cinematicRequest: CinematicRequest | null = null;
 const cinematicContext = (): CinematicContext | null => {
   const base = mission.base, owner = showcases.get('jezero'), landing = showcases.landingAt('jezero');
@@ -499,7 +512,9 @@ const cinematicContext = (): CinematicContext | null => {
     ? { base, owner, landing, mode: modes.mode, horizon: !!mission.horizon, quality: state.quality } : null;
 };
 const cancelCinematic = () => { cinematicRequest = null; cinematic.cancel(); };
-const cinematicControls = new CinematicControls((request) => {
+/** Without the flag the panel is never shown (cinematicAvailable), so it needn't exist: a hidden, empty stand-in. */
+const noControls: Pick<CinematicControls, 'root' | 'render' | 'dispose'> = { root: Object.assign(document.createElement('details'), { hidden: true }), render() {}, dispose() {} };
+const cinematicControls: Pick<CinematicControls, 'root' | 'render' | 'dispose'> = !cinematicCode ? noControls : new cinematicCode[1].CinematicControls((request) => {
   if (!FLAGS.has('cinematic') || !cinematicContext()) return;
   cancelCinematic();
   if (request === 'panorama') mission.goToGoldenHour();
@@ -552,7 +567,8 @@ const build = new Build({
   flash: (text) => gestureHud.flash(text),
   enabled: FLAGS.has('build'),
 });
-const buildPanel = new BuildPanel(bus.emit);
+// Without ?flags=build, Build mode can't start: its panel stays hidden and nothing is ever grabbed.
+const buildPanel: Pick<BuildPanel, 'render'> = buildCode ? new buildCode[0].BuildPanel(bus.emit) : { render() {} };
 // The panel's size frames the Build camera. Observed rather than measured in the loop, where reading
 // it straight after the panels' DOM writes forced a synchronous layout every frame.
 let buildPanelSize = { width: 0, height: 0 };
@@ -561,7 +577,7 @@ new ResizeObserver(([entry]) => {
   buildPanelSize = { width: box.inlineSize, height: box.blockSize };
 }).observe(document.querySelector('#build-panel')!);
 const coarsePointer = matchMedia('(pointer: coarse)');
-const buildGrab = new BuildGrab();
+const buildGrab: Pick<BuildGrab, 'update' | 'reset'> = buildCode ? new buildCode[1].BuildGrab() : { update: () => [], reset() {} };
 showcases.buildAt = (id) => {
   const site = buildSite();
   if (!site || site.id !== id) return null;

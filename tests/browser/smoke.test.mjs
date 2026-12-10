@@ -677,7 +677,7 @@ test('Mars with every flag off: Jezero shows only the finished redesigns, draws,
   await statusKind('keyboard');
   await atJezero();
   assert.equal(await page.locator('#base-panel .build').count(), 0, 'no Build without ?flags=build');
-  assert.equal(await page.locator('#cinematic-panel').isVisible(), false, 'no cinematic camera without ?flags=cinematic'); // always built, shown only with the flag
+  assert.equal(await page.locator('#cinematic-panel').count(), 0, 'no cinematic camera without ?flags=cinematic'); // its code loads only with the flag
   await frames(10);
   // Something is drawn: the base view is not a flat colour.
   const shot = await sharp(await page.locator('#scene').screenshot()).greyscale().stats();

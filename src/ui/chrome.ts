@@ -37,7 +37,8 @@ export class ChromeUi {
   private readonly preview = $('#preview');
   private readonly previewButton = $<HTMLButtonElement>('#preview .preview-toggle');
   private readonly idle = new IdleTracker(performance.now());
-  private readonly idleBlockers = [...IDLE_BLOCKERS, '#cinematic-panel'].map((selector) => $(selector));
+  // #cinematic-panel exists only with ?flags=cinematic (main.ts loads it with the flag).
+  private readonly idleBlockers = [...IDLE_BLOCKERS, '#cinematic-panel'].map((selector) => document.querySelector<HTMLElement>(selector)).filter((panel) => panel !== null);
   private lastMeasure = -Infinity;
   private last = '';
   private menuShown = false;
