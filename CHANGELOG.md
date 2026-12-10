@@ -4,6 +4,63 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 2.7.0 — Unreleased
+
+Journeys from Tanegashima, things to do at each base, a way to turn the camera off, and everything that has landed on `main` since 2.6.0. It includes 2.6.1's privacy fix. The date is set on release day: `npm run release:check` refuses an undated heading.
+
+### Added
+
+- **Turn off camera:** a control beside the hand-control status, and the same switch in Settings, stops the camera and hand tracking. Nothing the app does by itself, such as coming back from another screen, turns it on again: only 🖐 Turn on hand control does.
+- **Tanegashima, on the ground:** the Earth map now marks Japan, and **Enter spaceport** opens a ground view of a stylized coastal spaceport (not a reconstruction of JAXA's site) with Earth map and Reset view controls. **Launch preview · 3D** shows the SPCE-LINE shuttle's launch from the pad, with Overview, Launch Pad and Follow cameras, places to look at, and hand control. The preview and its models are downloaded only when it opens.
+- **Journey status:** trips from Tanegashima to Jezero and to the Moon, and back, say where they are (launching, en route, preparing the destination, arrived). If the destination can't be prepared, **Try again** recovers.
+- **Things to do at each base:**
+  - Jezero: a **Field Guide** of three landmarks (Habitat Dome, Landing Pad, Communications Dish), **Day / Golden Hour / Night** presets that change the local time (with **Restore previous time**), and **Practice hand controls**: grab Jezero with a pinch and drop it, or drag it with touch or the mouse, or press Enter.
+  - The Moon: Tranquility's **lunar observation deck**, with an Earth view and a guided Moon journey offered from the arrival card.
+  - Europa and Titan: a visit on the ground at Conamara's drill site and Kraken's shore terminal.
+- **Passport history and postcards:** the passport keeps the latest and earlier journeys and the landmarks explored on each. A completed Jezero or Moon journey has a postcard to preview and download as a PNG, made only when it's opened.
+- **Continue a saved mission:** a reload offers **Continue mission** or **Start fresh**, and Continue restores the flight, the landing, or the place on the surface where the visitor was.
+- **Landing readout:** while landing, the HUD shows the descent rate and the distance from the pad, and says when the rocket is aligned with it.
+- **Clean view** hides the controls for an unobstructed scene, with a button that always brings them back.
+- **Touch:** pinch to zoom and drag to rotate on phones and tablets, larger touch targets, and room for the phone's safe areas.
+- **`?debug` → 🩺 Diagnostics:** records frame timing per scene and the camera's lifecycle on a phone, and exports it as one JSON file through the share sheet, a download or a text box. Nothing is uploaded.
+- **Link parameters for testing:** `&handDelegate=gpu|cpu` forces hand tracking's delegate, `&previewModel=lite` loads a lighter Launch Preview model, and `&journeysim=slow|fail` (dev builds or `?debug`) simulates a slow or failed arrival. All of them are listed in `docs/flags.md`.
+
+### Changed
+
+- **Japanese is the first language** on a first visit, and the language the visitor picks is remembered on the device. Until now the app always opened in English.
+- **Burmese is drawn with a self-hosted Noto Sans Myanmar** (one variable font file), so it lays out the same on every platform; postcards load it before drawing. Fonts are cached for a year: a new version of a font gets a new file name.
+- The ☰ menu is a **Settings** drawer, grouped into scene and display settings and tools and information.
+- The bases' descriptions are rewritten, and Tanegashima is described as the fictional spaceport where journeys start.
+- When the camera doesn't answer at startup, the app says so (**Camera did not respond**) and hand control can be turned on again, instead of waiting forever.
+
+### Fixed
+
+- The Moon's terrain around a base no longer shows a black rim, jagged clipping at its edge, or untinted ground patches (#83).
+- The note on Jezero's time presets no longer names Jezero, so it reads correctly wherever the presets appear (#85).
+
+### Privacy and security
+
+- Includes 2.6.1: MediaPipe's usage logger is removed at build time, and the site sends a self-only Content-Security-Policy with `nosniff` and `no-referrer` (`docs/decisions.md`, entry 27).
+- The same headers are ready for Cloudflare Workers in `public/_headers`. `npm run release:check` checks that both hosts send them identically, and `npm run verify:hosts` checks live hosts against the repository (`docs/deploy.md`).
+
+### Performance
+
+- The rocket's normal maps can be made by an optional WebAssembly module built from C++ (`native/`), off the main thread; if it can't load, the JavaScript version is used.
+- The spaceport models are Draco-compressed, and their decoder is built from three.js's own copy.
+
+### Experimental (behind `?flags=`)
+
+- `?flags=planetarium`: the destination picker as a dock beside the globe, with Inspect, a journey plan and a preview camera.
+- `?flags=picker3d`: the 3D destination picker and free mode; with `studio` as well, a studio layout spike.
+- `?flags=astrolife,guided`: a five-minute guided mission for exhibitions, usable without a camera.
+- How flags combine, and which tests cover each: `docs/flags.md`.
+
+### Development
+
+- Biome lints the code in CI. `main.ts` is being split into smaller modules (`docs/decisions.md`, entries 25 and 26).
+- A physics bridge to Jolt Physics compiled to WebAssembly, with its native build and tests. The app doesn't use it yet.
+- CI: the smoke suite runs in shards, the destination-picker and planetarium suites are required checks, a nightly run covers Chromium, Firefox and WebKit, actions are pinned by SHA, and Node and Emscripten versions are pinned in one file each.
+
 ## 2.6.1 — 2026-12-08
 
 A privacy fix on top of 2.6.0, with no other changes. It was released from the `release/2.6` branch (tag `v2.6.1`); `main` already had both changes (PR #78 and the CSP in `vercel.json`).

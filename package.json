@@ -1,6 +1,6 @@
 {
   "name": "gesture-space-explorer",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "license": "MIT",
   "scripts": {
     "postinstall": "node scripts/copy-mediapipe-assets.mjs && node scripts/copy-draco-assets.mjs",
