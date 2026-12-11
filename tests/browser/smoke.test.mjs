@@ -21,6 +21,13 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODUL
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const version = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 const vercelConfig = readVercelConfig(root);
+const productionPreview = process.env.SMOKE_PREVIEW === '1' || Boolean(process.env.SMOKE_URL);
+// d553c08 cold keyboard startup: 1,316,357 decoded JS bytes. Allow about 0.5% growth.
+const startupJsBudget = 1_323_000;
+const startupFeatureChunks = {
+  cinematic: ['cinematicControls', 'marsCinematicDirector'],
+  build: ['buildPanel', 'buildGrab'],
+};
 let server, baseURL, browser, page, problems;
 
 // SMOKE_SHARD=k/n runs the k-th of n shards (CI runs them as parallel jobs); unset, every case runs. Cases are dealt
@@ -161,17 +168,77 @@ const atJezero = () => page.waitForFunction(() => !document.querySelector('#base
 /** Waits for the AstroLife shell's screen heading to match. */
 const heading = (pattern) => page.waitForFunction((source) => new RegExp(source).test(document.querySelector('#shell h2')?.textContent ?? ''), pattern.source);
 
-test('starts in keyboard mode without a camera, with its version and no errors', async () => {
-  const requested = [];
-  await open({ setup: (p) => p.on('request', (r) => requested.push(new URL(r.url()).pathname)) });
+function recordRequests(page, requested) {
+  const origin = new URL(baseURL).origin;
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.origin === origin && !requested.has(url.pathname)) requested.set(url.pathname, request);
+  });
+}
+
+async function assertStartupFeatureRequests(requested, flags) {
+  for (const [flag, chunks] of Object.entries(startupFeatureChunks)) {
+    for (const chunk of chunks) {
+      const filename = new RegExp(`^/assets/${chunk}-[^/]+\\.js$`);
+      const matches = [...requested].filter(([path]) => filename.test(path));
+      if (flags.includes(flag)) {
+        assert.ok(matches.length > 0, `${flag} startup must request ${chunk}`);
+        for (const [path, request] of matches) {
+          const response = await request.response();
+          assert.ok(response?.ok(), `Startup chunk ${path} must load successfully`);
+          assert.match(response.headers()['content-type'] ?? '', /javascript/i, path);
+        }
+      } else {
+        assert.deepEqual(matches.map(([path]) => path), [], `Startup without ${flag} must not request ${chunk}`);
+      }
+    }
+  }
+}
+
+test('starts in keyboard mode without a camera, with its version and no errors', async (t) => {
+  const requested = new Map();
+  await open({ setup: p => recordRequests(p, requested) });
   await statusKind('keyboard');
   assert.match(await text('#status'), /Keyboard mode/);
   assert.equal(await text('#version'), `v${version}`);
   assert.equal(await page.locator('#hand-control').isVisible(), true); // the camera can be retried
   // Without ?flags=astrolife the AstroLife shell is neither on the page nor downloaded.
   assert.equal(await page.locator('#shell, #to-hub').count(), 0);
-  assert.deepEqual(requested.filter((path) => /\/shell[.-]/.test(path)), []);
+  assert.deepEqual([...requested.keys()].filter(path => /\/shell[.-]/.test(path)), []);
+
+  if (productionPreview) {
+    await page.waitForLoadState('load');
+    await frames();
+    await assertStartupFeatureRequests(requested, []);
+    const scripts = [...requested].filter(([path]) => path.endsWith('.js'));
+    assert.ok(scripts.some(([path]) => /^\/assets\/index-[^/]+\.js$/.test(path)), 'Expected the built JS entry');
+    const sizes = await Promise.all(scripts.map(async ([path, request]) => {
+      const response = await request.response();
+      assert.ok(response?.ok(), `Startup script ${path} must load successfully`);
+      return (await response.body()).length;
+    }));
+    const bytes = sizes.reduce((sum, size) => sum + size, 0);
+    t.diagnostic(`Cold keyboard startup: ${bytes} decoded JS bytes in ${scripts.length} files (budget ${startupJsBudget})`);
+    assert.ok(bytes <= startupJsBudget, `Startup JS grew to ${bytes} bytes (budget ${startupJsBudget})`);
+  }
 });
+
+if (productionPreview) {
+  for (const flags of [[], ['cinematic'], ['build'], ['cinematic', 'build']]) {
+    test(`production startup flags: ${flags.join(',') || 'none'} at Jezero`, async () => {
+      const requested = new Map();
+      const query = flags.length > 0 ? `&flags=${flags.join(',')}` : '';
+      await open({ path: `/?base=jezero${query}`, setup: p => recordRequests(p, requested) });
+      await statusKind('keyboard');
+      await atJezero();
+      await page.waitForLoadState('load');
+      await frames();
+      await assertStartupFeatureRequests(requested, flags);
+      assert.equal(await page.locator('#cinematic-panel').count(), flags.includes('cinematic') ? 1 : 0);
+      assert.equal(await page.locator('#base-panel .build').count(), flags.includes('build') ? 1 : 0);
+    });
+  }
+}
 
 test('the picker stays open through phone rotation and ground download completion until Back', async () => {
   const model = '**/spaceport/tanegashima-m03.glb';
