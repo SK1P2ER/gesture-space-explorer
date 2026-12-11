@@ -4,9 +4,9 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## 2.7.0 — Unreleased
+## 2.7.0 — 2026-12-16
 
-Journeys from Tanegashima, things to do at each base, a way to turn the camera off, and everything that has landed on `main` since 2.6.0. It includes 2.6.1's privacy fix. The date is set on release day: `npm run release:check` refuses an undated heading.
+Journeys from Tanegashima, things to do at each base, a way to turn the camera off, and everything that has landed on `main` since 2.6.0. It includes 2.6.1's privacy fix.
 
 ### Added
 
