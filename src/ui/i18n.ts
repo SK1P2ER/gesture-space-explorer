@@ -148,7 +148,7 @@ const STRINGS = {
   launch: { en: 'Launch', my: 'လွှတ်တင်ရန်', ja: '打ち上げ' },
   launchHint: {
     en: 'Or: ← → or point at a world to choose, then Enter, or hold up 3, 2, then 1 finger.',
-    my: 'ဒါမှမဟုတ် ← → သို့မဟုတ် ကမ္ဘာတစ်ခုကို လက်ညှိုးထိုးပြီး ရွေးပါ၊ ပြီးရင် Enter နှိပ်ပါ၊ ဒါမှမဟုတ် လက်ချောင်း ၃၊ ၂၊ ၁ ချောင်း အစဉ်လိုက် ထောင်ပါ။',
+    my: '← → နဲ့ဖြစ်ဖြစ်၊ လက်ညှိုးထိုးပြီးဖြစ်ဖြစ် သွားမယ့်နေရာကို ရွေးပါ။ ပြီးရင် Enter နှိပ်ပါ။ လက်ဟန်နဲ့ လွှတ်တင်ဖို့ လက်ချောင်း ၃၊ ၂၊ ၁ ချောင်း အစဉ်လိုက် ခဏစီ ပြပါ။',
     ja: 'または ← → か天体を指さして選び、Enter。指を3本、2本、1本の順に立てても発射できます。',
   },
   chooseFirst: { en: 'Choose where to fly first', my: 'ဘယ်ကို ပျံမလဲ အရင်ရွေးပါ', ja: '先に行き先を選んでください' },
@@ -237,7 +237,7 @@ const STRINGS = {
   "horizonLook.mouse": { en: "Drag to look around · scroll to step closer or back", my: "ပတ်ကြည့်ရန် ဆွဲပါ · နီး/ဝေး ရန် scroll လှိမ့်ပါ", ja: "ドラッグで見回す・スクロールで近く／遠く" },
   "horizonLook.keyboard": { en: "↑ ↓ step closer or back · Esc returns to orbit", my: "↑ ↓ နီး / ဝေး · Esc ဖြင့် ပတ်လမ်းသို့ ပြန်ရန်", ja: "↑ ↓ で近く／遠く・Esc で軌道に戻る" },
   "horizonLook.hand": { en: "Move your open hand to look around", my: "ပတ်ကြည့်ရန် လက်ဖဝါးကို ရွှေ့ပါ", ja: "開いた手を動かして見回す" },
-  horizonHint: { en: 'Drag or move your open hand to look around · ↑ ↓ closer / farther · Esc or O to go back up', my: 'ပတ်ကြည့်ရန် ဆွဲပါ (သို့) လက်ဖဝါးကို ရွှေ့ပါ · ↑ ↓ နီး / ဝေး · ပြန်တက်ရန် Esc (သို့) O', ja: 'ドラッグか開いた手で見回す · ↑ ↓ 近く／遠く · Esc か O で上空に戻る' },
+  horizonHint: { en: 'Drag or move your open hand to look around · ↑ ↓ closer / farther · Esc or O to go back up', my: 'ပတ်ကြည့်ဖို့ ဆွဲပါ၊ ဒါမှမဟုတ် လက်ဖဝါးကို ရွှေ့ပါ · ↑ ↓ နီး / ဝေး · ပြန်တက်ဖို့ Esc ဒါမှမဟုတ် O နှိပ်ပါ', ja: 'ドラッグか開いた手で見回す · ↑ ↓ 近く／遠く · Esc か O で上空に戻る' },
   autoLand: { en: 'Auto-land', my: 'အလိုအလျောက် ဆင်းသက်', ja: '自動着陸' },
   altitude: { en: 'Altitude', my: 'အမြင့်', ja: '高度' },
   missedPad: { en: 'Missed the pad — try again', my: 'ဆင်းသက်ကွင်းကို လွဲသွားပါပြီ — ထပ်ကြိုးစားပါ', ja: 'パッドを外れました — もう一度' },
