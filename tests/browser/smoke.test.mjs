@@ -215,6 +215,7 @@ test('starts in keyboard mode without a camera, with its version and no errors',
     const sizes = await Promise.all(scripts.map(async ([path, request]) => {
       const response = await request.response();
       assert.ok(response?.ok(), `Startup script ${path} must load successfully`);
+      assert.match(response.headers()['content-type'] ?? '', /javascript/i, path);
       return (await response.body()).length;
     }));
     const bytes = sizes.reduce((sum, size) => sum + size, 0);
