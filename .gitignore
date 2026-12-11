@@ -26,6 +26,8 @@ public/spaceport/draco/draco_wasm_wrapper.js
 
 .vercel
 .env*
+.dev.vars*
+.wrangler/
 
 # Isolated generated verification evidence; curated tests/audit stays visible.
 # New runs go outside the repository by default (scripts/evidence-path.mjs); an evidence folder

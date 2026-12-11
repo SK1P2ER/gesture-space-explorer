@@ -9,7 +9,7 @@ A 3D Solar System you control with hand gestures in front of your webcam: rotate
 ## Features
 
 - **Hand-gesture control** — nine distinct gestures (see [Controls](#controls)), designed so one can't be mistaken for another. Only the largest hand in view is in control, so people in the background can't take over.
-- **Private by design** — video never leaves the browser and nothing is stored. MediaPipe's WASM and model are self-hosted, so it also works **offline / in kiosk mode**.
+- **Private by design** — video never leaves the browser. MediaPipe's WASM and model are self-hosted, so it also works **offline / in kiosk mode**.
 - **Keyboard and mouse fallback** — everything works without a camera.
 - **Realistic planets (v1.1)**
   - 2K textures for every body, switching to **4K only for the planet you're zoomed in on**. Decoding happens off the main thread and uploads are spread over frames, so loading never stalls the hand tracker.
@@ -251,7 +251,7 @@ The camera only works over **HTTPS** or on `localhost`.
 
 ## Deploy (Vercel)
 
-It's a static Vite app: no server code and no environment variables.
+The public Explorer is a static Vite app. A separately configured [staff kiosk dashboard](docs/kiosk-dashboard.md) can count enrolled kiosks on the canonical Cloudflare host.
 
 | Setting | Value |
 |---|---|

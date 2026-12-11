@@ -40,6 +40,15 @@ user saves or shares it. Anything that breaks that is in scope, for example:
   layouts, AstroLife's bookings) leaking to other sites;
 - the deployment's own headers, such as the camera `Permissions-Policy`.
 
+The optional staff kiosk dashboard accepts empty, same-origin heartbeats from
+staff-enrolled kiosk browsers. It uses an eight-hour enrollment cookie and keeps
+the kiosk label, credential hash, expiry and last-seen time server-side. The
+dashboard counts kiosks seen in the last 90 seconds. Expired heartbeats are
+pruned from active storage, and SQLite recovery history follows the provider's
+retention. Worker request logs and traces are disabled for this service.
+Cloudflare still processes connection metadata. The ordinary public Explorer
+sends no heartbeat, and the service receives no camera, hand, or mission data.
+
 ## Out of scope
 
 - Bugs in browsers, three.js or MediaPipe themselves: report those to their
