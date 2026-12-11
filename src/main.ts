@@ -415,6 +415,12 @@ const skyLabels = new SkyLabels();
 // ------------------------------------------------------------ building (?flags=build) ----
 const entryQuery = new URLSearchParams(location.search);
 const FLAGS = new Set((entryQuery.get('flags') ?? '').split(',').filter(Boolean));
+if (import.meta.env.VITE_KIOSK_PRESENCE_ORIGIN === location.origin && FLAGS.has('presence') &&
+    document.cookie.split(';').some((cookie) => cookie.trim() === '__Host-gse-kiosk-enabled=1')) {
+  void import('./app/kioskPresence').then(({ startKioskPresence }) => startKioskPresence()).catch(() => {
+    // A missing presence chunk must never interrupt the Explorer.
+  });
+}
 // The combined AstroLife/Guided URL opens the passenger prototype directly.
 const shellCode = FLAGS.has('astrolife') && !FLAGS.has('guided') ? await import('./shell/shell') : null;
 // Code that only ?flags=cinematic or ?flags=build uses loads only with its flag (v2.5): visitors never download it.

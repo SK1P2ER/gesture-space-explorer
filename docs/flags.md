@@ -19,6 +19,7 @@ unknown name is ignored without an error.
 | `cinematic` | Camera views at Jezero: presets, a flyover and a golden-hour panorama. Offered only in the base view at Jezero. | Experimental (CHANGELOG) | `src/ui/cinematicControls.ts`, `src/scene/marsCinematicDirector.ts` |
 | `build` | The Builder: base building at Jezero (modules on a grid, power over a sol, levels). | Experimental (CHANGELOG; the code calls it the v2.1 prototype) | `src/app/build.ts` |
 | `operations` | Base operations at Jezero: moving rovers, doors and panels. Only Jezero; the moving parts run only at High quality. | Experimental (CHANGELOG) | `src/scene/baseKit/operations.ts`, `src/scene/baseKit/showcases.ts` |
+| `presence` | Staff kiosk heartbeat on the configured origin after enrollment. | Staff only, off by default | `src/app/kioskPresence.ts` |
 
 ### How flags combine
 

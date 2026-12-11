@@ -26,6 +26,7 @@
     "test:planetarium": "node scripts/test-planetarium.mjs",
     "test:destination-picker": "node --test --test-concurrency=1 tests/browser/destination-picker.test.mjs",
     "test:camera-lifecycle": "node --test --test-concurrency=1 tests/browser/camera-lifecycle.test.mjs",
+    "test:kiosk-worker": "node --test tests/kiosk.worker.integration.mjs",
     "test:screens": "node --test --test-concurrency=1 tests/browser/screens.test.mjs",
     "test:spaceport-gestures": "node --test --test-concurrency=1 tests/browser/spaceport-gestures.test.mjs",
     "test:spaceport-timeline": "node --test --test-concurrency=1 tests/browser/spaceport-timeline.test.mjs",
@@ -38,6 +39,7 @@
   "private": true,
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.1.1",
+    "jose": "^6.3.1",
     "lean-qr": "2.7.4",
     "lil-gui": "^0.21.0",
     "three": "^0.186.1"
@@ -50,6 +52,7 @@
     "sharp": "^0.35.5",
     "typescript": "^7.0.2",
     "vite": "^8.3.4",
-    "vitest": "^5.0.5"
+    "vitest": "^5.0.5",
+    "wrangler": "4.173.1"
   }
 }
