@@ -235,7 +235,12 @@ if (productionPreview) {
       await page.waitForLoadState('load');
       await frames();
       await assertStartupFeatureRequests(requested, flags);
-      assert.equal(await page.locator('#cinematic-panel').count(), flags.includes('cinematic') ? 1 : 0);
+      const cinematicPanel = page.locator('#cinematic-panel');
+      const cinematicEnabled = flags.includes('cinematic');
+      assert.equal(await cinematicPanel.count(), cinematicEnabled ? 1 : 0);
+      if (cinematicEnabled) {
+        assert.ok(await cinematicPanel.isVisible(), 'Cinematic panel must be visible at Jezero when enabled');
+      }
       assert.equal(await page.locator('#base-panel .build').count(), flags.includes('build') ? 1 : 0);
     });
   }
