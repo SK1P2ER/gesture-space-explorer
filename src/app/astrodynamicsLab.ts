@@ -5,13 +5,53 @@ import * as THREE from 'three';
 import { OrbitLabOverlay } from '../scene/orbitLabOverlay';
 import type { SolarSystem } from '../scene/solarSystem';
 import { runBenchmarkAsync, runExperimentAsync } from '../sim/astrodynamics/astroAsync';
-import type { AtmospherePreset, ExperimentId } from '../sim/astrodynamics/ephemerisAdapter';
+import type {
+  AtmospherePreset,
+  ExperimentId,
+  ExperimentReport,
+  PlaybackSample,
+} from '../sim/astrodynamics/ephemerisAdapter';
 import { AstrodynamicsPanel } from '../ui/astrodynamicsPanel';
+
+const PLAYBACK_CYCLE_S = 12;
 
 export interface AstrodynamicsLabDeps {
   readonly system: SolarSystem;
   readonly getClockTimeMs: () => number;
   readonly focusBody: (bodyId: string) => void;
+}
+
+function samplePlaybackAt(samples: readonly PlaybackSample[], tNorm: number): PlaybackSample | null {
+  const n = samples.length;
+  if (n === 0) return null;
+  if (n === 1) return samples[0];
+  const clamped = Math.min(1, Math.max(0, tNorm));
+  let lo = 0;
+  let hi = n - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (samples[mid].tNorm <= clamped) lo = mid;
+    else hi = mid;
+  }
+  const s0 = samples[lo];
+  const s1 = samples[hi];
+  const alpha = s1.tNorm > s0.tNorm ? (clamped - s0.tNorm) / (s1.tNorm - s0.tNorm) : 0;
+  return {
+    tNorm: clamped,
+    elapsedS: s0.elapsedS + (s1.elapsedS - s0.elapsedS) * alpha,
+    positionM: [
+      s0.positionM[0] + (s1.positionM[0] - s0.positionM[0]) * alpha,
+      s0.positionM[1] + (s1.positionM[1] - s0.positionM[1]) * alpha,
+      s0.positionM[2] + (s1.positionM[2] - s0.positionM[2]) * alpha,
+    ],
+    speedKms: s0.speedKms + (s1.speedKms - s0.speedKms) * alpha,
+    radialValue: s0.radialValue + (s1.radialValue - s0.radialValue) * alpha,
+    radialUnit: s0.radialUnit,
+    semiMajorAxisValue: s0.semiMajorAxisValue + (s1.semiMajorAxisValue - s0.semiMajorAxisValue) * alpha,
+    semiMajorAxisUnit: s0.semiMajorAxisUnit,
+    eccentricity: s0.eccentricity + (s1.eccentricity - s0.eccentricity) * alpha,
+    inclinationDeg: s0.inclinationDeg + (s1.inclinationDeg - s0.inclinationDeg) * alpha,
+  };
 }
 
 export class AstrodynamicsLab {
@@ -22,6 +62,11 @@ export class AstrodynamicsLab {
   private activeId: ExperimentId = 'earth-mars-lambert';
   private tofDays = 200;
   private atmosphere: AtmospherePreset = 'layered';
+  private customEpochMs: number | null = null;
+  private porkchopWindowStartMs: number | undefined;
+  private activeReport: ExperimentReport | null = null;
+  private playbackPlaying = true;
+  private playbackProgress = 0;
   private overlayEnabled = true;
   private inFlight: AbortController | null = null;
   private benchInFlight: AbortController | null = null;
@@ -33,6 +78,8 @@ export class AstrodynamicsLab {
     this.panel = new AstrodynamicsPanel({
       onSelectExperiment: (id) => {
         this.activeId = id;
+        this.porkchopWindowStartMs = undefined;
+        this.customEpochMs = null;
         this.runActive();
       },
       onTofChange: (days) => {
@@ -44,6 +91,8 @@ export class AstrodynamicsLab {
         this.runActive();
       },
       onRefreshEpoch: () => {
+        this.customEpochMs = null;
+        this.porkchopWindowStartMs = undefined;
         this.runActive();
       },
       onFocusHost: (bodyId) => {
@@ -55,8 +104,32 @@ export class AstrodynamicsLab {
       onCopyBenchmark: () => {
         this.runBenchmarkAndCopy();
       },
+      onSelectPorkchopCell: (departureMs, tofDays, windowStartMs) => {
+        this.activeId = 'nbody-mission';
+        this.customEpochMs = departureMs;
+        this.tofDays = tofDays;
+        this.porkchopWindowStartMs = windowStartMs;
+        this.runActive();
+      },
+      onTogglePlayback: () => {
+        this.playbackPlaying = !this.playbackPlaying;
+        this.syncPlaybackUI();
+      },
+      onScrubPlayback: (tNorm) => {
+        this.playbackPlaying = false;
+        this.playbackProgress = Math.min(1, Math.max(0, tNorm));
+        this.syncPlaybackUI();
+      },
     });
     this.runActive();
+  }
+
+  private syncPlaybackUI() {
+    this.overlay.setPlaybackProgress(this.playbackProgress);
+    const sample = this.activeReport
+      ? samplePlaybackAt(this.activeReport.playback.samples, this.playbackProgress)
+      : null;
+    this.panel.renderPlayback(sample, this.playbackPlaying);
   }
 
   private runBenchmarkAndCopy() {
@@ -104,16 +177,20 @@ export class AstrodynamicsLab {
     void runExperimentAsync(
       {
         id: this.activeId,
-        epochMs: this.deps.getClockTimeMs(),
+        epochMs: this.customEpochMs ?? this.deps.getClockTimeMs(),
         tofDays: this.tofDays,
         atmosphere: this.atmosphere,
+        porkchopWindowStartMs: this.porkchopWindowStartMs,
       },
       controller.signal,
     ).then(
       ({ report, backend }) => {
         if (this.disposed || controller.signal.aborted) return;
+        this.activeReport = report;
+        this.playbackProgress = 0;
         this.overlay.setReport(report);
         this.panel.renderReport(report, backend);
+        this.syncPlaybackUI();
       },
       (error: unknown) => {
         if (this.disposed || controller.signal.aborted) return;
@@ -123,8 +200,8 @@ export class AstrodynamicsLab {
     );
   }
 
-  /** Sync 3D trajectory overlay with host planet transform and hide during surface / clean views. */
-  update(mode: string, cleanView: boolean, photoMode: boolean) {
+  /** Sync 3D trajectory overlay, advance animated spacecraft playback, and hide during surface / clean views. */
+  update(mode: string, cleanView: boolean, photoMode: boolean, dt = 0) {
     if (this.disposed) return;
     const hideAll = cleanView || photoMode;
     this.panel.setHidden(hideAll);
@@ -132,6 +209,12 @@ export class AstrodynamicsLab {
     const spaceMode = mode === 'solarView' || mode === 'focus';
     const showOverlay = this.overlayEnabled && !hideAll && spaceMode;
     this.overlay.setVisible(showOverlay);
+
+    if (this.activeReport && this.playbackPlaying && !hideAll && dt > 0) {
+      this.playbackProgress = (this.playbackProgress + dt / PLAYBACK_CYCLE_S) % 1;
+      this.syncPlaybackUI();
+    }
+
     if (!showOverlay || this.overlay.activeFrame !== 'planet') return;
 
     const index = this.deps.system.nodes.findIndex((n) => n.body.id === this.overlay.activeHostBodyId);

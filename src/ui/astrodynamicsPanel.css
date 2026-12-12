@@ -266,3 +266,57 @@
   border-top: 1px solid rgba(132, 184, 255, 0.14);
   padding-top: 6px;
 }
+
+.astro-playback {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(12, 20, 38, 0.82);
+  border: 1px solid rgba(132, 184, 255, 0.18);
+}
+
+.astro-playback-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.astro-playback-row input[type='range'] {
+  flex: 1 1 auto;
+  accent-color: #56d4ff;
+}
+
+.astro-playback-readout {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  color: #c5dafc;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.astro-porkchop-wrap {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(12, 18, 34, 0.85);
+  border: 1px solid rgba(132, 184, 255, 0.18);
+}
+
+.astro-porkchop-svg {
+  width: 100%;
+  height: 146px;
+  display: block;
+}
+
+.astro-porkchop-cell {
+  cursor: pointer;
+}
+
+.astro-porkchop-status {
+  margin-top: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  color: #9cb6de;
+  font-variant-numeric: tabular-nums;
+}
