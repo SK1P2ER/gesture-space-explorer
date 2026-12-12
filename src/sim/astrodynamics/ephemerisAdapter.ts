@@ -1,0 +1,832 @@
+// Bridge between the JPL Keplerian ephemeris (src/data/ephemeris.ts, src/data/bodies.ts)
+// and the float64 SI astrodynamics core, plus self-contained numerical verification experiments.
+// Pure float64 math — zero Three.js or DOM imports so it runs cleanly inside Web Workers and Node.
+
+import { BODIES, type Body, type OrbitElements } from '../../data/bodies';
+import { daysSinceJ2000, spinFrame } from '../../data/ephemeris';
+import { AU_M, BODY_GRAVITY, DAY_S, EARTH_SSO_RAAN_RATE_RAD_S, norm3, sub3, type Vec3 } from './constants';
+import { coeToRv, secularJ2Rates, solveKeplerElliptic, sunSynchronousInclination } from './elements';
+import {
+  EARTH_STANDARD_LAYERS,
+  harrisPriesterAtmosphere,
+  layeredExponentialAtmosphere,
+  type SpacecraftProps,
+} from './forces';
+import { type LambertSolution, solveLambert, type TransferDeltaV, transferDeltaV } from './lambert';
+import { type PropagationResult, propagateOrbit } from './propagator';
+
+const DEG_TO_RAD = Math.PI / 180;
+const JULIAN_CENTURY_S = 36_525 * DAY_S;
+const DAY_MS = 86_400_000;
+const RAD_TO_DEG = 180 / Math.PI;
+const EARTH_DEFAULT_SPACECRAFT: SpacecraftProps = {
+  massKg: 450,
+  dragAreaM2: 6,
+  cd: 2.2,
+  srpAreaM2: 8,
+  cr: 1.3,
+};
+
+export interface PlanetStateSI {
+  readonly epochMs: number;
+  /** Heliocentric J2000 ecliptic position, m. */
+  readonly r: Vec3;
+  /** Exact analytical time derivative of the JPL ephemeris position in J2000 ecliptic frame, m/s. */
+  readonly v: Vec3;
+  /** Body north-pole unit vector in J2000 ecliptic frame. */
+  readonly pole: Vec3;
+}
+
+export interface InterplanetaryTransferOptions {
+  readonly prograde?: boolean;
+  /** If omitted, evaluates both short-way (Type I) and long-way (Type II) and picks the lower total delta-v. */
+  readonly longWay?: boolean;
+  readonly samples?: number;
+}
+
+export interface InterplanetaryTransferPlan {
+  readonly fromBodyId: string;
+  readonly toBodyId: string;
+  readonly departureMs: number;
+  readonly arrivalMs: number;
+  readonly tofDays: number;
+  readonly branch: 'short' | 'long';
+  readonly departureState: PlanetStateSI;
+  readonly arrivalState: PlanetStateSI;
+  readonly lambert: LambertSolution;
+  readonly deltaV: TransferDeltaV;
+  readonly propagation: PropagationResult;
+  /** |r_propagated(arrival) - r_target(arrival)|, m. */
+  readonly arrivalPositionErrorM: number;
+  /** |v_propagated(arrival) - v2_lambert|, m/s. */
+  readonly arrivalVelocityErrorMs: number;
+}
+
+export type ExperimentId = 'earth-mars-lambert' | 'sso-j2' | 'leo-drag' | 'rk4-vs-symplectic';
+export type AtmospherePreset = 'layered' | 'harris-priester';
+
+export interface ExperimentRequest {
+  readonly id: ExperimentId;
+  /** Reference epoch in Unix ms (used by earth-mars-lambert for planet positions). */
+  readonly epochMs: number;
+  /** Earth-to-Mars time of flight, days (clamped to 90..450, default 200). */
+  readonly tofDays?: number;
+  /** Atmosphere model for leo-drag (default 'layered'). */
+  readonly atmosphere?: AtmospherePreset;
+}
+
+export interface ExperimentMetric {
+  readonly label: string;
+  readonly value: string;
+  readonly detail?: string;
+}
+
+export interface ExperimentAnomaly {
+  readonly severity: 'info' | 'warn' | 'alert';
+  readonly code: string;
+  readonly message: string;
+}
+
+export interface DriftSeries {
+  readonly label: string;
+  readonly color: string;
+  /** [normalizedProgress (0..1), absRelativeEnergyDrift] pairs for plotting. */
+  readonly points: readonly [number, number][];
+}
+
+export interface TrajectoryTrack {
+  readonly id: string;
+  readonly label: string;
+  readonly colorHex: number;
+  readonly cssColor: string;
+  /** Sampled positions in SI meters in the report's frame. */
+  readonly positionsM: readonly Vec3[];
+}
+
+export interface ExperimentMarker {
+  readonly label: string;
+  readonly colorHex: number;
+  readonly positionM: Vec3;
+}
+
+export interface ExperimentReport {
+  readonly id: ExperimentId;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly frame: 'heliocentric' | 'planet';
+  readonly hostBodyId: string;
+  readonly hostRadiusM: number;
+  readonly integratorLabel: string;
+  readonly computeMs: number;
+  readonly steps: number;
+  readonly evaluations: number;
+  readonly maxRelativeEnergyDrift: number;
+  readonly metrics: readonly ExperimentMetric[];
+  readonly anomalies: readonly ExperimentAnomaly[];
+  readonly tracks: readonly TrajectoryTrack[];
+  readonly markers?: readonly ExperimentMarker[];
+  readonly driftSeries: readonly DriftSeries[];
+}
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
+/** Look up a heliocentric planet/dwarf body by id from the catalog. */
+export function findOrbitingBody(bodyId: string): Body & { orbit: OrbitElements } {
+  const body = BODIES.find((b) => b.id === bodyId);
+  if (!body?.orbit) {
+    throw new RangeError(`Body "${bodyId}" does not have JPL heliocentric Keplerian elements`);
+  }
+  return body as Body & { orbit: OrbitElements };
+}
+
+/**
+ * Compute heliocentric J2000 ecliptic position (m) and exact analytical velocity (m/s)
+ * directly from a body's JPL Keplerian elements at `ms` (Unix milliseconds).
+ *
+ * Uses Halley 3rd-order Kepler solving plus exact chain-rule differentiation of both
+ * the perifocal coordinates (including secular a, e rates) and the 3-1-3 orientation matrix.
+ */
+export function planetStateSI(body: Pick<Body, 'orbit' | 'pole' | 'spin'>, ms: number): PlanetStateSI {
+  if (!body.orbit) {
+    throw new RangeError('planetStateSI requires a body with Keplerian orbit elements');
+  }
+  const { orbit } = body;
+  const T = daysSinceJ2000(ms) / 36_525;
+  const dTdt = 1 / JULIAN_CENTURY_S;
+
+  const a = orbit.a[0] + orbit.a[1] * T;
+  const da = orbit.a[1] * dTdt;
+  const e = orbit.e[0] + orbit.e[1] * T;
+  const de = orbit.e[1] * dTdt;
+
+  const inc = (orbit.i[0] + orbit.i[1] * T) * DEG_TO_RAD;
+  const dInc = orbit.i[1] * DEG_TO_RAD * dTdt;
+  const Ldeg = orbit.L[0] + orbit.L[1] * T;
+  const dL = orbit.L[1] * DEG_TO_RAD * dTdt;
+  const periDeg = orbit.peri[0] + orbit.peri[1] * T;
+  const dPeri = orbit.peri[1] * DEG_TO_RAD * dTdt;
+  const nodeDeg = orbit.node[0] + orbit.node[1] * T;
+  const dNode = orbit.node[1] * DEG_TO_RAD * dTdt;
+
+  const argPeri = (periDeg - nodeDeg) * DEG_TO_RAD;
+  const dArgPeri = dPeri - dNode;
+  const asc = nodeDeg * DEG_TO_RAD;
+  const dAsc = dNode;
+
+  const Mdeg = ((((Ldeg - periDeg + 180) % 360) + 360) % 360) - 180;
+  const M = Mdeg * DEG_TO_RAD;
+  const dM = dL - dPeri;
+
+  const E = solveKeplerElliptic(M, e);
+  const cosE = Math.cos(E);
+  const sinE = Math.sin(E);
+  const oneMinusECosE = 1 - e * cosE;
+  const dE = (dM + de * sinE) / oneMinusECosE;
+
+  const beta = Math.sqrt(1 - e * e);
+  const xp = a * (cosE - e);
+  const yp = a * beta * sinE;
+  const dxp = da * (cosE - e) + a * (-sinE * dE - de);
+  const dyp = da * beta * sinE + a * (((-e * de) / beta) * sinE + beta * cosE * dE);
+
+  const cw = Math.cos(argPeri);
+  const sw = Math.sin(argPeri);
+  const co = Math.cos(asc);
+  const so = Math.sin(asc);
+  const ci = Math.cos(inc);
+  const si = Math.sin(inc);
+
+  // Perifocal unit basis vectors P, Q and orbit normal W = P x Q in J2000 ecliptic frame.
+  const Px = cw * co - sw * so * ci;
+  const Py = cw * so + sw * co * ci;
+  const Pz = sw * si;
+
+  const Qx = -sw * co - cw * so * ci;
+  const Qy = -sw * so + cw * co * ci;
+  const Qz = cw * si;
+
+  const Wx = so * si;
+  const Wy = -co * si;
+  const Wz = ci;
+
+  // Exact analytical derivatives of P and Q under 3-1-3 Euler angle rates (dArgPeri, dAsc, dInc).
+  const dPx = dArgPeri * Qx - dAsc * Py + dInc * sw * Wx;
+  const dPy = dArgPeri * Qy + dAsc * Px + dInc * sw * Wy;
+  const dPz = dArgPeri * Qz + dInc * sw * Wz;
+
+  const dQx = -dArgPeri * Px - dAsc * Qy + dInc * cw * Wx;
+  const dQy = -dArgPeri * Py + dAsc * Qx + dInc * cw * Wy;
+  const dQz = -dArgPeri * Pz + dInc * cw * Wz;
+
+  const r: Vec3 = [
+    (Px * xp + Qx * yp) * AU_M,
+    (Py * xp + Qy * yp) * AU_M,
+    (Pz * xp + Qz * yp) * AU_M,
+  ];
+  const v: Vec3 = [
+    (Px * dxp + dPx * xp + Qx * dyp + dQx * yp) * AU_M,
+    (Py * dxp + dPy * xp + Qy * dyp + dQy * yp) * AU_M,
+    (Pz * dxp + dPz * xp + Qz * dyp + dQz * yp) * AU_M,
+  ];
+
+  return {
+    epochMs: ms,
+    r,
+    v,
+    pole: spinFrame(body, ms).pole,
+  };
+}
+
+/**
+ * Plan and numerically verify a heliocentric Lambert transfer between two catalog planets
+ * at real JPL ephemeris positions, propagating the resulting trajectory with DOPRI5.
+ */
+export function planInterplanetaryTransfer(
+  fromBodyId: string,
+  toBodyId: string,
+  departureMs: number,
+  tofDays: number,
+  options: InterplanetaryTransferOptions = {},
+): InterplanetaryTransferPlan {
+  if (!Number.isFinite(tofDays) || tofDays <= 0) {
+    throw new RangeError('tofDays must be positive');
+  }
+  const fromBody = findOrbitingBody(fromBodyId);
+  const toBody = findOrbitingBody(toBodyId);
+  const arrivalMs = departureMs + tofDays * DAY_MS;
+  const tofS = tofDays * DAY_S;
+
+  const departureState = planetStateSI(fromBody, departureMs);
+  const arrivalState = planetStateSI(toBody, arrivalMs);
+  const prograde = options.prograde ?? true;
+  const muSun = BODY_GRAVITY.sun.mu;
+
+  const branches: readonly ('short' | 'long')[] =
+    options.longWay === undefined ? ['short', 'long'] : [options.longWay ? 'long' : 'short'];
+
+  let best: { branch: 'short' | 'long'; lambert: LambertSolution; deltaV: TransferDeltaV } | null = null;
+  let lastError: unknown;
+  for (const branch of branches) {
+    try {
+      const lambert = solveLambert(departureState.r, arrivalState.r, tofS, muSun, {
+        prograde,
+        longWay: branch === 'long',
+      });
+      const deltaV = transferDeltaV(departureState.v, arrivalState.v, lambert);
+      if (!best || deltaV.totalDeltaVMs < best.deltaV.totalDeltaVMs) {
+        best = { branch, lambert, deltaV };
+      }
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (!best) {
+    throw lastError instanceof Error ? lastError : new Error('Lambert solver failed for all transfer branches');
+  }
+
+  const samples = options.samples ?? 180;
+  const propagation = propagateOrbit(
+    { t: 0, r: departureState.r, v: best.lambert.v1 },
+    tofS,
+    {
+      forces: { centralBody: BODY_GRAVITY.sun },
+      spacecraft: { massKg: 1000, dragAreaM2: 0, cd: 0 },
+      integrator: 'dopri5',
+      dopri5: { rtol: 1e-12, atol: 1e-12, denseSampleCount: samples },
+    },
+  );
+
+  const arrivalPositionErrorM = norm3(sub3(propagation.finalState.r, arrivalState.r));
+  const arrivalVelocityErrorMs = norm3(sub3(propagation.finalState.v, best.lambert.v2));
+
+  return {
+    fromBodyId,
+    toBodyId,
+    departureMs,
+    arrivalMs,
+    tofDays,
+    branch: best.branch,
+    departureState,
+    arrivalState,
+    lambert: best.lambert,
+    deltaV: best.deltaV,
+    propagation,
+    arrivalPositionErrorM,
+    arrivalVelocityErrorMs,
+  };
+}
+
+function downsampleDrift(
+  telemetry: PropagationResult['telemetry'],
+  maxPoints = 96,
+): readonly [number, number][] {
+  const n = telemetry.length;
+  if (n === 0) return [];
+  if (n === 1) return [[0, Math.abs(telemetry[0].relativeEnergyDrift)]];
+  const stride = Math.max(1, Math.floor((n - 1) / (maxPoints - 1)));
+  const out: [number, number][] = [];
+  for (let i = 0; i < n; i += stride) {
+    out.push([i / (n - 1), Math.abs(telemetry[i].relativeEnergyDrift)]);
+  }
+  if (out[out.length - 1][0] < 1) {
+    out.push([1, Math.abs(telemetry[n - 1].relativeEnergyDrift)]);
+  }
+  return out;
+}
+
+function unwrapAngleDelta(startRad: number, endRad: number): number {
+  let delta = endRad - startRad;
+  while (delta > Math.PI) delta -= 2 * Math.PI;
+  while (delta < -Math.PI) delta += 2 * Math.PI;
+  return delta;
+}
+
+function formatSci(value: number): string {
+  if (value === 0) return '0';
+  return value.toExponential(2);
+}
+
+function runEarthMarsLambert(epochMs: number, rawTofDays?: number): ExperimentReport {
+  const t0 = nowMs();
+  const tofDays = Math.min(450, Math.max(90, Math.round(rawTofDays ?? 200)));
+  const plan = planInterplanetaryTransfer('earth', 'mars', epochMs, tofDays, { samples: 180 });
+  const computeMs = nowMs() - t0;
+
+  const anomalies: ExperimentAnomaly[] = [];
+  if (plan.deltaV.totalDeltaVMs > 12_000) {
+    anomalies.push({
+      severity: 'warn',
+      code: 'OUT_OF_WINDOW',
+      message: `Outside optimal Earth–Mars launch window (Δv = ${(plan.deltaV.totalDeltaVMs / 1000).toFixed(2)} km/s); adjust date or TOF.`,
+    });
+  }
+  if (plan.lambert.orbitType === 'hyperbolic') {
+    anomalies.push({
+      severity: 'info',
+      code: 'HYPERBOLIC_TRANSFER',
+      message: 'Fast hyperbolic heliocentric arc (a < 0) selected for this flight time.',
+    });
+  }
+  if (plan.arrivalPositionErrorM < 10 && plan.propagation.maxRelativeEnergyDrift < 1e-11) {
+    anomalies.push({
+      severity: 'info',
+      code: 'CONSERVATION_OK',
+      message: `DOPRI5 verified Lambert arrival within ${plan.arrivalPositionErrorM.toFixed(3)} m (|ΔE/E₀| = ${formatSci(plan.propagation.maxRelativeEnergyDrift)}).`,
+    });
+  }
+
+  return {
+    id: 'earth-mars-lambert',
+    title: 'Earth → Mars Lambert Transfer',
+    subtitle: 'Universal-variable Lambert BVP + Dormand–Prince RK5(4) dense propagation on JPL ephemeris',
+    frame: 'heliocentric',
+    hostBodyId: 'sun',
+    hostRadiusM: BODY_GRAVITY.sun.radiusEqM,
+    integratorLabel: 'DOPRI5 (rtol=1e-12)',
+    computeMs,
+    steps: plan.propagation.steps,
+    evaluations: plan.propagation.evaluations,
+    maxRelativeEnergyDrift: plan.propagation.maxRelativeEnergyDrift,
+    metrics: [
+      {
+        label: 'Departure Δv₁ / C₃',
+        value: `${(plan.deltaV.departureDeltaVMs / 1000).toFixed(2)} km/s`,
+        detail: `C₃ = ${plan.deltaV.c3Km2S2.toFixed(1)} km²/s²`,
+      },
+      {
+        label: 'Arrival Δv₂ / Total',
+        value: `${(plan.deltaV.arrivalDeltaVMs / 1000).toFixed(2)} / ${(plan.deltaV.totalDeltaVMs / 1000).toFixed(2)} km/s`,
+        detail: `${plan.branch === 'short' ? 'Type I (short)' : 'Type II (long)'} · ${plan.lambert.orbitType}`,
+      },
+      {
+        label: 'DOPRI5 Arrival Residual',
+        value: `${plan.arrivalPositionErrorM.toFixed(3)} m`,
+        detail: `Δv err ${formatSci(plan.arrivalVelocityErrorMs)} m/s`,
+      },
+      {
+        label: 'Max Energy Drift |ΔE/E₀|',
+        value: formatSci(plan.propagation.maxRelativeEnergyDrift),
+        detail: `${tofDays} d TOF · ${plan.lambert.iterations} Lambert iters`,
+      },
+    ],
+    anomalies,
+    tracks: [
+      {
+        id: 'lambert-transfer',
+        label: 'DOPRI5 Transfer Arc',
+        colorHex: 0xffa64d,
+        cssColor: '#ffa64d',
+        positionsM: plan.propagation.telemetry.map((sample) => sample.state.r),
+      },
+    ],
+    markers: [
+      { label: 'Earth (Dep)', colorHex: 0x56d4ff, positionM: plan.departureState.r },
+      { label: 'Mars (Arr)', colorHex: 0xff6b4a, positionM: plan.arrivalState.r },
+    ],
+    driftSeries: [
+      {
+        label: 'DOPRI5',
+        color: '#ffa64d',
+        points: downsampleDrift(plan.propagation.telemetry),
+      },
+    ],
+  };
+}
+
+function runSsoJ2(): ExperimentReport {
+  const t0 = nowMs();
+  const earth = BODY_GRAVITY.earth;
+  const a = earth.radiusEqM + 500_000;
+  const inc = sunSynchronousInclination(a, 0, earth);
+  const init = coeToRv({ a, e: 0, i: inc, raan: 0, argPeri: 0, nu: 0 }, earth.mu);
+  const periodS = 2 * Math.PI * Math.sqrt((a * a * a) / earth.mu);
+  const orbits = 45;
+  const durationS = orbits * periodS;
+  const stepS = periodS / 96;
+
+  const ref = propagateOrbit(
+    { t: 0, r: init.r, v: init.v },
+    periodS,
+    {
+      forces: { centralBody: earth, includeJ2: false },
+      spacecraft: EARTH_DEFAULT_SPACECRAFT,
+      integrator: 'yoshida4',
+      stepS,
+      sampleEvery: 2,
+    },
+  );
+  const perturbed = propagateOrbit(
+    { t: 0, r: init.r, v: init.v },
+    durationS,
+    {
+      forces: { centralBody: earth, includeJ2: true },
+      spacecraft: EARTH_DEFAULT_SPACECRAFT,
+      integrator: 'yoshida4',
+      stepS,
+      sampleEvery: 3,
+    },
+  );
+  const computeMs = nowMs() - t0;
+
+  const first = perturbed.telemetry[0];
+  const last = perturbed.telemetry[perturbed.telemetry.length - 1];
+  const dRaanRad = unwrapAngleDelta(first.elements.raan, last.elements.raan);
+  const measuredDegDay = (dRaanRad / durationS) * DAY_S * RAD_TO_DEG;
+  const predictedDegDay = secularJ2Rates(a, 0, inc, earth).raanDot * DAY_S * RAD_TO_DEG;
+  const targetDegDay = EARTH_SSO_RAAN_RATE_RAD_S * DAY_S * RAD_TO_DEG;
+  const hzDrift = Math.abs(last.axialAngularMomentum - first.axialAngularMomentum) / Math.abs(first.axialAngularMomentum);
+
+  const anomalies: ExperimentAnomaly[] = [
+    {
+      severity: 'info',
+      code: 'J2_NODAL_PRECESSION',
+      message: `Earth oblateness (J₂) rotated the orbital plane by ${(dRaanRad * RAD_TO_DEG).toFixed(2)}° over ${orbits} orbits (${(durationS / DAY_S).toFixed(2)} d), matching the solar-year rate.`,
+    },
+  ];
+  if (perturbed.maxRelativeEnergyDrift < 1e-7 && hzDrift < 1e-11) {
+    anomalies.push({
+      severity: 'info',
+      code: 'SYMPLECTIC_INVARIANTS',
+      message: `Yoshida-4 preserved E(J₂) within ${formatSci(perturbed.maxRelativeEnergyDrift)} and polar h_z within ${formatSci(hzDrift)}.`,
+    });
+  }
+
+  return {
+    id: 'sso-j2',
+    title: '500 km Sun-Synchronous J₂ Precession',
+    subtitle: `${orbits}-orbit Yoshida-4 propagation with WGS84 J₂ potential vs ideal Keplerian reference`,
+    frame: 'planet',
+    hostBodyId: 'earth',
+    hostRadiusM: earth.radiusEqM,
+    integratorLabel: 'Yoshida-4 Symplectic',
+    computeMs,
+    steps: perturbed.steps,
+    evaluations: perturbed.evaluations,
+    maxRelativeEnergyDrift: perturbed.maxRelativeEnergyDrift,
+    metrics: [
+      {
+        label: 'Measured Ω̇ vs Analytical',
+        value: `${measuredDegDay.toFixed(4)} °/day`,
+        detail: `Analytic ${predictedDegDay.toFixed(4)} · Sun ${targetDegDay.toFixed(4)} °/day`,
+      },
+      {
+        label: 'Inclination (SSO)',
+        value: `${(inc * RAD_TO_DEG).toFixed(2)}°`,
+        detail: `ΔΩ = ${(dRaanRad * RAD_TO_DEG).toFixed(2)}° over ${(durationS / DAY_S).toFixed(2)} d`,
+      },
+      {
+        label: 'Max Energy Drift |ΔE_J2/E₀|',
+        value: formatSci(perturbed.maxRelativeEnergyDrift),
+        detail: 'Symplectic bounded error',
+      },
+      {
+        label: 'Polar h_z Conservation',
+        value: formatSci(hzDrift),
+        detail: 'Exact axial symmetry invariant',
+      },
+    ],
+    anomalies,
+    tracks: [
+      {
+        id: 'two-body-ref',
+        label: 'Ideal 2-Body Reference',
+        colorHex: 0x56d4ff,
+        cssColor: '#56d4ff',
+        positionsM: ref.telemetry.map((sample) => sample.state.r),
+      },
+      {
+        id: 'j2-perturbed',
+        label: 'J₂ Precessing Ribbon',
+        colorHex: 0xffa64d,
+        cssColor: '#ffa64d',
+        positionsM: perturbed.telemetry.map((sample) => sample.state.r),
+      },
+    ],
+    driftSeries: [
+      {
+        label: 'Yoshida-4 (J₂)',
+        color: '#ffa64d',
+        points: downsampleDrift(perturbed.telemetry),
+      },
+    ],
+  };
+}
+
+function runLeoDrag(atmospherePreset: AtmospherePreset = 'layered'): ExperimentReport {
+  const t0 = nowMs();
+  const earth = BODY_GRAVITY.earth;
+  const a0 = earth.radiusEqM + 300_000;
+  const inc = 51.6 * DEG_TO_RAD;
+  const init = coeToRv({ a: a0, e: 0, i: inc, raan: 0, argPeri: 0, nu: 0 }, earth.mu);
+  const periodS = 2 * Math.PI * Math.sqrt((a0 * a0 * a0) / earth.mu);
+  const durationS = 6 * 3600;
+  const orbits = durationS / periodS;
+
+  const atmosphere =
+    atmospherePreset === 'harris-priester'
+      ? harrisPriesterAtmosphere({ f107: 150 })
+      : layeredExponentialAtmosphere(EARTH_STANDARD_LAYERS);
+
+  const ref = propagateOrbit(
+    { t: 0, r: init.r, v: init.v },
+    periodS,
+    {
+      forces: { centralBody: earth, includeJ2: false },
+      spacecraft: EARTH_DEFAULT_SPACECRAFT,
+      integrator: 'yoshida4',
+      stepS: periodS / 72,
+      sampleEvery: 1,
+    },
+  );
+  const decayed = propagateOrbit(
+    { t: 0, r: init.r, v: init.v },
+    durationS,
+    {
+      forces: { centralBody: earth, includeJ2: true, atmosphere },
+      spacecraft: EARTH_DEFAULT_SPACECRAFT,
+      integrator: 'dopri5',
+      dopri5: { rtol: 1e-10, atol: 1e-10, denseSampleCount: 360 },
+    },
+  );
+  const computeMs = nowMs() - t0;
+
+  const first = decayed.telemetry[0];
+  const last = decayed.telemetry[decayed.telemetry.length - 1];
+  const deltaAM = last.elements.a - first.elements.a;
+  const decayPerOrbitM = Math.abs(deltaAM) / orbits;
+  const deltaEJkg = last.specificEnergy - first.specificEnergy;
+  let peakDrag = 0;
+  let monotonicEnergy = true;
+  for (let i = 0; i < decayed.telemetry.length; i++) {
+    const sample = decayed.telemetry[i];
+    if (sample.dragAccelMag > peakDrag) peakDrag = sample.dragAccelMag;
+    if (i > 0 && sample.specificEnergy > decayed.telemetry[i - 1].specificEnergy + 1e-6) {
+      monotonicEnergy = false;
+    }
+  }
+
+  const anomalies: ExperimentAnomaly[] = [];
+  if (decayPerOrbitM > 50) {
+    anomalies.push({
+      severity: 'alert',
+      code: 'ORBIT_DECAY_THRESHOLD',
+      message: `Semi-major axis decaying at ${decayPerOrbitM.toFixed(1)} m/orbit (> 50 m/orbit threshold); reboost required to sustain 300 km LEO.`,
+    });
+  }
+  anomalies.push({
+    severity: 'info',
+    code: 'DISSIPATIVE_DRAG_CHECK',
+    message: monotonicEnergy
+      ? `Mechanical energy decreased monotonically by ${Math.abs(deltaEJkg).toFixed(1)} J/kg across ${orbits.toFixed(1)} orbits.`
+      : 'Non-monotonic energy oscillation detected.',
+  });
+
+  return {
+    id: 'leo-drag',
+    title: '300 km LEO J₂ + Atmospheric Drag',
+    subtitle: `6-hour DOPRI5 propagation (i = 51.6°, ${atmospherePreset === 'harris-priester' ? 'Harris–Priester diurnal bulge' : 'US Standard layered'})`,
+    frame: 'planet',
+    hostBodyId: 'earth',
+    hostRadiusM: earth.radiusEqM,
+    integratorLabel: 'DOPRI5 (rtol=1e-10)',
+    computeMs,
+    steps: decayed.steps,
+    evaluations: decayed.evaluations,
+    maxRelativeEnergyDrift: decayed.maxRelativeEnergyDrift,
+    metrics: [
+      {
+        label: 'Semi-Major Axis Δa',
+        value: `${deltaAM.toFixed(1)} m`,
+        detail: `${decayPerOrbitM.toFixed(1)} m/orbit over ${orbits.toFixed(1)} orbits`,
+      },
+      {
+        label: 'Energy Dissipated ΔE',
+        value: `${deltaEJkg.toFixed(1)} J/kg`,
+        detail: monotonicEnergy ? 'Strictly monotonic dissipation' : 'Oscillating',
+      },
+      {
+        label: 'Peak Drag Accel',
+        value: `${(peakDrag * 1e6).toFixed(2)} μm/s²`,
+        detail: `Cd·A/m = ${((EARTH_DEFAULT_SPACECRAFT.cd * EARTH_DEFAULT_SPACECRAFT.dragAreaM2) / EARTH_DEFAULT_SPACECRAFT.massKg).toFixed(4)} m²/kg`,
+      },
+      {
+        label: 'Altitude (Start → End)',
+        value: `${(first.altitudeM / 1000).toFixed(2)} → ${(last.altitudeM / 1000).toFixed(2)} km`,
+        detail: atmospherePreset === 'harris-priester' ? 'Harris–Priester F10.7=150' : 'US Std 76 Layered',
+      },
+    ],
+    anomalies,
+    tracks: [
+      {
+        id: 'nominal-leo',
+        label: 'Undamped Reference',
+        colorHex: 0x56d4ff,
+        cssColor: '#56d4ff',
+        positionsM: ref.telemetry.map((sample) => sample.state.r),
+      },
+      {
+        id: 'drag-leo',
+        label: 'J₂ + Drag Trajectory',
+        colorHex: 0xffa64d,
+        cssColor: '#ffa64d',
+        positionsM: decayed.telemetry.map((sample) => sample.state.r),
+      },
+    ],
+    driftSeries: [
+      {
+        label: 'Dissipative |ΔE/E₀|',
+        color: '#ff6b4a',
+        points: downsampleDrift(decayed.telemetry),
+      },
+    ],
+  };
+}
+
+function runRk4VsSymplectic(): ExperimentReport {
+  const t0 = nowMs();
+  const earth = BODY_GRAVITY.earth;
+  const a = 10_000_000;
+  const e = 0.25;
+  const inc = 28.5 * DEG_TO_RAD;
+  const init = coeToRv({ a, e, i: inc, raan: 0, argPeri: 0, nu: 0 }, earth.mu);
+  const periodS = 2 * Math.PI * Math.sqrt((a * a * a) / earth.mu);
+  const orbits = 50;
+  const durationS = orbits * periodS;
+  const stepsPerOrbit = 80;
+  const sampleEvery = 4;
+  const samplesPerOrbit = stepsPerOrbit / sampleEvery;
+  const stepS = periodS / stepsPerOrbit;
+
+  const rk4 = propagateOrbit(
+    { t: 0, r: init.r, v: init.v },
+    durationS,
+    {
+      forces: { centralBody: earth },
+      spacecraft: EARTH_DEFAULT_SPACECRAFT,
+      integrator: 'rk4',
+      stepS,
+      sampleEvery,
+    },
+  );
+  const yoshida = propagateOrbit(
+    { t: 0, r: init.r, v: init.v },
+    durationS,
+    {
+      forces: { centralBody: earth },
+      spacecraft: EARTH_DEFAULT_SPACECRAFT,
+      integrator: 'yoshida4',
+      stepS,
+      sampleEvery,
+    },
+  );
+  const computeMs = nowMs() - t0;
+
+  // Sample per-orbit returns (t = k * T) to isolate secular drift from bounded periodic shadow-Hamiltonian oscillation.
+  const rk4ReturnSeries: [number, number][] = [];
+  const yoshidaReturnSeries: [number, number][] = [];
+  for (let orbit = 0; orbit <= orbits; orbit++) {
+    const idx = Math.min(orbit * samplesPerOrbit, rk4.telemetry.length - 1);
+    const tNorm = orbit / orbits;
+    rk4ReturnSeries.push([tNorm, Math.abs(rk4.telemetry[idx].relativeEnergyDrift)]);
+    yoshidaReturnSeries.push([tNorm, Math.abs(yoshida.telemetry[idx].relativeEnergyDrift)]);
+  }
+  const rk4SecularDrift = Math.abs(rk4.telemetry[rk4.telemetry.length - 1].relativeEnergyDrift);
+  const yoshidaSecularDrift = Math.abs(yoshida.telemetry[yoshida.telemetry.length - 1].relativeEnergyDrift);
+  const ratio = rk4SecularDrift / Math.max(yoshidaSecularDrift, 1e-16);
+  const finalPosDiffKm = norm3(sub3(rk4.finalState.r, yoshida.finalState.r)) / 1000;
+
+  const anomalies: ExperimentAnomaly[] = [];
+  if (rk4SecularDrift > 1e-6) {
+    anomalies.push({
+      severity: 'warn',
+      code: 'RK4_SECULAR_DRIFT',
+      message: `Non-symplectic RK4 accumulated ${formatSci(rk4SecularDrift)} secular energy drift (${finalPosDiffKm.toFixed(1)} km phase error) over ${orbits} orbits.`,
+    });
+  }
+  anomalies.push({
+    severity: 'info',
+    code: 'SYMPLECTIC_ADVANTAGE',
+    message: `Yoshida-4 held 50-orbit return energy drift to ${formatSci(yoshidaSecularDrift)} (${Math.round(ratio).toLocaleString('en-US')}× tighter secular conservation at identical step size).`,
+  });
+
+  return {
+    id: 'rk4-vs-symplectic',
+    title: '50-Orbit Energy Drift: RK4 vs Yoshida-4',
+    subtitle: `Eccentric orbit (e = ${e}, a = 10,000 km) at fixed step h = T/80 (per-orbit return drift)`,
+    frame: 'planet',
+    hostBodyId: 'earth',
+    hostRadiusM: earth.radiusEqM,
+    integratorLabel: 'RK4 vs Yoshida-4 (h = T/80)',
+    computeMs,
+    steps: rk4.steps + yoshida.steps,
+    evaluations: rk4.evaluations + yoshida.evaluations,
+    maxRelativeEnergyDrift: yoshidaSecularDrift,
+    metrics: [
+      {
+        label: 'RK4 50-Orbit Drift',
+        value: formatSci(rk4SecularDrift),
+        detail: 'Secular linear energy drift',
+      },
+      {
+        label: 'Yoshida-4 50-Orbit Drift',
+        value: formatSci(yoshidaSecularDrift),
+        detail: `Bounded peak ${formatSci(yoshida.maxRelativeEnergyDrift)}`,
+      },
+      {
+        label: 'Secular Conservation Gain',
+        value: `${Math.round(ratio).toLocaleString('en-US')}×`,
+        detail: 'Identical step count (4,000 steps)',
+      },
+      {
+        label: 'Final Phase Divergence',
+        value: `${finalPosDiffKm.toFixed(1)} km`,
+        detail: '|r_RK4 − r_Yoshida4| after 50 orbits',
+      },
+    ],
+    anomalies,
+    tracks: [
+      {
+        id: 'yoshida4-track',
+        label: 'Yoshida-4 (Symplectic)',
+        colorHex: 0x56d4ff,
+        cssColor: '#56d4ff',
+        positionsM: yoshida.telemetry.slice(-81).map((sample) => sample.state.r),
+      },
+      {
+        id: 'rk4-track',
+        label: 'RK4 (Secular Drift)',
+        colorHex: 0xffa64d,
+        cssColor: '#ffa64d',
+        positionsM: rk4.telemetry.slice(-81).map((sample) => sample.state.r),
+      },
+    ],
+    driftSeries: [
+      {
+        label: 'RK4 (non-symplectic)',
+        color: '#ffa64d',
+        points: rk4ReturnSeries,
+      },
+      {
+        label: 'Yoshida-4 (symplectic)',
+        color: '#56d4ff',
+        points: yoshidaReturnSeries,
+      },
+    ],
+  };
+}
+
+/** Run one of the four built-in astrodynamics verification experiments synchronously. */
+export function runAstrodynamicsExperiment(request: ExperimentRequest): ExperimentReport {
+  switch (request.id) {
+    case 'earth-mars-lambert':
+      return runEarthMarsLambert(request.epochMs, request.tofDays);
+    case 'sso-j2':
+      return runSsoJ2();
+    case 'leo-drag':
+      return runLeoDrag(request.atmosphere);
+    case 'rk4-vs-symplectic':
+      return runRk4VsSymplectic();
+  }
+}

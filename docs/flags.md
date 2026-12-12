@@ -19,6 +19,7 @@ unknown name is ignored without an error.
 | `cinematic` | Camera views at Jezero: presets, a flyover and a golden-hour panorama. Offered only in the base view at Jezero. | Experimental (CHANGELOG) | `src/ui/cinematicControls.ts`, `src/scene/marsCinematicDirector.ts` |
 | `build` | The Builder: base building at Jezero (modules on a grid, power over a sol, levels). | Experimental (CHANGELOG; the code calls it the v2.1 prototype) | `src/app/build.ts` |
 | `operations` | Base operations at Jezero: moving rovers, doors and panels. Only Jezero; the moving parts run only at High quality. | Experimental (CHANGELOG) | `src/scene/baseKit/operations.ts`, `src/scene/baseKit/showcases.ts` |
+| `astrodynamics` | **Astrodynamics Lab**: float64 SI numerical mechanics overlay and telemetry HUD (Earth–Mars Lambert transfers on JPL ephemeris, J₂ Sun-synchronous nodal precession, LEO atmospheric drag decay, and 50-orbit RK4 vs Yoshida-4 symplectic energy drift comparison), executed off-main-thread in a module Worker. | Experimental (opt-in) | `src/app/astrodynamicsLab.ts`, loaded with `import()` only when the flag is on |
 
 ### How flags combine
 
@@ -32,6 +33,7 @@ planetarium      = planetarium and not (AstroLife hub, Guided mission or studio)
 free mode        = (picker3d or planetarium) and not (Guided mission or AstroLife hub)
 studio stage     = picker3d and studio
 cinematic, build, operations: their own flag only, each at Jezero
+astrodynamics: its own flag only (space overview and planet focus views)
 ```
 
 What that means in practice:
@@ -50,6 +52,7 @@ What that means in practice:
 | `picker3d,studio` | The studio spike in free mode. With Guided it stays idle: Guided's destination step keeps its own card. |
 | `?base=tanegashima&site=ground` (no flag) | The Tanegashima ground view with the 3D picker, but not free mode. Not with Guided or the AstroLife hub. |
 | `cinematic`, `build`, `operations` | Independent of the others and of each other; each acts at Jezero only. |
+| `astrodynamics` | Independent of other flags; adds the Astrodynamics Lab panel and 3D orbital overlay in `solarView` and `focus` modes. |
 
 ### CI coverage
 
@@ -67,8 +70,9 @@ and WebKit) and one case of `camera-lifecycle`. The other browser suites run loc
 | `cinematic` | `smoke`, `destination-picker` | — | `marsCinematic` |
 | `build` | `smoke`, `destination-picker` | — | `build`, `buildRules`, `buildGrab` |
 | `operations` | — | — | `marsOperations` |
+| `astrodynamics` | — | — | `astrodynamics`, `astrodynamicsLab` |
 
-`operations` has no browser test; `studio` has browser tests only outside CI.
+`operations` and `astrodynamics` have no browser tests; `studio` has browser tests only outside CI.
 
 ## Link parameters
 
