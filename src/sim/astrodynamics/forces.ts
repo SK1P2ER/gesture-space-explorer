@@ -16,6 +16,7 @@ import {
   scale3,
   SOLAR_PRESSURE_1AU,
   SOLAR_RADIUS_M,
+  SPEED_OF_LIGHT_M_S,
   sub3,
   type Vec3,
   ZERO3,
@@ -374,4 +375,43 @@ export function solarRadiationPressure(
     const c = -mag / distSun;
     return [c * toSun[0], c * toSun[1], c * toSun[2]];
   };
+}
+
+/**
+ * First-order Post-Newtonian (1PN) General Relativity Schwarzschild acceleration (IERS 2010 Eq. 10.12):
+ *   a_1PN = (mu / (c^2 * r^3)) * [ (4*mu/r - v^2) * r + 4 * (r . v) * v ]
+ * Reproduces Einstein's anomalous perihelion advance (42.9805 arcsec/century for Mercury).
+ */
+export function relativity1PN(mu: number): ForceModel {
+  const invC2 = 1 / (SPEED_OF_LIGHT_M_S * SPEED_OF_LIGHT_M_S);
+  return (_t, r, v) => {
+    const r2 = normSq3(r);
+    const rMag = Math.sqrt(r2);
+    const v2 = normSq3(v);
+    const rv = dot3(r, v);
+    const coeff = (mu * invC2) / (r2 * rMag);
+    const termR = (4 * mu) / rMag - v2;
+    const termV = 4 * rv;
+    return [
+      coeff * (termR * r[0] + termV * v[0]),
+      coeff * (termR * r[1] + termV * v[1]),
+      coeff * (termR * r[2] + termV * v[2]),
+    ];
+  };
+}
+
+/**
+ * Analytical Einstein 1PN secular perihelion advance per orbit, radians:
+ *   Delta_varpi = 6 * pi * mu / (c^2 * a * (1 - e^2))
+ */
+export function einsteinPerihelionRateRadPerOrbit(
+  mu: number,
+  semiMajorAxisM: number,
+  eccentricity: number,
+): number {
+  if (!(mu > 0) || !(semiMajorAxisM > 0) || eccentricity < 0 || eccentricity >= 1) {
+    throw new RangeError('Einstein perihelion rate requires mu > 0, a > 0, and 0 <= e < 1.');
+  }
+  const c2 = SPEED_OF_LIGHT_M_S * SPEED_OF_LIGHT_M_S;
+  return (6 * Math.PI * mu) / (c2 * semiMajorAxisM * (1 - eccentricity * eccentricity));
 }
