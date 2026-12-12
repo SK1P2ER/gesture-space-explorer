@@ -69,6 +69,7 @@ import { isOuterStation } from './data/baseLayouts/outerStations';
 import { Build } from './app/build';
 import type { BuildPanel } from './ui/buildPanel';
 import type { BuildGrab } from './gestures/buildGrab';
+import type { AstrodynamicsLab } from './app/astrodynamicsLab';
 import { CELL } from './sim/buildRules';
 import { skyOver, type SkyReport } from './app/baseSky';
 import { clockLabel, nextSetting } from './sim/localSky';
@@ -420,10 +421,12 @@ const shellCode = FLAGS.has('astrolife') && !FLAGS.has('guided') ? await import(
 // Code that only ?flags=cinematic or ?flags=build uses loads only with its flag (v2.5): visitors never download it.
 // Without the flag, a stand-in does what the real object does until that feature is used: nothing.
 // (Without either flag nothing is awaited here.)
-const [cinematicCode, buildCode] = FLAGS.has('cinematic') || FLAGS.has('build') ? await Promise.all([
+const [cinematicCode, buildCode, astroLabCode] = FLAGS.has('cinematic') || FLAGS.has('build') || FLAGS.has('astrodynamics') ? await Promise.all([
   FLAGS.has('cinematic') ? Promise.all([import('./scene/marsCinematicDirector'), import('./ui/cinematicControls')]) : null,
   FLAGS.has('build') ? Promise.all([import('./ui/buildPanel'), import('./gestures/buildGrab')]) : null,
-]) : [null, null];
+  FLAGS.has('astrodynamics') ? import('./app/astrodynamicsLab') : null,
+]) : [null, null, null];
+let astroLab: AstrodynamicsLab | null = null;
 // Both flags are required; the normal Explorer and bare / retain their controls.
 const guided = FLAGS.has('astrolife') && FLAGS.has('guided') ? new GuidedMission(bus.emit, () => ({
   mode:modes.mode, base:mission.base?.base.id ?? null, lang:state.lang,
@@ -544,7 +547,7 @@ attachPageLifecycle({
   // Keep the controls/listeners, but resume in manual mode rather than restoring a stale camera lease.
   // TrackingSession stops on every pagehide and whenever the page is hidden; pageshow deliberately never reopens the camera.
   resume: cancelCinematic,
-  dispose: () => { guided?.dispose(); journeyView.dispose(); saveCheckpoint();localSpaceport.dispose();japanViewControls.dispose();japanDetail.dispose();cancelCinematic(); cinematic.dispose(); cinematicControls.dispose(); spaceport.dispose(); },
+  dispose: () => { guided?.dispose(); astroLab?.dispose(); journeyView.dispose(); saveCheckpoint();localSpaceport.dispose();japanViewControls.dispose();japanDetail.dispose();cancelCinematic(); cinematic.dispose(); cinematicControls.dispose(); spaceport.dispose(); },
 });
 showcases.operationsEnabled = FLAGS.has('operations');
 showcases.operationsAt = (id) => {
@@ -984,6 +987,16 @@ if (link.time !== undefined) {
   clock.jumpTo(link.time);
   clock.paused = true; // a shared moment stays put until Space or the time bar
 }
+if (astroLabCode) {
+  astroLab = new astroLabCode.AstrodynamicsLab({
+    system,
+    getClockTimeMs: () => clock.time,
+    focusBody: (bodyId) => {
+      const index = BODIES.findIndex((b) => b.id === bodyId);
+      if (index >= 0) setFocus(index);
+    },
+  });
+}
 /** The body, base and view need the planets where the date puts them: applied on the first frame. */
 let pendingLink = link.body !== undefined && !(checkpointPending && (
   savedMission?.phase !== 'base' || savedMission.lastLandmarkId !== undefined || savedMission.lunarExplore || savedMission.outpostExplore
@@ -1166,6 +1179,7 @@ renderer.setAnimationLoop((now) => {
   document.body.classList.toggle('local-spaceport-view',localSpaceport.active);
   document.body.classList.toggle('horizon', mission.horizon !== null);
   system.updateView(rig.camera, previewCamera?.active && pickerFlow.selected() ? BODIES.findIndex((b) => b.id === baseById(pickerFlow.selected()!).body) : state.focus, { height: innerHeight, pixelRatio: fullPixelRatio() }, dt, previewCamera?.active ? previewCamera.zoomDistance : rig.zoomDistance, state.trueScale,atJapan && !previewCamera?.active);
+  astroLab?.update(modes.mode, cleanView.active, document.body.classList.contains('photo-mode'));
   showcases.syncMaps(); // updateView can finish a fade and close the previously borrowed image.
   // A photo gets every pixel the tier allows; auto-quality measures afresh afterwards.
   if ((photo.pending || moonPostcardRequest) && governor.scale < 1) {
