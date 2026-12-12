@@ -132,23 +132,28 @@ describe('runAstrodynamicsExperiment — all 4 built-in verification presets', (
     expect(layered.metrics[0].value).not.toBe(hp.metrics[0].value);
   });
 
-  it('demonstrates > 10,000x secular energy conservation gain for Yoshida-4 over RK4 across 50 orbits', () => {
+  it('demonstrates RK4 / Yoshida-4 / Yoshida-6 conservation staircase across 50 orbits', () => {
     const report = runAstrodynamicsExperiment({
       id: 'rk4-vs-symplectic',
       epochMs: Date.UTC(2026, 10, 15),
     });
     expect(report.frame).toBe('planet');
-    expect(report.driftSeries).toHaveLength(2);
+    expect(report.driftSeries).toHaveLength(3);
     const rk4Points = report.driftSeries[0].points;
-    const yoshidaPoints = report.driftSeries[1].points;
+    const yoshida4Points = report.driftSeries[1].points;
+    const yoshida6Points = report.driftSeries[2].points;
     expect(rk4Points).toHaveLength(51);
-    expect(yoshidaPoints).toHaveLength(51);
+    expect(yoshida4Points).toHaveLength(51);
+    expect(yoshida6Points).toHaveLength(51);
 
     const rk4FinalDrift = rk4Points[rk4Points.length - 1][1];
-    const yoshidaFinalDrift = yoshidaPoints[yoshidaPoints.length - 1][1];
+    const yoshida4FinalDrift = yoshida4Points[yoshida4Points.length - 1][1];
+    const yoshida6FinalDrift = yoshida6Points[yoshida6Points.length - 1][1];
     expect(rk4FinalDrift).toBeGreaterThan(1e-5);
-    expect(yoshidaFinalDrift).toBeLessThan(1e-8);
-    expect(rk4FinalDrift / yoshidaFinalDrift).toBeGreaterThan(10_000);
+    expect(yoshida4FinalDrift).toBeLessThan(1e-8);
+    expect(yoshida6FinalDrift).toBeLessThan(1e-12);
+    expect(rk4FinalDrift / yoshida4FinalDrift).toBeGreaterThan(10_000);
+    expect(yoshida4FinalDrift / Math.max(yoshida6FinalDrift, 1e-16)).toBeGreaterThan(10_000);
     expect(report.anomalies.some((a) => a.code === 'RK4_SECULAR_DRIFT')).toBe(true);
     expect(report.anomalies.some((a) => a.code === 'SYMPLECTIC_ADVANTAGE')).toBe(true);
   });

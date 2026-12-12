@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { OrbitLabOverlay } from '../scene/orbitLabOverlay';
 import type { SolarSystem } from '../scene/solarSystem';
-import { runExperimentAsync } from '../sim/astrodynamics/astroAsync';
+import { runBenchmarkAsync, runExperimentAsync } from '../sim/astrodynamics/astroAsync';
 import type { AtmospherePreset, ExperimentId } from '../sim/astrodynamics/ephemerisAdapter';
 import { AstrodynamicsPanel } from '../ui/astrodynamicsPanel';
 
@@ -24,6 +24,8 @@ export class AstrodynamicsLab {
   private atmosphere: AtmospherePreset = 'layered';
   private overlayEnabled = true;
   private inFlight: AbortController | null = null;
+  private benchInFlight: AbortController | null = null;
+  private benchResetTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
 
   constructor(private readonly deps: AstrodynamicsLabDeps) {
@@ -50,8 +52,46 @@ export class AstrodynamicsLab {
       onToggleOverlay: (visible) => {
         this.overlayEnabled = visible;
       },
+      onCopyBenchmark: () => {
+        this.runBenchmarkAndCopy();
+      },
     });
     this.runActive();
+  }
+
+  private runBenchmarkAndCopy() {
+    if (this.disposed) return;
+    this.benchInFlight?.abort();
+    if (this.benchResetTimer !== null) {
+      clearTimeout(this.benchResetTimer);
+      this.benchResetTimer = null;
+    }
+    const controller = new AbortController();
+    this.benchInFlight = controller;
+    this.panel.setBenchmarkStatus('Benchmarking…', true);
+
+    void runBenchmarkAsync(controller.signal).then(
+      async ({ markdown }) => {
+        if (this.disposed || controller.signal.aborted) return;
+        let label = 'Bench Ready';
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(markdown);
+            label = 'Copied MD!';
+          }
+        } catch {
+          label = 'Copy Blocked';
+        }
+        if (this.disposed) return;
+        this.panel.setBenchmarkStatus(label, false);
+        this.benchResetTimer = setTimeout(() => this.panel.setBenchmarkStatus('Copy Bench MD', false), 2500);
+      },
+      () => {
+        if (this.disposed || controller.signal.aborted) return;
+        this.panel.setBenchmarkStatus('Bench Failed', false);
+        this.benchResetTimer = setTimeout(() => this.panel.setBenchmarkStatus('Copy Bench MD', false), 2500);
+      },
+    );
   }
 
   private runActive() {
@@ -107,6 +147,12 @@ export class AstrodynamicsLab {
     this.disposed = true;
     this.inFlight?.abort();
     this.inFlight = null;
+    this.benchInFlight?.abort();
+    this.benchInFlight = null;
+    if (this.benchResetTimer !== null) {
+      clearTimeout(this.benchResetTimer);
+      this.benchResetTimer = null;
+    }
     this.panel.dispose();
     this.overlay.dispose();
   }

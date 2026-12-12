@@ -48,6 +48,23 @@ export interface Dopri5Options {
   readonly denseSampleIntervalS?: number;
 }
 
+export interface Rk78Options {
+  /** Relative error tolerance (default: 1e-13). */
+  readonly rtol?: number;
+  /** Absolute error tolerance (default: 1e-13). */
+  readonly atol?: number;
+  /** Initial step size guess magnitude, seconds. */
+  readonly initialStepS?: number;
+  /** Minimum allowed step size magnitude, seconds (default: 1e-6). */
+  readonly minStepS?: number;
+  /** Maximum allowed step size magnitude, seconds (default: Infinity). */
+  readonly maxStepS?: number;
+  /** Maximum accepted + rejected step attempts (default: 200_000). */
+  readonly maxSteps?: number;
+  /** Optional uniform sample interval, seconds (steps land cleanly at each sample for full 8th-order output). */
+  readonly sampleIntervalS?: number;
+}
+
 // Kahan compensated addition for a 6-component state vector to suppress roundoff drift over long arcs.
 function kahanAdd6(sum: Float64Array, comp: Float64Array, delta: readonly number[]): void {
   for (let i = 0; i < 6; i++) {
@@ -460,6 +477,293 @@ export function integrateDopri5(
       const nextMag = Math.abs(h) * fac;
       if (nextMag < minStepS) {
         throw new Error(`DOPRI5 step size underflow (${nextMag} s < ${minStepS} s) at t=${t}.`);
+      }
+      h = dir * nextMag;
+    }
+  }
+
+  const end = snapshot(tEnd, y);
+  samples.push(end);
+  return { t: end.t, r: end.r, v: end.v, steps: accepted, rejectedSteps: rejected, evaluations, samples };
+}
+
+// Yoshida 6th-order symplectic composition coefficients (Yoshida 1990, Phys. Lett. A 150, Solution A, 7 stages)
+const Y6_W1 = -1.1776799841788701;
+const Y6_W2 = 0.23557321335935699;
+const Y6_W3 = 0.78451361047755726;
+const Y6_W0 = 1 - 2 * (Y6_W1 + Y6_W2 + Y6_W3);
+const Y6_D: readonly number[] = [Y6_W3, Y6_W2, Y6_W1, Y6_W0, Y6_W1, Y6_W2, Y6_W3];
+const Y6_C: readonly number[] = [
+  0.5 * Y6_D[0],
+  0.5 * (Y6_D[0] + Y6_D[1]),
+  0.5 * (Y6_D[1] + Y6_D[2]),
+  0.5 * (Y6_D[2] + Y6_D[3]),
+  0.5 * (Y6_D[3] + Y6_D[4]),
+  0.5 * (Y6_D[4] + Y6_D[5]),
+  0.5 * (Y6_D[5] + Y6_D[6]),
+  0.5 * Y6_D[6],
+];
+
+/**
+ * 6th-order Symplectic Yoshida integrator (7-stage palindrome composition, Kahan-compensated).
+ * Preserves a shadow Hamiltonian to O(h^6) with zero secular energy drift and exact time reversibility.
+ */
+export function integrateYoshida6(
+  accel: AccelFn,
+  t0: number,
+  r0: Vec3,
+  v0: Vec3,
+  tEnd: number,
+  options: FixedStepOptions,
+): IntegrationResult {
+  validateFixedStep(options.stepS);
+  const span = tEnd - t0;
+  const state = Float64Array.from([r0[0], r0[1], r0[2], v0[0], v0[1], v0[2]]);
+  const comp = new Float64Array(6);
+  const samples: TrajectoryPoint[] = [snapshot(t0, state)];
+  if (span === 0) {
+    return { t: t0, r: r0, v: v0, steps: 0, rejectedSteps: 0, evaluations: 0, samples };
+  }
+
+  const count = Math.max(1, Math.ceil(Math.abs(span) / options.stepS));
+  const dt = span / count;
+  const sampleEvery = options.sampleEvery ?? 0;
+  let evaluations = 0;
+
+  for (let step = 0; step < count; step++) {
+    let tSub = t0 + step * dt;
+    for (let s = 0; s < 7; s++) {
+      const c = Y6_C[s] * dt;
+      kahanAdd3(state, comp, 0, c * state[3], c * state[4], c * state[5]);
+      tSub += c;
+      const a = accel(tSub, [state[0], state[1], state[2]], [state[3], state[4], state[5]]);
+      evaluations += 1;
+      const d = Y6_D[s] * dt;
+      kahanAdd3(state, comp, 3, d * a[0], d * a[1], d * a[2]);
+    }
+    const cEnd = Y6_C[7] * dt;
+    kahanAdd3(state, comp, 0, cEnd * state[3], cEnd * state[4], cEnd * state[5]);
+
+    if (sampleEvery > 0 && (step + 1) % sampleEvery === 0 && step + 1 < count) {
+      samples.push(snapshot(t0 + (step + 1) * dt, state));
+    }
+  }
+
+  const end = snapshot(tEnd, state);
+  samples.push(end);
+  return { t: end.t, r: end.r, v: end.v, steps: count, rejectedSteps: 0, evaluations, samples };
+}
+
+// NASA Fehlberg RK7(8) 13-stage exact rational Butcher tableau (NASA TR R-287, 1968).
+// Uses 8th-order local extrapolation (b8) with embedded 7th-order error estimate (b8 - b7).
+const RK78_C: readonly number[] = [0, 2 / 27, 1 / 9, 1 / 6, 5 / 12, 1 / 2, 5 / 6, 1 / 6, 2 / 3, 1 / 3, 1, 0, 1];
+const RK78_A: readonly (readonly number[])[] = [
+  [],
+  [2 / 27],
+  [1 / 36, 1 / 12],
+  [1 / 24, 0, 1 / 8],
+  [5 / 12, 0, -25 / 16, 25 / 16],
+  [1 / 20, 0, 0, 1 / 4, 1 / 5],
+  [-25 / 108, 0, 0, 125 / 108, -65 / 27, 125 / 54],
+  [31 / 300, 0, 0, 0, 61 / 225, -2 / 9, 13 / 900],
+  [2, 0, 0, -53 / 6, 704 / 45, -107 / 9, 67 / 90, 3],
+  [-91 / 108, 0, 0, 23 / 108, -976 / 135, 311 / 54, -19 / 60, 17 / 6, -1 / 12],
+  [2383 / 4100, 0, 0, -341 / 164, 4496 / 1025, -301 / 82, 2133 / 4100, 45 / 82, 45 / 164, 18 / 41],
+  [3 / 205, 0, 0, 0, 0, -6 / 41, -3 / 205, -3 / 41, 3 / 41, 6 / 41, 0],
+  [-1777 / 4100, 0, 0, -341 / 164, 4496 / 1025, -289 / 82, 2193 / 4100, 51 / 82, 33 / 164, 12 / 41, 0, 1],
+];
+const RK78_B8: readonly number[] = [0, 0, 0, 0, 0, 34 / 105, 9 / 35, 9 / 35, 9 / 280, 9 / 280, 0, 41 / 840, 41 / 840];
+const RK78_ERR_COEFF = 41 / 840;
+
+function rk78SingleStep(
+  accel: AccelFn,
+  t: number,
+  y: Float64Array,
+  h: number,
+  stages: readonly Float64Array[],
+  yTmp: Float64Array,
+  yNext: Float64Array,
+  errVec: Float64Array,
+): void {
+  evalRhs(accel, t, y, stages[0]);
+  for (let s = 1; s < 13; s++) {
+    const row = RK78_A[s];
+    for (let j = 0; j < 6; j++) {
+      let sum = 0;
+      for (let m = 0; m < row.length; m++) {
+        const coeff = row[m];
+        if (coeff !== 0) sum += coeff * stages[m][j];
+      }
+      yTmp[j] = y[j] + h * sum;
+    }
+    evalRhs(accel, t + RK78_C[s] * h, yTmp, stages[s]);
+  }
+  for (let j = 0; j < 6; j++) {
+    const k5 = stages[5][j];
+    const k6 = stages[6][j];
+    const k7 = stages[7][j];
+    const k8 = stages[8][j];
+    const k9 = stages[9][j];
+    const k11 = stages[11][j];
+    const k12 = stages[12][j];
+    yNext[j] =
+      y[j] +
+      h *
+        (RK78_B8[5] * k5 +
+          RK78_B8[6] * k6 +
+          RK78_B8[7] * k7 +
+          RK78_B8[8] * k8 +
+          RK78_B8[9] * k9 +
+          RK78_B8[11] * k11 +
+          RK78_B8[12] * k12);
+    errVec[j] = h * RK78_ERR_COEFF * (k11 + k12 - stages[0][j] - stages[10][j]);
+  }
+}
+
+/** Fixed-step 8th-order Fehlberg RK7(8) (primarily for empirical O(h^8) convergence verification). */
+export function integrateRk78Fixed(
+  accel: AccelFn,
+  t0: number,
+  r0: Vec3,
+  v0: Vec3,
+  tEnd: number,
+  options: FixedStepOptions,
+): IntegrationResult {
+  validateFixedStep(options.stepS);
+  const span = tEnd - t0;
+  const y = Float64Array.from([r0[0], r0[1], r0[2], v0[0], v0[1], v0[2]]);
+  const samples: TrajectoryPoint[] = [snapshot(t0, y)];
+  if (span === 0) {
+    return { t: t0, r: r0, v: v0, steps: 0, rejectedSteps: 0, evaluations: 0, samples };
+  }
+
+  const count = Math.max(1, Math.ceil(Math.abs(span) / options.stepS));
+  const dt = span / count;
+  const sampleEvery = options.sampleEvery ?? 0;
+  const stages = Array.from({ length: 13 }, () => new Float64Array(6));
+  const yTmp = new Float64Array(6);
+  const yNext = new Float64Array(6);
+  const errVec = new Float64Array(6);
+
+  for (let step = 0; step < count; step++) {
+    rk78SingleStep(accel, t0 + step * dt, y, dt, stages, yTmp, yNext, errVec);
+    y.set(yNext);
+    if (sampleEvery > 0 && (step + 1) % sampleEvery === 0 && step + 1 < count) {
+      samples.push(snapshot(t0 + (step + 1) * dt, y));
+    }
+  }
+
+  const end = snapshot(tEnd, y);
+  samples.push(end);
+  return { t: end.t, r: end.r, v: end.v, steps: count, rejectedSteps: 0, evaluations: count * 13, samples };
+}
+
+/**
+ * Adaptive 8th-order NASA Fehlberg RK7(8) integrator (13 stages, exact rational coefficients).
+ * Supports both forward and backward integration, velocity-dependent forces (drag, 1PN relativity),
+ * and full-order uniform sampling for scientific benchmarks.
+ */
+export function integrateRk78(
+  accel: AccelFn,
+  t0: number,
+  r0: Vec3,
+  v0: Vec3,
+  tEnd: number,
+  options: Rk78Options = {},
+): IntegrationResult {
+  const rtol = options.rtol ?? 1e-13;
+  const atol = options.atol ?? 1e-13;
+  const minStepS = options.minStepS ?? 1e-6;
+  const maxStepS = options.maxStepS ?? Number.POSITIVE_INFINITY;
+  const maxSteps = options.maxSteps ?? 200_000;
+  const sampleInterval = options.sampleIntervalS ?? 0;
+
+  if (!(rtol > 0) || !(atol > 0)) {
+    throw new RangeError('RK7(8) rtol and atol must be positive.');
+  }
+
+  const span = tEnd - t0;
+  const y = Float64Array.from([r0[0], r0[1], r0[2], v0[0], v0[1], v0[2]]);
+  const samples: TrajectoryPoint[] = [snapshot(t0, y)];
+  if (span === 0) {
+    return { t: t0, r: r0, v: v0, steps: 0, rejectedSteps: 0, evaluations: 0, samples };
+  }
+
+  const dir = span > 0 ? 1 : -1;
+  const initialMag = options.initialStepS ?? Math.min(Math.abs(span), 60);
+  let h = dir * Math.min(Math.abs(span), Math.min(maxStepS, Math.max(minStepS, initialMag)));
+  let t = t0;
+  let nextSampleT = sampleInterval > 0 ? t0 + dir * sampleInterval : Number.POSITIVE_INFINITY;
+
+  const stages = Array.from({ length: 13 }, () => new Float64Array(6));
+  const yTmp = new Float64Array(6);
+  const yNext = new Float64Array(6);
+  const errVec = new Float64Array(6);
+  let evaluations = 0;
+  let accepted = 0;
+  let rejected = 0;
+  const epsT = 1e-12 * Math.max(1, Math.abs(t0), Math.abs(tEnd));
+
+  while ((tEnd - t) * dir > epsT) {
+    if (accepted + rejected >= maxSteps) {
+      throw new Error(`RK7(8) exceeded maxSteps (${maxSteps}) at t=${t}.`);
+    }
+
+    const remaining = tEnd - t;
+    let hTry = h;
+    let clampedToEnd = false;
+    let clampedToSample = false;
+
+    if (sampleInterval > 0 && (nextSampleT - t) * dir > epsT && (tEnd - nextSampleT) * dir > epsT) {
+      const toSample = nextSampleT - t;
+      if (Math.abs(hTry) >= Math.abs(toSample)) {
+        hTry = toSample;
+        clampedToSample = true;
+      }
+    }
+    if (Math.abs(hTry) >= Math.abs(remaining)) {
+      hTry = remaining;
+      clampedToEnd = true;
+      clampedToSample = false;
+    }
+
+    rk78SingleStep(accel, t, y, hTry, stages, yTmp, yNext, errVec);
+    evaluations += 13;
+
+    let errSq = 0;
+    for (let j = 0; j < 6; j++) {
+      const scale = atol + rtol * Math.max(Math.abs(y[j]), Math.abs(yNext[j]));
+      const ratio = errVec[j] / scale;
+      errSq += ratio * ratio;
+    }
+    const err = Math.sqrt(errSq / 6);
+    if (!Number.isFinite(err)) {
+      throw new Error(`RK7(8) encountered non-finite error estimate at t=${t}.`);
+    }
+
+    if (err <= 1) {
+      t = clampedToEnd ? tEnd : clampedToSample ? nextSampleT : t + hTry;
+      y.set(yNext);
+      accepted += 1;
+
+      const hitSample =
+        clampedToSample ||
+        (sampleInterval > 0 && !clampedToEnd && (t - nextSampleT) * dir >= -epsT && (tEnd - nextSampleT) * dir > epsT);
+      if (hitSample) {
+        samples.push(snapshot(t, y));
+        nextSampleT += dir * sampleInterval;
+      }
+      if (!clampedToSample && !clampedToEnd) {
+        const fac = err === 0 ? 4 : Math.min(4, Math.max(0.2, 0.9 * err ** (-1 / 8)));
+        const nextMag = Math.min(maxStepS, Math.max(minStepS, Math.abs(hTry) * fac));
+        h = dir * nextMag;
+      }
+    } else {
+      rejected += 1;
+      const fac = Math.max(0.1, Math.min(0.5, 0.9 * err ** (-1 / 8)));
+      const nextMag = Math.abs(hTry) * fac;
+      if (nextMag < minStepS) {
+        throw new Error(`RK7(8) step size underflow (${nextMag} s < ${minStepS} s) at t=${t}.`);
       }
       h = dir * nextMag;
     }

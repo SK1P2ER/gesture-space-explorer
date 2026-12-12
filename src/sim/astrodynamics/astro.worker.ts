@@ -1,19 +1,31 @@
+import { formatBenchmarkMarkdown, type PrecisionBenchmarkReport, runPrecisionBenchmarkSuite } from './benchmarks';
 import { type ExperimentReport, type ExperimentRequest, runAstrodynamicsExperiment } from './ephemerisAdapter';
 
-interface WorkerResponse {
+export type AstroWorkerRequest =
+  | { readonly kind: 'experiment'; readonly request: ExperimentRequest }
+  | { readonly kind: 'benchmark' };
+
+export interface AstroWorkerResponse {
   readonly ok: boolean;
   readonly report?: ExperimentReport;
+  readonly benchmark?: PrecisionBenchmarkReport;
+  readonly markdown?: string;
   readonly error?: string;
 }
 
 const scope = globalThis as unknown as {
-  onmessage: ((event: MessageEvent<ExperimentRequest>) => void) | null;
-  postMessage(data: WorkerResponse): void;
+  onmessage: ((event: MessageEvent<AstroWorkerRequest>) => void) | null;
+  postMessage(data: AstroWorkerResponse): void;
 };
 
 scope.onmessage = ({ data }) => {
   try {
-    const report = runAstrodynamicsExperiment(data);
+    if (data.kind === 'benchmark') {
+      const benchmark = runPrecisionBenchmarkSuite();
+      scope.postMessage({ ok: true, benchmark, markdown: formatBenchmarkMarkdown(benchmark) });
+      return;
+    }
+    const report = runAstrodynamicsExperiment(data.request);
     scope.postMessage({ ok: true, report });
   } catch (error) {
     scope.postMessage({
