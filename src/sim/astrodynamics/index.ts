@@ -5,5 +5,7 @@ export * from './ephemerisAdapter';
 export * from './forces';
 export * from './gravityHarmonics';
 export * from './integrators';
+export * from './jplState';
 export * from './lambert';
+export * from './missionPlanner';
 export * from './propagator';

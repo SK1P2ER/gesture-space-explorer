@@ -1,4 +1,4 @@
-// Dedicated Three.js renderer adapter for astrodynamics SI trajectories.
+// Dedicated Three.js renderer adapter for astrodynamics SI trajectories and animated probe playback.
 // Keeps Three.js strictly outside src/sim/astrodynamics/ (preserving the pure float64 SI boundary).
 
 import * as THREE from 'three';
@@ -9,6 +9,8 @@ import { AU_M, type ExperimentReport, type Vec3 } from '../sim/astrodynamics';
 const MIN_PLANET_CLEARANCE_RADII = 1.16;
 const HELIO_MARKER_RADIUS = 0.72;
 const PLANET_MARKER_RADIUS = 0.045;
+const HELIO_PROBE_RADIUS = 0.92;
+const PLANET_PROBE_RADIUS = 0.058;
 const IDENTITY_QUAT = new THREE.Quaternion();
 
 function mapHeliocentricM(pM: Vec3, out: THREE.Vector3): THREE.Vector3 {
@@ -25,10 +27,8 @@ function mapPlanetNormalized(pM: Vec3, hostRadiusM: number, out: THREE.Vector3):
 }
 
 /**
- * Draws float64 SI astrodynamics tracks and markers onto the SolarSystem Three.js scene.
- * Heliocentric tracks use the scene's log-distance projection; planet-centered tracks use
- * a uniform linear scale aligned with the host planet's true IAU spin axis so orbital
- * eccentricity, inclination, and J2 nodal precession remain geometrically undistorted.
+ * Draws float64 SI astrodynamics tracks, departure/arrival markers, and an animated 3D spacecraft
+ * probe onto the SolarSystem Three.js scene.
  */
 export class OrbitLabOverlay {
   readonly group = new THREE.Group();
@@ -36,6 +36,9 @@ export class OrbitLabOverlay {
   private hostBodyId = 'sun';
   /** Uniform multiplier applied on top of the host planet's visual radius so low orbits clear the atmosphere shell. */
   private planetClearanceScale = 1;
+  private probeGroup: THREE.Group | null = null;
+  private playbackTimes: number[] = [];
+  private playbackPoints: THREE.Vector3[] = [];
   private readonly disposables: (THREE.BufferGeometry | THREE.Material)[] = [];
 
   constructor() {
@@ -61,7 +64,7 @@ export class OrbitLabOverlay {
     this.planetClearanceScale = 1;
 
     if (report.frame === 'planet') {
-      let minRatio = Infinity;
+      let minRatio = Number.POSITIVE_INFINITY;
       for (const track of report.tracks) {
         for (const p of track.positionsM) {
           const ratio = Math.hypot(p[0], p[1], p[2]) / report.hostRadiusM;
@@ -122,6 +125,56 @@ export class OrbitLabOverlay {
         this.group.add(mesh);
       }
     }
+
+    // Precompute scene-space playback waypoints and create the animated spacecraft beacon
+    const samples = report.playback.samples;
+    if (samples.length >= 2) {
+      this.playbackTimes = samples.map((s) => s.tNorm);
+      this.playbackPoints = samples.map((s) =>
+        report.frame === 'heliocentric'
+          ? mapHeliocentricM(s.positionM, new THREE.Vector3())
+          : mapPlanetNormalized(s.positionM, report.hostRadiusM, new THREE.Vector3()),
+      );
+
+      const probeRadius = report.frame === 'heliocentric' ? HELIO_PROBE_RADIUS : PLANET_PROBE_RADIUS;
+      const coreGeo = new THREE.OctahedronGeometry(probeRadius, 0);
+      const coreMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
+      const haloGeo = new THREE.SphereGeometry(probeRadius * 1.65, 16, 12);
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: 0xffc864,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+      });
+      this.disposables.push(coreGeo, coreMat, haloGeo, haloMat);
+
+      const probe = new THREE.Group();
+      probe.add(new THREE.Mesh(coreGeo, coreMat), new THREE.Mesh(haloGeo, haloMat));
+      probe.position.copy(this.playbackPoints[0]);
+      this.group.add(probe);
+      this.probeGroup = probe;
+    }
+  }
+
+  /** Smoothly position the 3D spacecraft probe at normalized trajectory progress tNorm in [0, 1]. */
+  setPlaybackProgress(tNorm: number) {
+    const probe = this.probeGroup;
+    const n = this.playbackPoints.length;
+    if (!probe || n < 2) return;
+
+    const clamped = Math.min(1, Math.max(0, tNorm));
+    let lo = 0;
+    let hi = n - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.playbackTimes[mid] <= clamped) lo = mid;
+      else hi = mid;
+    }
+    const t0 = this.playbackTimes[lo];
+    const t1 = this.playbackTimes[hi];
+    const alpha = t1 > t0 ? (clamped - t0) / (t1 - t0) : 0;
+    probe.position.lerpVectors(this.playbackPoints[lo], this.playbackPoints[hi], alpha);
+    probe.rotation.y = clamped * Math.PI * 6;
   }
 
   /** Align planet-centered orbital tracks with the host planet's world position, spin axis, and visual radius. */
@@ -134,6 +187,9 @@ export class OrbitLabOverlay {
 
   private clearMeshes() {
     this.group.clear();
+    this.probeGroup = null;
+    this.playbackTimes = [];
+    this.playbackPoints = [];
     for (const item of this.disposables) item.dispose();
     this.disposables.length = 0;
   }
