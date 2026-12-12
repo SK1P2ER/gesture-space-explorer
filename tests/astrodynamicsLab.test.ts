@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { heliocentric } from '../src/data/ephemeris';
 import {
   AU_M,
@@ -14,6 +14,7 @@ import {
   type Vec3,
 } from '../src/sim/astrodynamics';
 import { runExperimentAsync } from '../src/sim/astrodynamics/astroAsync';
+import * as ephemerisAdapter from '../src/sim/astrodynamics/ephemerisAdapter';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -154,14 +155,35 @@ describe('runAstrodynamicsExperiment — all 4 built-in verification presets', (
   });
 });
 
-describe('runExperimentAsync — fallback and cancellation', () => {
-  it('falls back cleanly to synchronous execution when Worker is unavailable in Node', async () => {
+describe('runExperimentAsync — Worker failures and cancellation', () => {
+  it('returns an unavailable error when Worker is unavailable in Node', async () => {
     const result = await runExperimentAsync({
       id: 'sso-j2',
       epochMs: Date.UTC(2026, 10, 15),
     });
-    expect(result.backend).toBe('sync');
-    expect(result.report.id).toBe('sso-j2');
+    expect(result).toMatchObject({ ok: false, error: 'unavailable' });
+  });
+
+  it('terminates a silent Worker at the timeout without running the experiment synchronously', async () => {
+    const terminate = vi.fn();
+    const runSync = vi.spyOn(ephemerisAdapter, 'runAstrodynamicsExperiment');
+    class SilentWorker {
+      postMessage() {}
+      terminate = terminate;
+    }
+    vi.stubGlobal('Worker', SilentWorker);
+    vi.useFakeTimers();
+    try {
+      const result = runExperimentAsync({ id: 'sso-j2', epochMs: Date.UTC(2026, 10, 15) });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(result).resolves.toMatchObject({ ok: false, error: 'timeout' });
+      expect(terminate).toHaveBeenCalledOnce();
+      expect(runSync).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      runSync.mockRestore();
+    }
   });
 
   it('rejects with AbortError when the signal is already aborted', async () => {

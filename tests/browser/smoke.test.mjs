@@ -27,6 +27,7 @@ const startupJsBudget = 1_323_000;
 const startupFeatureChunks = {
   cinematic: ['cinematicControls', 'marsCinematicDirector'],
   build: ['buildPanel', 'buildGrab'],
+  astrodynamics: ['astrodynamicsLab', 'astro.worker'],
 };
 let server, baseURL, browser, page, problems;
 
@@ -179,8 +180,8 @@ function recordRequests(page, requested) {
 async function assertStartupFeatureRequests(requested, flags) {
   for (const [flag, chunks] of Object.entries(startupFeatureChunks)) {
     for (const chunk of chunks) {
-      const filename = new RegExp(`^/assets/${chunk}-[^/]+\\.js$`);
-      const matches = [...requested].filter(([path]) => filename.test(path));
+      const prefix = `/assets/${chunk}-`;
+      const matches = [...requested].filter(([path]) => path.startsWith(prefix) && path.endsWith('.js'));
       if (flags.includes(flag)) {
         assert.ok(matches.length > 0, `${flag} startup must request ${chunk}`);
         for (const [path, request] of matches) {
@@ -723,6 +724,42 @@ test('controls keep their keys: Space on Quality changes quality, not the scene'
   await page.waitForFunction((before) => document.querySelector('#quality').textContent !== before, before);
   assert.equal(await page.evaluate(() => localStorage.getItem('gse.quality')), 'high');
   assert.equal(await page.locator('#info').isHidden(), true);
+});
+
+test('Astrodynamics Lab loads its Worker and hides in clean, photo, and ground views', async () => {
+  const requested = new Map();
+  await open({
+    path: '/?flags=astrodynamics&date=2026-11-15&lang=en',
+    setup: p => recordRequests(p, requested),
+  });
+  const panel = page.locator('#astro-lab-panel');
+  await panel.locator('.astro-badge[data-state="worker"]').waitFor();
+  if (productionPreview) await assertStartupFeatureRequests(requested, ['astrodynamics']);
+
+  await page.locator('#clean-view').click();
+  await panel.waitFor({ state: 'hidden' });
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'visible' });
+
+  await panel.evaluate((element) => {
+    const observer = new MutationObserver(() => {
+      if (element.hidden && document.body.classList.contains('photo-mode')) {
+        element.dataset.hiddenDuringPhoto = 'true';
+        observer.disconnect();
+      }
+    });
+    observer.observe(element, { attributeFilter: ['hidden'] });
+  });
+  const photo = page.waitForEvent('download');
+  await page.locator('#photo').click();
+  await photo;
+  await page.waitForFunction(() => document.querySelector('#astro-lab-panel')?.dataset.hiddenDuringPhoto === 'true');
+  await panel.waitFor({ state: 'visible' });
+
+  await page.goto(`${baseURL}/?flags=astrodynamics&site=ground&base=tanegashima&lang=en`);
+  await page.locator('#scene[data-site-view="ground"][data-site-detail="ready"]').waitFor({ state: 'attached' });
+  await panel.waitFor({ state: 'attached' });
+  await panel.waitFor({ state: 'hidden' });
 });
 
 test('photo: the camera button saves a PNG of the scene', async () => {

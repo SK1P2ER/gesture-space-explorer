@@ -154,6 +154,7 @@ export class AstrodynamicsPanel {
     if (this.disposed) return;
     this.badge.dataset.state = 'running';
     this.badge.textContent = 'Integrating…';
+    this.anomalies.replaceChildren();
   }
 
   setError(message: string) {
@@ -165,18 +166,23 @@ export class AstrodynamicsPanel {
     card.className = 'astro-anomaly';
     card.dataset.severity = 'alert';
     card.textContent = message;
-    this.anomalies.append(card);
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'astro-btn';
+    retry.textContent = 'Retry';
+    retry.addEventListener('click', () => this.callbacks.onRefreshEpoch(), { once: true, signal: this.events.signal });
+    this.anomalies.append(card, retry);
   }
 
-  renderReport(report: ExperimentReport, backend: 'worker' | 'sync') {
+  renderReport(report: ExperimentReport) {
     if (this.disposed) return;
     this.activeId = report.id;
     this.hostBodyId = report.hostBodyId;
     this.syncTabState();
     this.rebuildControls();
 
-    this.badge.dataset.state = backend;
-    this.badge.textContent = backend === 'worker' ? 'Worker f64' : 'Sync f64';
+    this.badge.dataset.state = 'worker';
+    this.badge.textContent = 'Worker f64';
     this.subtitle.textContent = report.subtitle;
 
     // Track legend

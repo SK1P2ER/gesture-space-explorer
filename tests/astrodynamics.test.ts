@@ -211,6 +211,33 @@ describe('Force models (calculus self-checks & physical consistency)', () => {
 });
 
 describe('Numerical integrators (convergence order, conservation, reversibility)', () => {
+  it('matches the analytic Kepler state and energy at an off-period endpoint', () => {
+    const a = 10_000_000;
+    const e = 0.3;
+    const meanMotionRadS = Math.sqrt(EARTH.mu / a ** 3);
+    // Choose E = π/2 so this reference needs no implementation of the Kepler solver.
+    const durationS = (Math.PI / 2 - e) / meanMotionRadS;
+    const r0: Vec3 = [a * (1 - e), 0, 0];
+    const v0: Vec3 = [0, Math.sqrt((EARTH.mu / a) * ((1 + e) / (1 - e))), 0];
+    const expectedPosition: Vec3 = [-a * e, a * Math.sqrt(1 - e * e), 0];
+    const expectedEnergy = -EARTH.mu / (2 * a);
+    const stepS = durationS / 200;
+    const accel = (_t: number, r: Vec3) => earthTwoBody(r);
+
+    const cases = [
+      ['Verlet', integrateVelocityVerlet(accel, 0, r0, v0, durationS, { stepS }), 300, 4e-5],
+      ['RK4', integrateRK4(accel, 0, r0, v0, durationS, { stepS }), 0.2, 1e-9],
+      ['Yoshida4', integrateYoshida4(accel, 0, r0, v0, durationS, { stepS }), 0.2, 1e-8],
+      ['DOPRI5', integrateDopri5(accel, 0, r0, v0, durationS, { initialStepS: stepS, rtol: 1e-12, atol: 1e-9 }),
+        0.005, 1e-10],
+    ] as const;
+    for (const [name, result, positionToleranceM, relativeEnergyTolerance] of cases) {
+      const energy = norm3(result.v) ** 2 / 2 - EARTH.mu / norm3(result.r);
+      expect(norm3(sub3(result.r, expectedPosition)), name).toBeLessThan(positionToleranceM);
+      expect(Math.abs((energy - expectedEnergy) / expectedEnergy), name).toBeLessThan(relativeEnergyTolerance);
+    }
+  });
+
   it('verifies empirical convergence orders: Verlet O(h^2), RK4 O(h^4), Yoshida4 O(h^4)', () => {
     const a0 = 10_000_000;
     const e0 = 0.25;
@@ -346,8 +373,12 @@ describe('Orbital perturbation validation (J2 Sun-synchronous & LEO drag decay)'
   it('reproduces Earth Sun-synchronous J2 nodal precession while conserving E_J2 and h_z', () => {
     const aSso = EARTH.radiusEq + 500_000;
     const inc = sunSynchronousInclination(EARTH.mu, EARTH.radiusEq, EARTH.j2, aSso, 0);
-    const analytic = secularJ2Rates(EARTH.mu, EARTH.radiusEq, EARTH.j2, aSso, 0, inc);
-    const period = (2 * Math.PI) / analytic.meanMotionRadS;
+    const meanMotionRadS = Math.sqrt(EARTH.mu / aSso ** 3);
+    // NASA GSFC GDC Orbit Primer, first-order secular RAAN rate with p = a for a circular orbit.
+    const expectedRaanRate = -1.5 * meanMotionRadS * EARTH.j2 * (EARTH.radiusEq / aSso) ** 2 * Math.cos(inc);
+    const reportedRaanRate = secularJ2Rates(EARTH.mu, EARTH.radiusEq, EARTH.j2, aSso, 0, inc).raanRateRadS;
+    expect(Math.abs(reportedRaanRate - expectedRaanRate)).toBeLessThan(1e-15);
+    const period = (2 * Math.PI) / meanMotionRadS;
 
     const { r: r0, v: v0 } = coeToRv(
       {
@@ -379,8 +410,9 @@ describe('Orbital perturbation validation (J2 Sun-synchronous & LEO drag decay)'
     const last = res.telemetry[res.telemetry.length - 1];
     const elapsedDays = duration / DAY_S;
     const measuredDegPerDay = ((last.elements.raanRad * 180) / Math.PI) / elapsedDays;
-    const analyticDegPerDay = ((analytic.raanRateRadS * DAY_S) * 180) / Math.PI;
+    const analyticDegPerDay = (expectedRaanRate * DAY_S * 180) / Math.PI;
 
+    expect(Math.abs(analyticDegPerDay - 0.9856)).toBeLessThan(0.0001);
     expect(Math.abs(measuredDegPerDay - analyticDegPerDay)).toBeLessThan(0.02);
     expect(res.maxRelativeEnergyDrift).toBeLessThan(1e-11);
     expect(
@@ -417,6 +449,18 @@ describe('Orbital perturbation validation (J2 Sun-synchronous & LEO drag decay)'
 });
 
 describe('Lambert interplanetary transfer solver + DOPRI5 propagation verification', () => {
+  it('matches Vallado Example 7-5 departure and arrival velocities in SI', () => {
+    // Vallado's textbook case as transcribed by poliastro. See docs/astrodynamics-verification.md.
+    const departureM: Vec3 = [15_945_340, 0, 0];
+    const arrivalM: Vec3 = [12_214_833.99, 10_249_467.31, 0];
+    const expectedDepartureMps: Vec3 = [2058.925, 2915.956, 0];
+    const expectedArrivalMps: Vec3 = [-3451.569, 910.301, 0];
+    const solution = solveLambert(departureM, arrivalM, 4560, EARTH.mu, { prograde: true });
+
+    expect(norm3(sub3(solution.v1, expectedDepartureMps))).toBeLessThan(0.05);
+    expect(norm3(sub3(solution.v2, expectedArrivalMps))).toBeLessThan(0.05);
+  });
+
   it('connects Earth -> Mars across short-way elliptic, long-way elliptic, and fast hyperbolic transfers', () => {
     const r1: Vec3 = [AU_M, 0, 0];
     const makeMarsPos = (deg: number): Vec3 => {

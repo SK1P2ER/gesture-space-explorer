@@ -1,4 +1,4 @@
-// Bridge between the JPL Keplerian ephemeris (src/data/ephemeris.ts, src/data/bodies.ts)
+// Bridge between JPL approximate Keplerian elements (src/data/ephemeris.ts, src/data/bodies.ts)
 // and the float64 SI astrodynamics core, plus self-contained numerical verification experiments.
 // Pure float64 math — zero Three.js or DOM imports so it runs cleanly inside Web Workers and Node.
 
@@ -31,7 +31,7 @@ export interface PlanetStateSI {
   readonly epochMs: number;
   /** Heliocentric J2000 ecliptic position, m. */
   readonly r: Vec3;
-  /** Exact analytical time derivative of the JPL ephemeris position in J2000 ecliptic frame, m/s. */
+  /** Exact analytical time derivative of the approximate Keplerian position in J2000 ecliptic frame, m/s. */
   readonly v: Vec3;
   /** Body north-pole unit vector in J2000 ecliptic frame. */
   readonly pole: Vec3;
@@ -253,7 +253,7 @@ export function planetStateSI(body: Pick<Body, 'orbit' | 'pole' | 'spin'>, ms: n
 
 /**
  * Plan and numerically verify a heliocentric Lambert transfer between two catalog planets
- * at real JPL ephemeris positions, propagating the resulting trajectory with DOPRI5.
+ * at positions from JPL approximate Keplerian elements, propagating the resulting trajectory with DOPRI5.
  */
 export function planInterplanetaryTransfer(
   fromBodyId: string,
@@ -384,7 +384,7 @@ function runEarthMarsLambert(epochMs: number, rawTofDays?: number): ExperimentRe
   return {
     id: 'earth-mars-lambert',
     title: 'Earth → Mars Lambert Transfer',
-    subtitle: 'Universal-variable Lambert BVP + Dormand–Prince RK5(4) dense propagation on JPL ephemeris',
+    subtitle: 'Universal-variable Lambert BVP + Dormand–Prince RK5(4) dense propagation using JPL approximate Keplerian elements',
     frame: 'heliocentric',
     hostBodyId: 'sun',
     hostRadiusM: BODY_GRAVITY.sun.radiusEq,
