@@ -33,6 +33,8 @@ export class SpaceportEntry {
   }
   private openPreview(opener: HTMLButtonElement) {
     if (this.pending) return;
+    // Load the renderer alongside the dialog. The dialog still handles errors and retries.
+    void import('../scene/spaceportPreview').catch(() => {});
     const pose = this.groundView?.save() ?? null;
     this.request('preview', view => {
       void view.open(() => this.returnFromPreview(opener, pose));
