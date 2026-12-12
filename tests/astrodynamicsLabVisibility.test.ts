@@ -18,6 +18,7 @@ vi.mock('../src/ui/astrodynamicsPanel', () => ({
     setError = state.error;
     setRunning() {}
     setBenchmarkStatus() {}
+    renderPlayback() {}
     renderReport() {}
     dispose() {}
     setHidden = state.panel;
@@ -29,6 +30,7 @@ vi.mock('../src/scene/orbitLabOverlay', () => ({
     readonly group = {};
     setVisible = state.overlay;
     setReport() {}
+    setProbePosition() {}
     dispose() {}
   },
 }));
