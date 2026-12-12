@@ -15,7 +15,9 @@ const EXPERIMENTS: readonly { readonly id: ExperimentId; readonly label: string 
   { id: 'earth-mars-lambert', label: 'Earth → Mars' },
   { id: 'sso-j2', label: 'SSO J₂' },
   { id: 'leo-drag', label: 'LEO Drag' },
-  { id: 'rk4-vs-symplectic', label: 'RK4 vs Yoshida-4' },
+  { id: 'rk4-vs-symplectic', label: 'RK4 / Y4 / Y6' },
+  { id: 'egm2008-4x4', label: 'EGM2008 4×4' },
+  { id: 'mercury-1pn', label: 'Mercury 1PN' },
 ];
 
 export interface AstrodynamicsPanelCallbacks {
@@ -25,6 +27,7 @@ export interface AstrodynamicsPanelCallbacks {
   readonly onRefreshEpoch: () => void;
   readonly onFocusHost: (bodyId: string) => void;
   readonly onToggleOverlay: (visible: boolean) => void;
+  readonly onCopyBenchmark: () => void;
 }
 
 function svgEl<K extends keyof SVGElementTagNameMap>(
@@ -43,6 +46,7 @@ export class AstrodynamicsPanel {
   private readonly badge = document.createElement('span');
   private readonly collapseBtn = document.createElement('button');
   private readonly overlayBtn = document.createElement('button');
+  private readonly benchBtn = document.createElement('button');
   private readonly subtitle = document.createElement('p');
   private readonly controls = document.createElement('div');
   private readonly legend = document.createElement('div');
@@ -142,7 +146,18 @@ export class AstrodynamicsPanel {
       this.collapseBtn.textContent = collapsed ? 'Open' : 'Hide';
     }, listenerOpts);
 
+    this.benchBtn.type = 'button';
+    this.benchBtn.className = 'astro-btn';
+    this.benchBtn.textContent = 'Copy Bench MD';
+    this.benchBtn.addEventListener('click', () => this.callbacks.onCopyBenchmark(), listenerOpts);
+
     this.rebuildControls();
+  }
+
+  setBenchmarkStatus(label: string, busy = false) {
+    if (this.disposed) return;
+    this.benchBtn.textContent = label;
+    this.benchBtn.disabled = busy;
   }
 
   setHidden(hidden: boolean) {
@@ -304,7 +319,7 @@ export class AstrodynamicsPanel {
     focusBtn.className = 'astro-btn';
     focusBtn.textContent = this.hostBodyId === 'sun' ? 'Focus Sun' : 'Focus Earth';
     focusBtn.addEventListener('click', () => this.callbacks.onFocusHost(this.hostBodyId), listenerOpts);
-    this.controls.append(focusBtn);
+    this.controls.append(focusBtn, this.benchBtn);
   }
 
   private renderDriftChart(seriesList: readonly DriftSeries[]) {

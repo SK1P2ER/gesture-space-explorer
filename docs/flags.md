@@ -19,7 +19,7 @@ unknown name is ignored without an error.
 | `cinematic` | Camera views at Jezero: presets, a flyover and a golden-hour panorama. Offered only in the base view at Jezero. | Experimental (CHANGELOG) | `src/ui/cinematicControls.ts`, `src/scene/marsCinematicDirector.ts` |
 | `build` | The Builder: base building at Jezero (modules on a grid, power over a sol, levels). | Experimental (CHANGELOG; the code calls it the v2.1 prototype) | `src/app/build.ts` |
 | `operations` | Base operations at Jezero: moving rovers, doors and panels. Only Jezero; the moving parts run only at High quality. | Experimental (CHANGELOG) | `src/scene/baseKit/operations.ts`, `src/scene/baseKit/showcases.ts` |
-| `astrodynamics` | **Astrodynamics Lab**: float64 SI numerical mechanics overlay and telemetry HUD (Earth–Mars Lambert transfers on JPL ephemeris, J₂ Sun-synchronous nodal precession, LEO atmospheric drag decay, and 50-orbit RK4 vs Yoshida-4 symplectic energy drift comparison), executed off-main-thread in a module Worker. | Experimental (opt-in) | `src/app/astrodynamicsLab.ts`, loaded with `import()` only when the flag is on |
+| `astrodynamics` | **Astrodynamics Lab**: float64 SI numerical mechanics overlay and telemetry HUD (Earth–Mars Lambert transfers on JPL ephemeris, J₂ Sun-synchronous nodal precession, LEO atmospheric drag decay, 50-orbit RK4 / Yoshida-4 / Yoshida-6 energy drift staircase, rotating Earth EGM2008 4×4 spherical harmonics with Jacobi invariant, Mercury 1PN General Relativity perihelion advance, and Markdown benchmark export), executed off-main-thread in a module Worker. | Experimental (opt-in) | `src/app/astrodynamicsLab.ts`, loaded with `import()` only when the flag is on |
 
 ### How flags combine
 
@@ -70,7 +70,7 @@ and WebKit) and one case of `camera-lifecycle`. The other browser suites run loc
 | `cinematic` | `smoke`, `destination-picker` | — | `marsCinematic` |
 | `build` | `smoke`, `destination-picker` | — | `build`, `buildRules`, `buildGrab` |
 | `operations` | — | — | `marsOperations` |
-| `astrodynamics` | — | — | `astrodynamics`, `astrodynamicsLab` |
+| `astrodynamics` | — | — | `astrodynamics`, `astrodynamicsLab`, `astrodynamicsHighOrder` |
 
 `operations` and `astrodynamics` have no browser tests; `studio` has browser tests only outside CI.
 

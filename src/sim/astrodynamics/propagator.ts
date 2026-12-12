@@ -21,20 +21,29 @@ import {
   j2Gravity,
   j2Potential,
   pointMassGravity,
+  relativity1PN,
   solarRadiationPressure,
   type SpacecraftProps,
   thirdBodyGravity,
 } from './forces';
 import {
+  type CompiledGravityField,
+  sphericalHarmonicGravity,
+  sphericalHarmonicPotential,
+} from './gravityHarmonics';
+import {
   type Dopri5Options,
   type IntegrationResult,
   integrateDopri5,
   integrateRK4,
+  integrateRk78,
   integrateVelocityVerlet,
   integrateYoshida4,
+  integrateYoshida6,
+  type Rk78Options,
 } from './integrators';
 
-export type IntegratorKind = 'dopri5' | 'yoshida4' | 'verlet' | 'rk4';
+export type IntegratorKind = 'dopri5' | 'rk78' | 'yoshida6' | 'yoshida4' | 'verlet' | 'rk4';
 
 /**
  * Full 6-DOF spacecraft state vector x = [r, v, q, omega, m] in SI units.
@@ -66,8 +75,14 @@ export interface PropagatorForceConfig {
   readonly centralBody: BodyGravityParams;
   /** Central body north-pole unit vector in the integration frame (default: [0, 0, 1]). */
   readonly pole?: Vec3;
-  /** Include J2 oblateness perturbation (default: false). */
+  /** Include J2 oblateness perturbation (default: false; ignored when harmonicField is set). */
   readonly includeJ2?: boolean;
+  /** Optional compiled spherical-harmonic gravity field (e.g. EGM2008 4x4); replaces point-mass + J2 when includeCentral is true. */
+  readonly harmonicField?: CompiledGravityField;
+  /** Initial body rotation angle at t = 0 for rotating spherical harmonics, rad (default: 0). */
+  readonly harmonicTheta0Rad?: number;
+  /** Include 1PN General Relativity Schwarzschild correction (default: false). */
+  readonly includeRelativity1PN?: boolean;
   /** Optional third-body gravitational perturbers (Battin stable formulation). */
   readonly thirdBodies?: readonly ThirdBodySpec[];
   /** Optional atmosphere density model for relative-wind aerodynamic drag. */
@@ -90,6 +105,8 @@ export interface PropagateOptions {
   readonly sampleEvery?: number;
   /** Options forwarded to DOPRI5 adaptive integrator. */
   readonly dopri5?: Dopri5Options;
+  /** Options forwarded to Fehlberg RK7(8) adaptive 8th-order integrator. */
+  readonly rk78?: Rk78Options;
 }
 
 export interface TelemetrySample {
@@ -156,9 +173,22 @@ export function propagateOrbit(
   const massKg = initial.massKg ?? spacecraft.massKg;
   const props: SpacecraftProps = { ...spacecraft, massKg };
 
-  const forceModels: ForceModel[] = [pointMassGravity(centralBody.mu)];
-  if (forces.includeJ2 && centralBody.j2 !== 0) {
-    forceModels.push(j2Gravity(centralBody.mu, centralBody.radiusEq, centralBody.j2, pole));
+  const forceModels: ForceModel[] = [];
+  const harmonicField = forces.harmonicField;
+  const harmonicOpts = { theta0Rad: forces.harmonicTheta0Rad ?? 0, pole };
+  if (harmonicField) {
+    if (!harmonicField.includeCentral) {
+      forceModels.push(pointMassGravity(centralBody.mu));
+    }
+    forceModels.push(sphericalHarmonicGravity(harmonicField, harmonicOpts));
+  } else {
+    forceModels.push(pointMassGravity(centralBody.mu));
+    if (forces.includeJ2 && centralBody.j2 !== 0) {
+      forceModels.push(j2Gravity(centralBody.mu, centralBody.radiusEq, centralBody.j2, pole));
+    }
+  }
+  if (forces.includeRelativity1PN) {
+    forceModels.push(relativity1PN(centralBody.mu));
   }
   for (const tb of forces.thirdBodies ?? []) {
     forceModels.push(thirdBodyGravity(tb.mu, tb.positionAt));
@@ -185,6 +215,15 @@ export function propagateOrbit(
     case 'dopri5':
       raw = integrateDopri5(accel, initial.t, initial.r, initial.v, tEnd, options.dopri5);
       break;
+    case 'rk78':
+      raw = integrateRk78(accel, initial.t, initial.r, initial.v, tEnd, options.rk78);
+      break;
+    case 'yoshida6':
+      raw = integrateYoshida6(accel, initial.t, initial.r, initial.v, tEnd, {
+        stepS: options.stepS ?? 10,
+        sampleEvery: options.sampleEvery ?? 0,
+      });
+      break;
     case 'yoshida4':
       raw = integrateYoshida4(accel, initial.t, initial.r, initial.v, tEnd, {
         stepS: options.stepS ?? 10,
@@ -205,20 +244,25 @@ export function propagateOrbit(
       break;
   }
 
-  const computeEnergy = (r: Vec3, v: Vec3): number => {
+  const computeEnergy = (t: number, r: Vec3, v: Vec3): number => {
+    if (harmonicField) {
+      const kinetic = 0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+      const pot = sphericalHarmonicPotential(r, t, harmonicField, harmonicOpts);
+      return harmonicField.includeCentral ? kinetic + pot : kinetic - centralBody.mu / norm3(r) + pot;
+    }
     const base = orbitalInvariants(r, v, centralBody.mu, pole).specificEnergy;
     return forces.includeJ2 && centralBody.j2 !== 0
       ? base + j2Potential(r, centralBody.mu, centralBody.radiusEq, centralBody.j2, pole)
       : base;
   };
 
-  const e0 = computeEnergy(initial.r, initial.v);
+  const e0 = computeEnergy(initial.t, initial.r, initial.v);
   const eScale = Math.max(Math.abs(e0), 1e-12);
   let maxRelativeEnergyDrift = 0;
 
   const telemetry: TelemetrySample[] = raw.samples.map((pt) => {
     const inv = orbitalInvariants(pt.r, pt.v, centralBody.mu, pole);
-    const specificEnergy = computeEnergy(pt.r, pt.v);
+    const specificEnergy = computeEnergy(pt.t, pt.r, pt.v);
     const relativeEnergyDrift = (specificEnergy - e0) / eScale;
     const absDrift = Math.abs(relativeEnergyDrift);
     if (absDrift > maxRelativeEnergyDrift) maxRelativeEnergyDrift = absDrift;
