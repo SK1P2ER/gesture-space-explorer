@@ -12,7 +12,7 @@ import {
   layeredExponentialAtmosphere,
   type SpacecraftProps,
 } from './forces';
-import { type LambertSolution, solveLambert, type TransferDeltaV, transferDeltaV } from './lambert';
+import { type LambertSolution, solveLambert, transferDeltaV } from './lambert';
 import { type PropagationResult, propagateOrbit } from './propagator';
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -22,9 +22,9 @@ const RAD_TO_DEG = 180 / Math.PI;
 const EARTH_DEFAULT_SPACECRAFT: SpacecraftProps = {
   massKg: 450,
   dragAreaM2: 6,
-  cd: 2.2,
+  dragCoefficient: 2.2,
   srpAreaM2: 8,
-  cr: 1.3,
+  reflectivity: 1.3,
 };
 
 export interface PlanetStateSI {
@@ -38,10 +38,21 @@ export interface PlanetStateSI {
 }
 
 export interface InterplanetaryTransferOptions {
+  /** Prograde (counter-clockwise about +Z ecliptic north) when true (default: true). */
   readonly prograde?: boolean;
-  /** If omitted, evaluates both short-way (Type I) and long-way (Type II) and picks the lower total delta-v. */
-  readonly longWay?: boolean;
+  /** Number of uniform DOPRI5 dense-output samples along the transfer arc (default: 180). */
   readonly samples?: number;
+}
+
+export interface InterplanetaryDeltaV {
+  /** Departure hyperbolic excess speed v_inf, m/s. */
+  readonly departureVInfMs: number;
+  /** Arrival hyperbolic excess speed v_inf, m/s. */
+  readonly arrivalVInfMs: number;
+  /** Total impulsive delta-v (departure + arrival), m/s. */
+  readonly totalDeltaVMs: number;
+  /** Characteristic launch energy C3 = v_inf_dep^2, km^2/s^2. */
+  readonly c3Km2S2: number;
 }
 
 export interface InterplanetaryTransferPlan {
@@ -51,10 +62,11 @@ export interface InterplanetaryTransferPlan {
   readonly arrivalMs: number;
   readonly tofDays: number;
   readonly branch: 'short' | 'long';
+  readonly orbitType: 'elliptic' | 'parabolic' | 'hyperbolic';
   readonly departureState: PlanetStateSI;
   readonly arrivalState: PlanetStateSI;
   readonly lambert: LambertSolution;
-  readonly deltaV: TransferDeltaV;
+  readonly deltaV: InterplanetaryDeltaV;
   readonly propagation: PropagationResult;
   /** |r_propagated(arrival) - r_target(arrival)|, m. */
   readonly arrivalPositionErrorM: number;
@@ -260,46 +272,37 @@ export function planInterplanetaryTransfer(
 
   const departureState = planetStateSI(fromBody, departureMs);
   const arrivalState = planetStateSI(toBody, arrivalMs);
-  const prograde = options.prograde ?? true;
   const muSun = BODY_GRAVITY.sun.mu;
 
-  const branches: readonly ('short' | 'long')[] =
-    options.longWay === undefined ? ['short', 'long'] : [options.longWay ? 'long' : 'short'];
+  const lambert = solveLambert(departureState.r, arrivalState.r, tofS, muSun, {
+    prograde: options.prograde ?? true,
+  });
+  const branch: 'short' | 'long' = lambert.transferAngleRad <= Math.PI ? 'short' : 'long';
+  const orbitType: 'elliptic' | 'parabolic' | 'hyperbolic' =
+    lambert.z > 1e-6 ? 'elliptic' : lambert.z < -1e-6 ? 'hyperbolic' : 'parabolic';
 
-  let best: { branch: 'short' | 'long'; lambert: LambertSolution; deltaV: TransferDeltaV } | null = null;
-  let lastError: unknown;
-  for (const branch of branches) {
-    try {
-      const lambert = solveLambert(departureState.r, arrivalState.r, tofS, muSun, {
-        prograde,
-        longWay: branch === 'long',
-      });
-      const deltaV = transferDeltaV(departureState.v, arrivalState.v, lambert);
-      if (!best || deltaV.totalDeltaVMs < best.deltaV.totalDeltaVMs) {
-        best = { branch, lambert, deltaV };
-      }
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  if (!best) {
-    throw lastError instanceof Error ? lastError : new Error('Lambert solver failed for all transfer branches');
-  }
+  const rawDv = transferDeltaV(lambert, departureState.v, arrivalState.v);
+  const deltaV: InterplanetaryDeltaV = {
+    departureVInfMs: rawDv.departureVInf,
+    arrivalVInfMs: rawDv.arrivalVInf,
+    totalDeltaVMs: rawDv.totalDeltaV,
+    c3Km2S2: (rawDv.departureVInf / 1000) ** 2,
+  };
 
-  const samples = options.samples ?? 180;
+  const samples = Math.max(10, Math.round(options.samples ?? 180));
   const propagation = propagateOrbit(
-    { t: 0, r: departureState.r, v: best.lambert.v1 },
+    { t: 0, r: departureState.r, v: lambert.v1 },
     tofS,
     {
       forces: { centralBody: BODY_GRAVITY.sun },
-      spacecraft: { massKg: 1000, dragAreaM2: 0, cd: 0 },
+      spacecraft: { massKg: 1000, dragAreaM2: 0, dragCoefficient: 0 },
       integrator: 'dopri5',
-      dopri5: { rtol: 1e-12, atol: 1e-12, denseSampleCount: samples },
+      dopri5: { rtol: 1e-12, atol: 1e-12, denseSampleIntervalS: tofS / samples },
     },
   );
 
   const arrivalPositionErrorM = norm3(sub3(propagation.finalState.r, arrivalState.r));
-  const arrivalVelocityErrorMs = norm3(sub3(propagation.finalState.v, best.lambert.v2));
+  const arrivalVelocityErrorMs = norm3(sub3(propagation.finalState.v, lambert.v2));
 
   return {
     fromBodyId,
@@ -307,11 +310,12 @@ export function planInterplanetaryTransfer(
     departureMs,
     arrivalMs,
     tofDays,
-    branch: best.branch,
+    branch,
+    orbitType,
     departureState,
     arrivalState,
-    lambert: best.lambert,
-    deltaV: best.deltaV,
+    lambert,
+    deltaV,
     propagation,
     arrivalPositionErrorM,
     arrivalVelocityErrorMs,
@@ -362,7 +366,7 @@ function runEarthMarsLambert(epochMs: number, rawTofDays?: number): ExperimentRe
       message: `Outside optimal Earth–Mars launch window (Δv = ${(plan.deltaV.totalDeltaVMs / 1000).toFixed(2)} km/s); adjust date or TOF.`,
     });
   }
-  if (plan.lambert.orbitType === 'hyperbolic') {
+  if (plan.orbitType === 'hyperbolic') {
     anomalies.push({
       severity: 'info',
       code: 'HYPERBOLIC_TRANSFER',
@@ -383,7 +387,7 @@ function runEarthMarsLambert(epochMs: number, rawTofDays?: number): ExperimentRe
     subtitle: 'Universal-variable Lambert BVP + Dormand–Prince RK5(4) dense propagation on JPL ephemeris',
     frame: 'heliocentric',
     hostBodyId: 'sun',
-    hostRadiusM: BODY_GRAVITY.sun.radiusEqM,
+    hostRadiusM: BODY_GRAVITY.sun.radiusEq,
     integratorLabel: 'DOPRI5 (rtol=1e-12)',
     computeMs,
     steps: plan.propagation.steps,
@@ -392,13 +396,13 @@ function runEarthMarsLambert(epochMs: number, rawTofDays?: number): ExperimentRe
     metrics: [
       {
         label: 'Departure Δv₁ / C₃',
-        value: `${(plan.deltaV.departureDeltaVMs / 1000).toFixed(2)} km/s`,
+        value: `${(plan.deltaV.departureVInfMs / 1000).toFixed(2)} km/s`,
         detail: `C₃ = ${plan.deltaV.c3Km2S2.toFixed(1)} km²/s²`,
       },
       {
         label: 'Arrival Δv₂ / Total',
-        value: `${(plan.deltaV.arrivalDeltaVMs / 1000).toFixed(2)} / ${(plan.deltaV.totalDeltaVMs / 1000).toFixed(2)} km/s`,
-        detail: `${plan.branch === 'short' ? 'Type I (short)' : 'Type II (long)'} · ${plan.lambert.orbitType}`,
+        value: `${(plan.deltaV.arrivalVInfMs / 1000).toFixed(2)} / ${(plan.deltaV.totalDeltaVMs / 1000).toFixed(2)} km/s`,
+        detail: `${plan.branch === 'short' ? 'Type I (short)' : 'Type II (long)'} · ${plan.orbitType}`,
       },
       {
         label: 'DOPRI5 Arrival Residual',
@@ -408,7 +412,7 @@ function runEarthMarsLambert(epochMs: number, rawTofDays?: number): ExperimentRe
       {
         label: 'Max Energy Drift |ΔE/E₀|',
         value: formatSci(plan.propagation.maxRelativeEnergyDrift),
-        detail: `${tofDays} d TOF · ${plan.lambert.iterations} Lambert iters`,
+        detail: `${tofDays} d TOF · Δν ${(plan.lambert.transferAngleRad * RAD_TO_DEG).toFixed(1)}°`,
       },
     ],
     anomalies,
@@ -438,9 +442,19 @@ function runEarthMarsLambert(epochMs: number, rawTofDays?: number): ExperimentRe
 function runSsoJ2(): ExperimentReport {
   const t0 = nowMs();
   const earth = BODY_GRAVITY.earth;
-  const a = earth.radiusEqM + 500_000;
-  const inc = sunSynchronousInclination(a, 0, earth);
-  const init = coeToRv({ a, e: 0, i: inc, raan: 0, argPeri: 0, nu: 0 }, earth.mu);
+  const a = earth.radiusEq + 500_000;
+  const inc = sunSynchronousInclination(earth.mu, earth.radiusEq, earth.j2, a, 0);
+  const init = coeToRv(
+    {
+      semiMajorAxisM: a,
+      eccentricity: 0,
+      inclinationRad: inc,
+      raanRad: 0,
+      argPeriapsisRad: 0,
+      trueAnomalyRad: 0,
+    },
+    earth.mu,
+  );
   const periodS = 2 * Math.PI * Math.sqrt((a * a * a) / earth.mu);
   const orbits = 45;
   const durationS = orbits * periodS;
@@ -472,11 +486,13 @@ function runSsoJ2(): ExperimentReport {
 
   const first = perturbed.telemetry[0];
   const last = perturbed.telemetry[perturbed.telemetry.length - 1];
-  const dRaanRad = unwrapAngleDelta(first.elements.raan, last.elements.raan);
+  const dRaanRad = unwrapAngleDelta(first.elements.raanRad, last.elements.raanRad);
   const measuredDegDay = (dRaanRad / durationS) * DAY_S * RAD_TO_DEG;
-  const predictedDegDay = secularJ2Rates(a, 0, inc, earth).raanDot * DAY_S * RAD_TO_DEG;
+  const predictedDegDay =
+    secularJ2Rates(earth.mu, earth.radiusEq, earth.j2, a, 0, inc).raanRateRadS * DAY_S * RAD_TO_DEG;
   const targetDegDay = EARTH_SSO_RAAN_RATE_RAD_S * DAY_S * RAD_TO_DEG;
-  const hzDrift = Math.abs(last.axialAngularMomentum - first.axialAngularMomentum) / Math.abs(first.axialAngularMomentum);
+  const hzDrift =
+    Math.abs(last.axialAngularMomentum - first.axialAngularMomentum) / Math.abs(first.axialAngularMomentum);
 
   const anomalies: ExperimentAnomaly[] = [
     {
@@ -499,7 +515,7 @@ function runSsoJ2(): ExperimentReport {
     subtitle: `${orbits}-orbit Yoshida-4 propagation with WGS84 J₂ potential vs ideal Keplerian reference`,
     frame: 'planet',
     hostBodyId: 'earth',
-    hostRadiusM: earth.radiusEqM,
+    hostRadiusM: earth.radiusEq,
     integratorLabel: 'Yoshida-4 Symplectic',
     computeMs,
     steps: perturbed.steps,
@@ -557,16 +573,26 @@ function runSsoJ2(): ExperimentReport {
 function runLeoDrag(atmospherePreset: AtmospherePreset = 'layered'): ExperimentReport {
   const t0 = nowMs();
   const earth = BODY_GRAVITY.earth;
-  const a0 = earth.radiusEqM + 300_000;
+  const a0 = earth.radiusEq + 300_000;
   const inc = 51.6 * DEG_TO_RAD;
-  const init = coeToRv({ a: a0, e: 0, i: inc, raan: 0, argPeri: 0, nu: 0 }, earth.mu);
+  const init = coeToRv(
+    {
+      semiMajorAxisM: a0,
+      eccentricity: 0,
+      inclinationRad: inc,
+      raanRad: 0,
+      argPeriapsisRad: 0,
+      trueAnomalyRad: 0,
+    },
+    earth.mu,
+  );
   const periodS = 2 * Math.PI * Math.sqrt((a0 * a0 * a0) / earth.mu);
   const durationS = 6 * 3600;
   const orbits = durationS / periodS;
 
   const atmosphere =
     atmospherePreset === 'harris-priester'
-      ? harrisPriesterAtmosphere({ f107: 150 })
+      ? harrisPriesterAtmosphere(() => [1, 0, 0])
       : layeredExponentialAtmosphere(EARTH_STANDARD_LAYERS);
 
   const ref = propagateOrbit(
@@ -587,14 +613,14 @@ function runLeoDrag(atmospherePreset: AtmospherePreset = 'layered'): ExperimentR
       forces: { centralBody: earth, includeJ2: true, atmosphere },
       spacecraft: EARTH_DEFAULT_SPACECRAFT,
       integrator: 'dopri5',
-      dopri5: { rtol: 1e-10, atol: 1e-10, denseSampleCount: 360 },
+      dopri5: { rtol: 1e-10, atol: 1e-10, denseSampleIntervalS: durationS / 360 },
     },
   );
   const computeMs = nowMs() - t0;
 
   const first = decayed.telemetry[0];
   const last = decayed.telemetry[decayed.telemetry.length - 1];
-  const deltaAM = last.elements.a - first.elements.a;
+  const deltaAM = last.elements.semiMajorAxisM - first.elements.semiMajorAxisM;
   const decayPerOrbitM = Math.abs(deltaAM) / orbits;
   const deltaEJkg = last.specificEnergy - first.specificEnergy;
   let peakDrag = 0;
@@ -629,7 +655,7 @@ function runLeoDrag(atmospherePreset: AtmospherePreset = 'layered'): ExperimentR
     subtitle: `6-hour DOPRI5 propagation (i = 51.6°, ${atmospherePreset === 'harris-priester' ? 'Harris–Priester diurnal bulge' : 'US Standard layered'})`,
     frame: 'planet',
     hostBodyId: 'earth',
-    hostRadiusM: earth.radiusEqM,
+    hostRadiusM: earth.radiusEq,
     integratorLabel: 'DOPRI5 (rtol=1e-10)',
     computeMs,
     steps: decayed.steps,
@@ -649,7 +675,7 @@ function runLeoDrag(atmospherePreset: AtmospherePreset = 'layered'): ExperimentR
       {
         label: 'Peak Drag Accel',
         value: `${(peakDrag * 1e6).toFixed(2)} μm/s²`,
-        detail: `Cd·A/m = ${((EARTH_DEFAULT_SPACECRAFT.cd * EARTH_DEFAULT_SPACECRAFT.dragAreaM2) / EARTH_DEFAULT_SPACECRAFT.massKg).toFixed(4)} m²/kg`,
+        detail: `Cd·A/m = ${((EARTH_DEFAULT_SPACECRAFT.dragCoefficient * EARTH_DEFAULT_SPACECRAFT.dragAreaM2) / EARTH_DEFAULT_SPACECRAFT.massKg).toFixed(4)} m²/kg`,
       },
       {
         label: 'Altitude (Start → End)',
@@ -690,7 +716,17 @@ function runRk4VsSymplectic(): ExperimentReport {
   const a = 10_000_000;
   const e = 0.25;
   const inc = 28.5 * DEG_TO_RAD;
-  const init = coeToRv({ a, e, i: inc, raan: 0, argPeri: 0, nu: 0 }, earth.mu);
+  const init = coeToRv(
+    {
+      semiMajorAxisM: a,
+      eccentricity: e,
+      inclinationRad: inc,
+      raanRad: 0,
+      argPeriapsisRad: 0,
+      trueAnomalyRad: 0,
+    },
+    earth.mu,
+  );
   const periodS = 2 * Math.PI * Math.sqrt((a * a * a) / earth.mu);
   const orbits = 50;
   const durationS = orbits * periodS;
@@ -757,7 +793,7 @@ function runRk4VsSymplectic(): ExperimentReport {
     subtitle: `Eccentric orbit (e = ${e}, a = 10,000 km) at fixed step h = T/80 (per-orbit return drift)`,
     frame: 'planet',
     hostBodyId: 'earth',
-    hostRadiusM: earth.radiusEqM,
+    hostRadiusM: earth.radiusEq,
     integratorLabel: 'RK4 vs Yoshida-4 (h = T/80)',
     computeMs,
     steps: rk4.steps + yoshida.steps,

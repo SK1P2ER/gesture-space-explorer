@@ -64,9 +64,9 @@ describe('planInterplanetaryTransfer — live Earth → Mars Lambert + DOPRI5', 
     const plan = planInterplanetaryTransfer('earth', 'mars', depMs, 200, { samples: 90 });
 
     expect(plan.branch).toBe('short');
-    expect(plan.lambert.orbitType).toBe('elliptic');
-    expect(plan.deltaV.departureDeltaVMs).toBeGreaterThan(2500);
-    expect(plan.deltaV.departureDeltaVMs).toBeLessThan(5000);
+    expect(plan.orbitType).toBe('elliptic');
+    expect(plan.deltaV.departureVInfMs).toBeGreaterThan(2500);
+    expect(plan.deltaV.departureVInfMs).toBeLessThan(5000);
     expect(plan.deltaV.c3Km2S2).toBeGreaterThan(8);
     expect(plan.deltaV.c3Km2S2).toBeLessThan(25);
     expect(plan.deltaV.totalDeltaVMs).toBeLessThan(11_000);
