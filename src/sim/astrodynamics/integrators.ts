@@ -488,9 +488,9 @@ export function integrateDopri5(
 }
 
 // Yoshida 6th-order symplectic composition coefficients (Yoshida 1990, Phys. Lett. A 150, Solution A, 7 stages)
-const Y6_W1 = -1.1776799841788701;
-const Y6_W2 = 0.23557321335935699;
-const Y6_W3 = 0.78451361047755726;
+const Y6_W1 = -1.17767998417887;
+const Y6_W2 = 0.235573213359357;
+const Y6_W3 = 0.7845136104775573;
 const Y6_W0 = 1 - 2 * (Y6_W1 + Y6_W2 + Y6_W3);
 const Y6_D: readonly number[] = [Y6_W3, Y6_W2, Y6_W1, Y6_W0, Y6_W1, Y6_W2, Y6_W3];
 const Y6_C: readonly number[] = [
