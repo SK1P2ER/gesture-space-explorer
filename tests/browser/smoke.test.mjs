@@ -762,6 +762,33 @@ test('Astrodynamics Lab loads its Worker and hides in clean, photo, and ground v
   await panel.waitFor({ state: 'hidden' });
 });
 
+for (const [width, height] of [[390, 844], [844, 390]]) {
+  test(`Astrodynamics Lab stays usable on a ${width}×${height} touch screen`, async () => {
+    await open({ path: '/?flags=astrodynamics&lang=en', phone: true, viewport: { width, height } });
+    const panel = page.locator('#astro-lab-panel');
+    const toggle = panel.locator('.astro-header button[aria-expanded]');
+    const body = panel.locator('.astro-body');
+    await toggle.waitFor();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.ok(await body.isHidden());
+    await toggle.tap();
+    await panel.locator('.astro-badge[data-state="worker"]').waitFor();
+    const rect = await panel.boundingBox();
+    const hud = await page.locator('header.hud').boundingBox();
+    assert.ok(rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= width && rect.y + rect.height <= height);
+    assert.ok(!hud || rect.y >= hud.y + hud.height || rect.x >= hud.x + hud.width, 'clear the HUD');
+    assert.ok(await body.evaluate(el => el.scrollWidth <= el.clientWidth), 'no horizontal clipping');
+    const footer = panel.locator('.astro-footer');
+    await footer.scrollIntoViewIfNeeded();
+    assert.ok(await footer.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 2));
+    }), 'last result is reachable');
+    await toggle.tap();
+    assert.ok(await body.isHidden());
+  });
+}
+
 test('photo: the camera button saves a PNG of the scene', async () => {
   await open();
   await statusKind('keyboard');

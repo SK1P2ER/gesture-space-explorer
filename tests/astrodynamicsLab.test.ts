@@ -15,6 +15,7 @@ import {
 } from '../src/sim/astrodynamics';
 import { runExperimentAsync } from '../src/sim/astrodynamics/astroAsync';
 import * as ephemerisAdapter from '../src/sim/astrodynamics/ephemerisAdapter';
+import * as elements from '../src/sim/astrodynamics/elements';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -108,8 +109,24 @@ describe('runAstrodynamicsExperiment — all 4 built-in verification presets', (
     expect(report.hostBodyId).toBe('earth');
     expect(report.tracks).toHaveLength(2);
     expect(report.maxRelativeEnergyDrift).toBeLessThan(1e-7);
-    expect(report.anomalies.some((a) => a.code === 'J2_NODAL_PRECESSION')).toBe(true);
+    const diagnostic = report.anomalies.find((a) => a.code === 'J2_NODAL_PRECESSION');
+    expect(diagnostic?.severity).toBe('info');
+    expect(diagnostic?.message).toContain(`Measured ${report.metrics[0].value} vs solar target 0.9856 °/day`);
+    expect(diagnostic?.message).toContain('within the 0.02 °/day demo tolerance');
     expect(report.anomalies.some((a) => a.code === 'SYMPLECTIC_INVARIANTS')).toBe(true);
+  });
+
+  it('warns when the propagated J₂ rate misses the solar target', () => {
+    // A polar orbit has near-zero nodal precession, unlike the intended SSO.
+    const inclination = vi.spyOn(elements, 'sunSynchronousInclination').mockReturnValueOnce(Math.PI / 2);
+    try {
+      const report = runAstrodynamicsExperiment({ id: 'sso-j2', epochMs: Date.UTC(2026, 10, 15) });
+      const diagnostic = report.anomalies.find((a) => a.code === 'J2_NODAL_PRECESSION');
+      expect(diagnostic?.severity).toBe('warn');
+      expect(diagnostic?.message).toContain('Absolute difference 0.9856 °/day, outside the 0.02 °/day demo tolerance');
+    } finally {
+      inclination.mockRestore();
+    }
   });
 
   it('runs 300 km LEO J2 + drag for both layered and Harris-Priester atmospheres', () => {
