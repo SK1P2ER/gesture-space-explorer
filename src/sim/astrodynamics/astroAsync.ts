@@ -1,26 +1,21 @@
-import { type ExperimentReport, type ExperimentRequest, runAstrodynamicsExperiment } from './ephemerisAdapter';
+import type { ExperimentReport, ExperimentRequest } from './ephemerisAdapter';
 
-export interface AsyncExperimentResult {
-  readonly report: ExperimentReport;
-  readonly backend: 'worker' | 'sync';
-}
+export type AsyncExperimentResult =
+  | { readonly ok: true; readonly report: ExperimentReport }
+  | { readonly ok: false; readonly error: 'timeout' | 'worker' | 'unavailable'; readonly message: string };
 
-interface WorkerResponse {
-  readonly ok: boolean;
-  readonly report?: ExperimentReport;
-  readonly error?: string;
-}
+type WorkerResponse =
+  | { readonly ok: true; readonly report: ExperimentReport }
+  | { readonly ok: false; readonly error?: string };
 
-/**
- * Execute an astrodynamics experiment off the main thread in a dedicated module Worker
- * (with timeout, AbortSignal cancellation, and automatic synchronous fallback when Worker is unavailable).
- */
 export function runExperimentAsync(
   request: ExperimentRequest,
   signal?: AbortSignal,
 ): Promise<AsyncExperimentResult> {
-  if (signal?.aborted) {
-    return Promise.reject(new DOMException('Astrodynamics experiment cancelled', 'AbortError'));
+  const cancelled = () => new DOMException('Astrodynamics experiment cancelled', 'AbortError');
+  if (signal?.aborted) return Promise.reject(cancelled());
+  if (typeof Worker === 'undefined') {
+    return Promise.resolve({ ok: false, error: 'unavailable', message: 'Astrodynamics Worker is unavailable.' });
   }
 
   return new Promise((resolve, reject) => {
@@ -28,7 +23,7 @@ export function runExperimentAsync(
     let timer: ReturnType<typeof setTimeout> | undefined;
     let done = false;
 
-    const finish = (result?: AsyncExperimentResult, cancelled = false) => {
+    const finish = (result?: AsyncExperimentResult) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
@@ -37,46 +32,32 @@ export function runExperimentAsync(
         worker.onmessage = worker.onerror = worker.onmessageerror = null;
         worker.terminate();
       }
-      if (cancelled) {
-        reject(new DOMException('Astrodynamics experiment cancelled', 'AbortError'));
-        return;
-      }
-      if (result) {
-        resolve(result);
-        return;
-      }
-      try {
-        resolve({ report: runAstrodynamicsExperiment(request), backend: 'sync' });
-      } catch (error) {
-        reject(error);
-      }
+      if (result) resolve(result);
+      else reject(cancelled());
     };
 
-    const abort = () => finish(undefined, true);
+    const abort = () => finish();
+    const failed = (message = 'Astrodynamics Worker failed.') =>
+      finish({ ok: false, error: 'worker', message });
 
     try {
-      if (typeof Worker === 'undefined') {
-        finish();
-        return;
-      }
       worker = new Worker(new URL('./astro.worker.ts', import.meta.url), { type: 'module' });
       worker.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
-        if (data?.ok && data.report) {
-          finish({ report: data.report, backend: 'worker' });
-        } else {
-          finish();
-        }
+        if (data?.ok && data.report) finish({ ok: true, report: data.report });
+        else failed(data?.ok === false ? data.error : undefined);
       };
       worker.onerror = (event) => {
         event.preventDefault();
-        finish();
+        failed();
       };
-      worker.onmessageerror = () => finish();
+      worker.onmessageerror = () => failed();
       signal?.addEventListener('abort', abort, { once: true });
-      timer = setTimeout(() => finish(), 10_000);
+      timer = setTimeout(() => finish({
+        ok: false, error: 'timeout', message: 'The astrodynamics experiment timed out.',
+      }), 10_000);
       worker.postMessage(request);
     } catch {
-      finish();
+      failed();
     }
   });
 }

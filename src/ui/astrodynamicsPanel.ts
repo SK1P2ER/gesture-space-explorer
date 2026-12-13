@@ -7,6 +7,7 @@ import type {
   ExperimentId,
   ExperimentReport,
 } from '../sim/astrodynamics/ephemerisAdapter';
+import { COMPACT_QUERY } from './layout';
 import './astrodynamicsPanel.css';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -89,13 +90,13 @@ export class AstrodynamicsPanel {
 
     this.collapseBtn.type = 'button';
     this.collapseBtn.className = 'astro-btn';
-    this.collapseBtn.setAttribute('aria-expanded', 'true');
-    this.collapseBtn.textContent = 'Hide';
+    this.collapseBtn.setAttribute('aria-controls', 'astro-lab-body');
 
     headerActions.append(this.overlayBtn, this.collapseBtn);
     header.append(titleWrap, headerActions);
 
     const body = document.createElement('div');
+    body.id = 'astro-lab-body';
     body.className = 'astro-body';
 
     const tabs = document.createElement('div');
@@ -136,10 +137,16 @@ export class AstrodynamicsPanel {
       this.callbacks.onToggleOverlay(this.overlayVisible);
     }, listenerOpts);
 
-    this.collapseBtn.addEventListener('click', () => {
-      const collapsed = this.root.classList.toggle('collapsed');
+    const setCollapsed = (collapsed: boolean) => {
+      this.root.classList.toggle('collapsed', collapsed);
       this.collapseBtn.setAttribute('aria-expanded', String(!collapsed));
       this.collapseBtn.textContent = collapsed ? 'Open' : 'Hide';
+    };
+    const compact = window.matchMedia(COMPACT_QUERY);
+    setCollapsed(compact.matches);
+    compact.addEventListener('change', () => setCollapsed(compact.matches), listenerOpts);
+    this.collapseBtn.addEventListener('click', () => {
+      setCollapsed(!this.root.classList.contains('collapsed'));
     }, listenerOpts);
 
     this.rebuildControls();
@@ -154,6 +161,7 @@ export class AstrodynamicsPanel {
     if (this.disposed) return;
     this.badge.dataset.state = 'running';
     this.badge.textContent = 'Integrating…';
+    this.anomalies.replaceChildren();
   }
 
   setError(message: string) {
@@ -165,18 +173,23 @@ export class AstrodynamicsPanel {
     card.className = 'astro-anomaly';
     card.dataset.severity = 'alert';
     card.textContent = message;
-    this.anomalies.append(card);
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'astro-btn';
+    retry.textContent = 'Retry';
+    retry.addEventListener('click', () => this.callbacks.onRefreshEpoch(), { once: true, signal: this.events.signal });
+    this.anomalies.append(card, retry);
   }
 
-  renderReport(report: ExperimentReport, backend: 'worker' | 'sync') {
+  renderReport(report: ExperimentReport) {
     if (this.disposed) return;
     this.activeId = report.id;
     this.hostBodyId = report.hostBodyId;
     this.syncTabState();
     this.rebuildControls();
 
-    this.badge.dataset.state = backend;
-    this.badge.textContent = backend === 'worker' ? 'Worker f64' : 'Sync f64';
+    this.badge.dataset.state = 'worker';
+    this.badge.textContent = 'Worker f64';
     this.subtitle.textContent = report.subtitle;
 
     // Track legend

@@ -1,4 +1,4 @@
-// Bridge between the JPL Keplerian ephemeris (src/data/ephemeris.ts, src/data/bodies.ts)
+// Bridge between JPL approximate Keplerian elements (src/data/ephemeris.ts, src/data/bodies.ts)
 // and the float64 SI astrodynamics core, plus self-contained numerical verification experiments.
 // Pure float64 math — zero Three.js or DOM imports so it runs cleanly inside Web Workers and Node.
 
@@ -31,7 +31,7 @@ export interface PlanetStateSI {
   readonly epochMs: number;
   /** Heliocentric J2000 ecliptic position, m. */
   readonly r: Vec3;
-  /** Exact analytical time derivative of the JPL ephemeris position in J2000 ecliptic frame, m/s. */
+  /** Exact analytical time derivative of the approximate Keplerian position in J2000 ecliptic frame, m/s. */
   readonly v: Vec3;
   /** Body north-pole unit vector in J2000 ecliptic frame. */
   readonly pole: Vec3;
@@ -253,7 +253,7 @@ export function planetStateSI(body: Pick<Body, 'orbit' | 'pole' | 'spin'>, ms: n
 
 /**
  * Plan and numerically verify a heliocentric Lambert transfer between two catalog planets
- * at real JPL ephemeris positions, propagating the resulting trajectory with DOPRI5.
+ * at positions from JPL approximate Keplerian elements, propagating the resulting trajectory with DOPRI5.
  */
 export function planInterplanetaryTransfer(
   fromBodyId: string,
@@ -377,14 +377,14 @@ function runEarthMarsLambert(epochMs: number, rawTofDays?: number): ExperimentRe
     anomalies.push({
       severity: 'info',
       code: 'CONSERVATION_OK',
-      message: `DOPRI5 verified Lambert arrival within ${plan.arrivalPositionErrorM.toFixed(3)} m (|ΔE/E₀| = ${formatSci(plan.propagation.maxRelativeEnergyDrift)}).`,
+      message: `Sun-only two-body model: Lambert vs DOPRI5 arrival difference ${plan.arrivalPositionErrorM.toFixed(3)} m (|ΔE/E₀| = ${formatSci(plan.propagation.maxRelativeEnergyDrift)}).`,
     });
   }
 
   return {
     id: 'earth-mars-lambert',
     title: 'Earth → Mars Lambert Transfer',
-    subtitle: 'Universal-variable Lambert BVP + Dormand–Prince RK5(4) dense propagation on JPL ephemeris',
+    subtitle: 'Universal-variable Lambert BVP + Dormand–Prince RK5(4) dense propagation using JPL approximate Keplerian elements',
     frame: 'heliocentric',
     hostBodyId: 'sun',
     hostRadiusM: BODY_GRAVITY.sun.radiusEq,
@@ -491,14 +491,18 @@ function runSsoJ2(): ExperimentReport {
   const predictedDegDay =
     secularJ2Rates(earth.mu, earth.radiusEq, earth.j2, a, 0, inc).raanRateRadS * DAY_S * RAD_TO_DEG;
   const targetDegDay = EARTH_SSO_RAAN_RATE_RAD_S * DAY_S * RAD_TO_DEG;
+  // Follow the J₂ propagation regression test's tolerance for this demo.
+  const toleranceDegDay = 0.02;
+  const rateErrorDegDay = Math.abs(measuredDegDay - targetDegDay);
+  const withinTolerance = rateErrorDegDay < toleranceDegDay;
   const hzDrift =
     Math.abs(last.axialAngularMomentum - first.axialAngularMomentum) / Math.abs(first.axialAngularMomentum);
 
   const anomalies: ExperimentAnomaly[] = [
     {
-      severity: 'info',
+      severity: withinTolerance ? 'info' : 'warn',
       code: 'J2_NODAL_PRECESSION',
-      message: `Earth oblateness (J₂) rotated the orbital plane by ${(dRaanRad * RAD_TO_DEG).toFixed(2)}° over ${orbits} orbits (${(durationS / DAY_S).toFixed(2)} d), matching the solar-year rate.`,
+      message: `Measured ${measuredDegDay.toFixed(4)} °/day vs solar target ${targetDegDay.toFixed(4)} °/day. Absolute difference ${rateErrorDegDay.toFixed(4)} °/day, ${withinTolerance ? 'within' : 'outside'} the ${toleranceDegDay} °/day demo tolerance.`,
     },
   ];
   if (perturbed.maxRelativeEnergyDrift < 1e-7 && hzDrift < 1e-11) {

@@ -70,10 +70,14 @@ export class AstrodynamicsLab {
       },
       controller.signal,
     ).then(
-      ({ report, backend }) => {
+      (result) => {
         if (this.disposed || controller.signal.aborted) return;
-        this.overlay.setReport(report);
-        this.panel.renderReport(report, backend);
+        if (!result.ok) {
+          this.panel.setError(result.message);
+          return;
+        }
+        this.overlay.setReport(result.report);
+        this.panel.renderReport(result.report);
       },
       (error: unknown) => {
         if (this.disposed || controller.signal.aborted) return;
@@ -86,11 +90,10 @@ export class AstrodynamicsLab {
   /** Sync 3D trajectory overlay with host planet transform and hide during surface / clean views. */
   update(mode: string, cleanView: boolean, photoMode: boolean) {
     if (this.disposed) return;
-    const hideAll = cleanView || photoMode;
-    this.panel.setHidden(hideAll);
-
     const spaceMode = mode === 'solarView' || mode === 'focus';
-    const showOverlay = this.overlayEnabled && !hideAll && spaceMode;
+    const hideAll = cleanView || photoMode || !spaceMode;
+    this.panel.setHidden(hideAll);
+    const showOverlay = this.overlayEnabled && !hideAll;
     this.overlay.setVisible(showOverlay);
     if (!showOverlay || this.overlay.activeFrame !== 'planet') return;
 
