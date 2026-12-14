@@ -1,8 +1,14 @@
-// High-precision float64 ODE integrators for orbital dynamics:
+// High-precision float64 ODE integrators for orbital dynamics (pure SI units, no Three.js/DOM,
+// matching the simulation/scene boundary documented in docs/physics-bridge.md):
 // - integrateRK4: fixed-step 4th-order Runge-Kutta (with Kahan summation)
 // - integrateVelocityVerlet: fixed-step 2nd-order symplectic (time-reversible, conservative)
 // - integrateYoshida4: fixed-step 4th-order symplectic composition (with Kahan summation)
 // - integrateDopri5: adaptive Dormand-Prince RK5(4) with FSAL, PI step control, and 4th-order dense output
+//
+// Epoch-invariance contract: all integrators advance internal time in elapsed seconds from t0
+// and reconstruct absolute epoch (t0 + elapsed) only when evaluating accel() or publishing samples.
+// This avoids IEEE 754 ULP loss and premature termination when |t0| ~ 1e9 s (Unix/J2000 epochs)
+// and integration spans or sub-steps are milliseconds or smaller.
 
 import type { Vec3 } from './constants';
 
@@ -118,22 +124,23 @@ export function integrateRK4(
   let evaluations = 0;
 
   for (let step = 0; step < count; step++) {
-    const t = t0 + step * dt;
+    // Accumulate substage offsets in elapsed seconds before adding t0 so large epochs only round once.
+    const elapsed = step * dt;
     const r1: Vec3 = [state[0], state[1], state[2]];
     const v1: Vec3 = [state[3], state[4], state[5]];
-    const a1 = accel(t, r1, v1);
+    const a1 = accel(t0 + elapsed, r1, v1);
 
     const r2: Vec3 = [r1[0] + half * v1[0], r1[1] + half * v1[1], r1[2] + half * v1[2]];
     const v2: Vec3 = [v1[0] + half * a1[0], v1[1] + half * a1[1], v1[2] + half * a1[2]];
-    const a2 = accel(t + half, r2, v2);
+    const a2 = accel(t0 + (elapsed + half), r2, v2);
 
     const r3: Vec3 = [r1[0] + half * v2[0], r1[1] + half * v2[1], r1[2] + half * v2[2]];
     const v3: Vec3 = [v1[0] + half * a2[0], v1[1] + half * a2[1], v1[2] + half * a2[2]];
-    const a3 = accel(t + half, r3, v3);
+    const a3 = accel(t0 + (elapsed + half), r3, v3);
 
     const r4: Vec3 = [r1[0] + dt * v3[0], r1[1] + dt * v3[1], r1[2] + dt * v3[2]];
     const v4: Vec3 = [v1[0] + dt * a3[0], v1[1] + dt * a3[1], v1[2] + dt * a3[2]];
-    const a4 = accel(t + dt, r4, v4);
+    const a4 = accel(t0 + (elapsed + dt), r4, v4);
     evaluations += 4;
 
     kahanAdd6(state, comp, [
@@ -246,12 +253,13 @@ export function integrateYoshida4(
   let evaluations = 0;
 
   for (let step = 0; step < count; step++) {
-    let tSub = t0 + step * dt;
+    // Accumulate substage drifts in elapsed seconds so small dt near large t0 never drops mantissa bits.
+    let elapsedSub = step * dt;
     for (let s = 0; s < 3; s++) {
       const c = YOSHIDA_C[s] * dt;
       kahanAdd3(state, comp, 0, c * state[3], c * state[4], c * state[5]);
-      tSub += c;
-      const a = accel(tSub, [state[0], state[1], state[2]], [state[3], state[4], state[5]]);
+      elapsedSub += c;
+      const a = accel(t0 + elapsedSub, [state[0], state[1], state[2]], [state[3], state[4], state[5]]);
       evaluations += 1;
       const d = YOSHIDA_D[s] * dt;
       kahanAdd3(state, comp, 3, d * a[0], d * a[1], d * a[2]);
@@ -354,8 +362,11 @@ export function integrateDopri5(
   const dir = span > 0 ? 1 : -1;
   const initialMag = options.initialStepS ?? Math.min(Math.abs(span), 10);
   let h = dir * Math.min(Math.abs(span), Math.min(maxStepS, Math.max(minStepS, initialMag)));
-  let t = t0;
-  let nextSampleT = denseInterval > 0 ? t0 + dir * denseInterval : Number.POSITIVE_INFINITY;
+  // Step in elapsed seconds from 0 to span; only force evaluations and published samples add back t0.
+  // Stepping directly in absolute epoch loses precision on sub-millisecond spans when |t0| ~ 1e9 s.
+  const atElapsed: AccelFn = (elapsed, r, v) => accel(t0 + elapsed, r, v);
+  let t = 0;
+  let nextSampleT = denseInterval > 0 ? dir * denseInterval : Number.POSITIVE_INFINITY;
 
   const k1 = new Float64Array(6);
   const k2 = new Float64Array(6);
@@ -367,45 +378,43 @@ export function integrateDopri5(
   const yTmp = new Float64Array(6);
   const yNext = new Float64Array(6);
 
-  evalRhs(accel, t, y, k1);
+  evalRhs(atElapsed, t, y, k1);
   let evaluations = 1;
   let accepted = 0;
   let rejected = 0;
   let prevErr = 1e-4;
 
-  const epsT = 1e-12 * Math.max(1, Math.abs(t0), Math.abs(tEnd));
-
-  while ((tEnd - t) * dir > epsT) {
+  while ((span - t) * dir > 0) {
     if (accepted + rejected >= maxSteps) {
-      throw new Error(`DOPRI5 exceeded maxSteps (${maxSteps}) at t=${t}.`);
+      throw new Error(`DOPRI5 exceeded maxSteps (${maxSteps}) at t=${t0 + t}.`);
     }
-    const remaining = tEnd - t;
+    const remaining = span - t;
     const isFinalStep = Math.abs(h) >= Math.abs(remaining);
     if (isFinalStep) h = remaining;
 
     for (let i = 0; i < 6; i++) yTmp[i] = y[i] + h * DP_A21 * k1[i];
-    evalRhs(accel, t + 0.2 * h, yTmp, k2);
+    evalRhs(atElapsed, t + 0.2 * h, yTmp, k2);
 
     for (let i = 0; i < 6; i++) yTmp[i] = y[i] + h * (DP_A31 * k1[i] + DP_A32 * k2[i]);
-    evalRhs(accel, t + 0.3 * h, yTmp, k3);
+    evalRhs(atElapsed, t + 0.3 * h, yTmp, k3);
 
     for (let i = 0; i < 6; i++) yTmp[i] = y[i] + h * (DP_A41 * k1[i] + DP_A42 * k2[i] + DP_A43 * k3[i]);
-    evalRhs(accel, t + 0.8 * h, yTmp, k4);
+    evalRhs(atElapsed, t + 0.8 * h, yTmp, k4);
 
     for (let i = 0; i < 6; i++) {
       yTmp[i] = y[i] + h * (DP_A51 * k1[i] + DP_A52 * k2[i] + DP_A53 * k3[i] + DP_A54 * k4[i]);
     }
-    evalRhs(accel, t + (8 / 9) * h, yTmp, k5);
+    evalRhs(atElapsed, t + (8 / 9) * h, yTmp, k5);
 
     for (let i = 0; i < 6; i++) {
       yTmp[i] = y[i] + h * (DP_A61 * k1[i] + DP_A62 * k2[i] + DP_A63 * k3[i] + DP_A64 * k4[i] + DP_A65 * k5[i]);
     }
-    evalRhs(accel, t + h, yTmp, k6);
+    evalRhs(atElapsed, t + h, yTmp, k6);
 
     for (let i = 0; i < 6; i++) {
       yNext[i] = y[i] + h * (DP_B1 * k1[i] + DP_B3 * k3[i] + DP_B4 * k4[i] + DP_B5 * k5[i] + DP_B6 * k6[i]);
     }
-    evalRhs(accel, t + h, yNext, k7);
+    evalRhs(atElapsed, t + h, yNext, k7);
     evaluations += 6;
 
     let errSq = 0;
@@ -418,15 +427,17 @@ export function integrateDopri5(
     const err = Math.sqrt(errSq / 6);
 
     if (!Number.isFinite(err)) {
-      throw new Error(`DOPRI5 encountered non-finite error estimate at t=${t}.`);
+      throw new Error(`DOPRI5 encountered non-finite error estimate at t=${t0 + t}.`);
     }
 
     if (err <= 1) {
-      const tNext = isFinalStep ? tEnd : t + h;
+      const tNext = isFinalStep ? span : t + h;
 
-      // Dense-output 4th-order interpolation for every requested sample in (t, tNext)
+      // Dense-output 4th-order interpolation for every requested sample in (t, tNext].
+      // Checking (t0 + nextSampleT - tEnd) * dir < 0 avoids emitting a duplicate endpoint sample
+      // even when nextSampleT lies within half an ULP of tEnd at large epochs.
       if (denseInterval > 0) {
-        while ((tNext - nextSampleT) * dir > epsT && (tEnd - nextSampleT) * dir > epsT) {
+        while ((tNext - nextSampleT) * dir >= 0 && (t0 + nextSampleT - tEnd) * dir < 0) {
           const theta = (nextSampleT - t) / h;
           const theta1 = 1 - theta;
           const interp = new Float64Array(6);
@@ -439,8 +450,9 @@ export function integrateDopri5(
               h * (DP_D1 * k1[i] + DP_D3 * k3[i] + DP_D4 * k4[i] + DP_D5 * k5[i] + DP_D6 * k6[i] + DP_D7 * k7[i]);
             interp[i] = c0 + theta * (c1 + theta1 * (c2 + theta * (c3 + theta1 * c4)));
           }
-          samples.push(snapshot(nextSampleT, interp));
-          nextSampleT += dir * denseInterval;
+          samples.push(snapshot(t0 + nextSampleT, interp));
+          // Recompute from sample count rather than += to avoid cumulative rounding drift.
+          nextSampleT = samples.length * dir * denseInterval;
         }
       }
 
@@ -459,7 +471,7 @@ export function integrateDopri5(
       const fac = Math.max(0.2, 0.9 * err ** -0.2);
       const nextMag = Math.abs(h) * fac;
       if (nextMag < minStepS) {
-        throw new Error(`DOPRI5 step size underflow (${nextMag} s < ${minStepS} s) at t=${t}.`);
+        throw new Error(`DOPRI5 step size underflow (${nextMag} s < ${minStepS} s) at t=${t0 + t}.`);
       }
       h = dir * nextMag;
     }
