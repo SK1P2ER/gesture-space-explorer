@@ -1,5 +1,6 @@
 // Dedicated Three.js renderer adapter for astrodynamics SI trajectories.
-// Keeps Three.js strictly outside src/sim/astrodynamics/ (preserving the pure float64 SI boundary).
+// Keeps Three.js strictly outside src/sim/astrodynamics/ (preserving the pure float64 SI
+// simulation vs. scene-unit boundary documented in docs/physics-bridge.md).
 
 import * as THREE from 'three';
 import { sceneDistance } from '../data/bodies';
@@ -40,6 +41,8 @@ export class OrbitLabOverlay {
 
   constructor() {
     this.group.name = 'astrodynamics-lab-overlay';
+    // Stay hidden until AstrodynamicsLab commits a validated Worker report.
+    this.group.visible = false;
   }
 
   get activeFrame(): 'heliocentric' | 'planet' {

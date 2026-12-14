@@ -1,10 +1,11 @@
+/* Desktop & default: docked top-right below header, reserving room for bottom-right #preview when active. */
 #astro-lab-panel {
   position: fixed;
   top: 64px;
   right: 16px;
   z-index: 30;
   width: min(372px, calc(100vw - 32px));
-  max-height: calc(100vh - 110px);
+  max-height: calc(100dvh - 64px - max(46px, var(--camera-clearance, 0px)));
   overflow-y: auto;
   padding: 12px 14px;
   border-radius: 14px;
@@ -16,6 +17,12 @@
   font-size: 12px;
   line-height: 1.45;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+/* The webcam (#preview, owned by ui/chrome.ts) sits 16px above --sab; leave a further 12px gap.
+ * --camera-height is mirrored from #preview's ResizeObserver so tucked, rotated, and expanded states all clear. */
+body:has(#preview:not([hidden])) #astro-lab-panel {
+  --camera-clearance: calc(var(--camera-height, 128px) + 28px + var(--sab));
 }
 
 #astro-lab-panel[hidden] {
@@ -124,6 +131,10 @@
   border-radius: 10px;
   background: rgba(16, 24, 42, 0.75);
   border: 1px solid rgba(132, 184, 255, 0.14);
+}
+
+.astro-controls:empty {
+  display: none;
 }
 
 .astro-range-label {
@@ -267,12 +278,12 @@
   padding-top: 6px;
 }
 
-/* Match COMPACT_QUERY. Keep the toggle in reach while the report scrolls. */
+/* Match COMPACT_QUERY (ui/layout.ts). Keep the header toggle in reach while the report scrolls. */
 @media (max-width: 640px), (max-height: 500px) {
   #astro-lab-panel {
     --lab-top: max(calc(var(--header-bottom) + 8px), calc(72px + var(--sat)));
-    /* Clear the footer and the date/speed pill above it. */
-    --lab-bottom: calc(var(--footer-h, 72px) + 80px + var(--sab));
+    /* Clear whichever sits higher: the footer + timebar pill (ui/timeBar.ts) or the webcam preview. */
+    --lab-bottom: max(calc(var(--footer-h, 72px) + 80px + var(--sab)), var(--camera-clearance, 0px));
     display: flex;
     flex-direction: column;
     top: auto;
@@ -301,13 +312,10 @@
 /* A short landscape screen has room beside the scene for a side panel. */
 @media (max-height: 500px) and (orientation: landscape) {
   #astro-lab-panel {
-    --lab-bottom: calc(12px + var(--sab));
+    --lab-bottom: max(calc(12px + var(--sab)), var(--camera-clearance, 0px));
     top: var(--lab-top);
     bottom: auto;
     width: min(352px, max(280px, 42vw), calc(100vw - 24px - var(--sal) - var(--sar)));
     max-height: calc(100dvh - var(--lab-top) - var(--lab-bottom));
-  }
-  body:has(#preview:not([hidden])) #astro-lab-panel {
-    --lab-bottom: calc(84px + var(--sab));
   }
 }
