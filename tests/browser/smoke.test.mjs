@@ -906,8 +906,10 @@ test('AstroLife: board, fly Tanegashima → Jezero on the 2127 departure, land, 
     ref: 'AL-J0RNY', attempt: 'smoke-attempt-02', traveller: { name: 'Ada', avatar: 'a4' }, from: 'cape', to: 'jezero',
     departure: 'AL216', cabin: 'window', status: 'checkedIn', createdAt: Date.UTC(2026, 9, 30), checkedInAt: Date.UTC(2026, 9, 30, 1),
   };
+  // Pin a mid-year date: SimClock defaults to Date.now() at 1 week/real s, so in late December
+  // the elapsed seconds before boarding/after restoring can cross Dec 31 and turn `before` into next year.
   await open({
-    path: '/?flags=astrolife',
+    path: '/?flags=astrolife&date=2026-06-15',
     storage: { 'gse.astrolife': JSON.stringify({ v: 1, traveller: booking.traveller, bookings: [booking] }), 'gse.autoLand': '1' },
   });
   const year = () => page.evaluate(() => /\b(\d{4})\b/.exec(document.querySelector('#timebar .date').textContent)?.[1]);
