@@ -907,13 +907,16 @@ test('AstroLife: board, fly Tanegashima → Jezero on the 2127 departure, land, 
     departure: 'AL216', cabin: 'window', status: 'checkedIn', createdAt: Date.UTC(2026, 9, 30), checkedInAt: Date.UTC(2026, 9, 30, 1),
   };
   await open({
-    path: '/?flags=astrolife',
+    // Free roam advances a week per second. Pin it before reading the date so
+    // the clock cannot cross New Year between opening the hub and boarding.
+    path: '/?flags=astrolife&date=2026-06-15T12:00Z',
     storage: { 'gse.astrolife': JSON.stringify({ v: 1, traveller: booking.traveller, bookings: [booking] }), 'gse.autoLand': '1' },
   });
   const year = () => page.evaluate(() => /\b(\d{4})\b/.exec(document.querySelector('#timebar .date').textContent)?.[1]);
   await heading(/Where to next/); // drawn: the time bar has its date
-  const before = await year();
-  assert.match(before, /^20\d\d$/);
+  const before = await text('#timebar .date');
+  assert.equal(await year(), '2026');
+  assert.equal(await text('#timebar .pause'), '▶');
   await page.getByRole('button', { name: 'View booking' }).click();
   await page.getByRole('button', { name: 'Begin journey' }).click();
   // The explorer, at the spaceport, with Jezero chosen and the clock on the departure: fiction, and labelled so.
@@ -934,7 +937,8 @@ test('AstroLife: board, fly Tanegashima → Jezero on the 2127 departure, land, 
   await sceneFocus();
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.querySelector('#journey-banner').hidden);
-  assert.equal(await year(), before);
+  assert.equal(await text('#timebar .date'), before);
+  assert.equal(await text('#timebar .pause'), '▶');
   // AstroLife opens on the completed journey; the stamp was earned once.
   await page.locator('#to-hub').click();
   await page.waitForFunction(() => /Journey complete/.test(document.querySelector('#shell .al-stamp')?.textContent ?? ''));
