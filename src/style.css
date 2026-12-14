@@ -803,6 +803,8 @@ body.immersive :is(.top h1, #loading, footer.hud, #timebar, #info, #base-panel, 
 }
 body.immersive :is(footer.hud, #timebar, #info, #base-panel, #preview, #mission-hud) * { pointer-events: none !important; }
 #status { transition: font-size 0.25s, padding 0.25s; }
+/* On return from idle the newly visible restart button must not wrap mid-tap. */
+header:has(#hand-control:not([hidden])) #status { transition: none; }
 body.immersive #status {
   width: 10px;
   height: 10px;

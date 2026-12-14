@@ -133,7 +133,7 @@ jobs:
       - if: matrix.shard == 1
         run: npm run test:camera-lifecycle
         env:
-          CAMERA_LIFECYCLE_ONLY: '^a really hidden tab holds no live camera track'
+          CAMERA_LIFECYCLE_ONLY: '^a really hidden tab holds no live camera track|^idle tab return:'
 
   # One stable check name over every shard (passes when skipped on non-browser PRs,
   # fails if check/changes or any required shard fails), for branch protection.

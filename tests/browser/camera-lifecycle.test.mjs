@@ -658,6 +658,44 @@ lifecycle('a cancelled press, unseen or on the visible control, starts nothing a
   await restartedOnce(app, 2, 'the deliberate tap after cancelled presses');
 });
 
+lifecycle('idle tab return: the first visible restart target stays under a single touch', {}, async (b) => {
+  const app = await openApp(b, '/?lang=en', { phone: PORTRAIT_430 });
+  await app.tracking();
+  // Start with the status fully shrunk. On return it used to expand and wrap the
+  // newly visible restart button onto the next line between touch-down and click.
+  await app.until(() => document.body.classList.contains('immersive') &&
+    getComputedStyle(document.querySelector('#status')).fontSize === '0px', null, 'settled idle status', 20000);
+  await app.evaluate(() => {
+    window.__restartEvents = [];
+    for (const type of ['pointerdown', 'pointerup', 'click']) {
+      document.addEventListener(type, (event) => {
+        const point = window.__camera.point('#hand-control');
+        window.__restartEvents.push({
+          type, target: event.target.id, trusted: event.isTrusted,
+          center: point && [Math.round(point.x), Math.round(point.y)],
+        });
+      }, true);
+    }
+  });
+  await app.hide();
+  await app.show();
+  const first = await app.until(() => {
+    const p = window.__camera.point('#hand-control');
+    return p?.ok ? p : null;
+  }, null, 'first actionable restart control', 10000);
+  // Press immediately at that exact point and hold across the 250 ms transition.
+  await app.press(first, 300);
+  await app.until(() => window.__restartEvents.some(e => e.type === 'click'), null, 'restart tap click', 5000);
+  const events = await app.evaluate(() => window.__restartEvents);
+  const center = [Math.round(first.x), Math.round(first.y)];
+  assert.deepEqual(events, ['pointerdown', 'pointerup', 'click'].map(type => ({
+    type, target: 'hand-control', trusted: true, center,
+  })), 'the first visible restart target must stay in place and receive the click');
+  await restartedOnce(app, 2, 'first touch after idle tab return');
+  const s = await app.state();
+  assert.deepEqual([s.calls, s.streams, s.live, s.ended], [2, 2, 1, 1]);
+});
+
 lifecycle('one touch on the restart control is one click, one camera request and one session', {}, async (b) => {
   const app = await backWithCameraOff(b, { phone: PORTRAIT_430 });
   await app.evaluate(() => {
