@@ -23,6 +23,7 @@ export class AstrodynamicsLab {
   private tofDays = 200;
   private atmosphere: AtmospherePreset = 'layered';
   private overlayEnabled = true;
+  private hasReport = false;
   private inFlight: AbortController | null = null;
   private disposed = false;
 
@@ -59,6 +60,9 @@ export class AstrodynamicsLab {
     this.inFlight?.abort();
     const controller = new AbortController();
     this.inFlight = controller;
+    // A new selection invalidates the old trajectory, even if the next run fails.
+    this.hasReport = false;
+    this.overlay.setVisible(false);
     this.panel.setRunning();
 
     void runExperimentAsync(
@@ -78,6 +82,7 @@ export class AstrodynamicsLab {
         }
         this.overlay.setReport(result.report);
         this.panel.renderReport(result.report);
+        this.hasReport = true;
       },
       (error: unknown) => {
         if (this.disposed || controller.signal.aborted) return;
@@ -88,12 +93,12 @@ export class AstrodynamicsLab {
   }
 
   /** Sync 3D trajectory overlay with host planet transform and hide during surface / clean views. */
-  update(mode: string, cleanView: boolean, photoMode: boolean) {
+  update(mode: string, cleanView: boolean, photoMode: boolean, planetInfoOpen = false) {
     if (this.disposed) return;
     const spaceMode = mode === 'solarView' || mode === 'focus';
-    const hideAll = cleanView || photoMode || !spaceMode;
+    const hideAll = cleanView || photoMode || planetInfoOpen || !spaceMode;
     this.panel.setHidden(hideAll);
-    const showOverlay = this.overlayEnabled && !hideAll;
+    const showOverlay = this.hasReport && this.overlayEnabled && !hideAll;
     this.overlay.setVisible(showOverlay);
     if (!showOverlay || this.overlay.activeFrame !== 'planet') return;
 

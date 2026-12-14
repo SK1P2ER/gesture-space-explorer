@@ -4,7 +4,7 @@
   right: 16px;
   z-index: 30;
   width: min(372px, calc(100vw - 32px));
-  max-height: calc(100vh - 110px);
+  max-height: calc(100dvh - 64px - max(46px, var(--camera-clearance, 0px)));
   overflow-y: auto;
   padding: 12px 14px;
   border-radius: 14px;
@@ -16,6 +16,11 @@
   font-size: 12px;
   line-height: 1.45;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+/* The webcam sits 16px above the safe area. Leave a further 12px gap. */
+body:has(#preview:not([hidden])) #astro-lab-panel {
+  --camera-clearance: calc(var(--camera-height, 128px) + 28px + var(--sab));
 }
 
 #astro-lab-panel[hidden] {
@@ -272,7 +277,7 @@
   #astro-lab-panel {
     --lab-top: max(calc(var(--header-bottom) + 8px), calc(72px + var(--sat)));
     /* Clear the footer and the date/speed pill above it. */
-    --lab-bottom: calc(var(--footer-h, 72px) + 80px + var(--sab));
+    --lab-bottom: max(calc(var(--footer-h, 72px) + 80px + var(--sab)), var(--camera-clearance, 0px));
     display: flex;
     flex-direction: column;
     top: auto;
@@ -301,13 +306,10 @@
 /* A short landscape screen has room beside the scene for a side panel. */
 @media (max-height: 500px) and (orientation: landscape) {
   #astro-lab-panel {
-    --lab-bottom: calc(12px + var(--sab));
+    --lab-bottom: max(calc(12px + var(--sab)), var(--camera-clearance, 0px));
     top: var(--lab-top);
     bottom: auto;
     width: min(352px, max(280px, 42vw), calc(100vw - 24px - var(--sal) - var(--sar)));
     max-height: calc(100dvh - var(--lab-top) - var(--lab-bottom));
-  }
-  body:has(#preview:not([hidden])) #astro-lab-panel {
-    --lab-bottom: calc(84px + var(--sab));
   }
 }

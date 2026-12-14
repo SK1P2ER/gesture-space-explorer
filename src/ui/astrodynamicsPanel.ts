@@ -58,7 +58,7 @@ export class AstrodynamicsPanel {
   private tofDays = 200;
   private atmosphere: AtmospherePreset = 'layered';
   private overlayVisible = true;
-  private hostBodyId = 'sun';
+  private readonly focusBtn = document.createElement('button');
   private disposed = false;
 
   constructor(private readonly callbacks: AstrodynamicsPanelCallbacks) {
@@ -120,6 +120,8 @@ export class AstrodynamicsPanel {
 
     this.subtitle.className = 'astro-subtitle';
     this.controls.className = 'astro-controls';
+    this.focusBtn.type = 'button';
+    this.focusBtn.className = 'astro-btn';
     this.legend.className = 'astro-legend';
     this.metrics.className = 'astro-metrics';
     this.chartWrap.className = 'astro-chart-wrap';
@@ -129,6 +131,15 @@ export class AstrodynamicsPanel {
     body.append(tabs, this.subtitle, this.controls, this.legend, this.metrics, this.chartWrap, this.anomalies, this.footer);
     this.root.append(header, body);
     document.body.append(this.root);
+    const preview = document.querySelector<HTMLElement>('#preview');
+    if (preview) {
+      // The camera changes size on rotation, aspect ratio changes and tuck/expand.
+      const observer = new ResizeObserver(() => {
+        this.root.style.setProperty('--camera-height', preview.offsetHeight + 'px');
+      });
+      observer.observe(preview, { box: 'border-box' });
+      this.events.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+    }
 
     this.overlayBtn.addEventListener('click', () => {
       this.overlayVisible = !this.overlayVisible;
@@ -157,18 +168,29 @@ export class AstrodynamicsPanel {
     this.root.hidden = hidden;
   }
 
+  private clearReport() {
+    this.focusBtn.onclick = null;
+    this.focusBtn.remove();
+    this.subtitle.replaceChildren();
+    this.legend.replaceChildren();
+    this.metrics.replaceChildren();
+    this.renderDriftChart([]);
+    this.anomalies.replaceChildren();
+    this.footer.replaceChildren();
+  }
+
   setRunning() {
     if (this.disposed) return;
     this.badge.dataset.state = 'running';
     this.badge.textContent = 'Integrating…';
-    this.anomalies.replaceChildren();
+    this.clearReport();
   }
 
   setError(message: string) {
     if (this.disposed) return;
     this.badge.dataset.state = 'error';
     this.badge.textContent = 'Error';
-    this.anomalies.replaceChildren();
+    this.clearReport();
     const card = document.createElement('div');
     card.className = 'astro-anomaly';
     card.dataset.severity = 'alert';
@@ -184,9 +206,12 @@ export class AstrodynamicsPanel {
   renderReport(report: ExperimentReport) {
     if (this.disposed) return;
     this.activeId = report.id;
-    this.hostBodyId = report.hostBodyId;
     this.syncTabState();
     this.rebuildControls();
+    const { hostBodyId } = report;
+    this.focusBtn.textContent = hostBodyId === 'sun' ? 'Focus Sun' : 'Focus Earth';
+    this.focusBtn.onclick = () => this.callbacks.onFocusHost(hostBodyId);
+    this.controls.append(this.focusBtn);
 
     this.badge.dataset.state = 'worker';
     this.badge.textContent = 'Worker f64';
@@ -311,13 +336,6 @@ export class AstrodynamicsPanel {
         this.controls.append(btn);
       }
     }
-
-    const focusBtn = document.createElement('button');
-    focusBtn.type = 'button';
-    focusBtn.className = 'astro-btn';
-    focusBtn.textContent = this.hostBodyId === 'sun' ? 'Focus Sun' : 'Focus Earth';
-    focusBtn.addEventListener('click', () => this.callbacks.onFocusHost(this.hostBodyId), listenerOpts);
-    this.controls.append(focusBtn);
   }
 
   private renderDriftChart(seriesList: readonly DriftSeries[]) {
@@ -424,6 +442,7 @@ export class AstrodynamicsPanel {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.focusBtn.onclick = null;
     this.events.abort();
     this.root.remove();
   }

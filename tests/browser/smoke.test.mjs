@@ -656,6 +656,68 @@ test('controls keep their keys: Space on Quality changes quality, not the scene'
   assert.equal(await page.locator('#info').isHidden(), true);
 });
 
+test('Astrodynamics Lab leaves room for the webcam and yields to planet info', async () => {
+  await open({ path: '/?flags=astrodynamics&body=venus&lang=en', viewport: { width: 1536, height: 680 } });
+  const lab = page.locator('#astro-lab-panel');
+  await lab.locator('.astro-badge[data-state="worker"]').waitFor();
+  // Exercise the real preview layout without opening a camera.
+  await page.locator('#preview').evaluate(el => { el.hidden = false; });
+  for (const [width, height] of [[1536, 680], [390, 844], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    const toggle = lab.locator('[aria-controls="astro-lab-body"]');
+    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+    await lab.locator('.astro-body').waitFor();
+    await page.waitForFunction(() => {
+      const preview = document.querySelector('#preview').getBoundingClientRect();
+      const panel = document.querySelector('#astro-lab-panel').getBoundingClientRect();
+      return preview.height > 0 && panel.height > 0 && panel.bottom + 10 <= preview.top;
+    });
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.locator('#scene').evaluate(canvas => { canvas.tabIndex = -1; canvas.focus(); });
+  await page.keyboard.press('Enter');
+  const info = page.locator('#info');
+  await info.waitFor();
+  await lab.waitFor({ state: 'hidden' });
+  for (const selector of ['.close', '.chip']) {
+    await info.locator(selector).first().click({ trial: true });
+  }
+  await info.locator('.close').click();
+  await lab.waitFor();
+});
+
+test('Astrodynamics Lab clears a previous result on Worker timeout and restores only the retried report', async () => {
+  await open({ path: '/?flags=astrodynamics&lang=en' });
+  const lab = page.locator('#astro-lab-panel');
+  const ready = lab.locator('.astro-badge[data-state="worker"]');
+  await ready.waitFor();
+  await lab.getByText('Focus Sun', { exact: true }).waitFor();
+  // Drop only the next SSO request. The real timeout and the next Worker remain intact.
+  await page.evaluate(() => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (...args) {
+      if (args[0]?.id !== 'sso-j2') return send.apply(this, args);
+      Worker.prototype.postMessage = send;
+    };
+  });
+  await lab.getByRole('button', { name: 'SSO J₂' }).click();
+  const assertCleared = async () => {
+    assert.equal(await lab.locator('.astro-metric, .astro-legend-item, .astro-chart-svg').count(), 0);
+    assert.equal(await lab.locator('.astro-subtitle').textContent(), '');
+    assert.equal(await lab.locator('.astro-footer').textContent(), '');
+    assert.equal(await lab.getByRole('button', { name: /^Focus / }).count(), 0);
+  };
+  await lab.locator('.astro-badge[data-state="running"]').waitFor();
+  await assertCleared();
+  await lab.locator('.astro-badge[data-state="error"]').waitFor();
+  await assertCleared();
+  await lab.getByRole('button', { name: 'Retry' }).click();
+  await ready.waitFor();
+  await lab.getByText('Focus Earth', { exact: true }).waitFor();
+  assert.match(await lab.locator('.astro-subtitle').innerText(), /J₂/);
+  assert.ok(await lab.locator('.astro-metric').count() > 0);
+});
+
 test('Astrodynamics Lab loads its Worker and hides in clean, photo, and ground views', async () => {
   const requested = new Map();
   await open({
