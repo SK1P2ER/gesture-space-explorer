@@ -108,6 +108,44 @@ test('Burmese and Japanese: the Jezero stamp line and a localized date; the pane
   }
 });
 
+test('Passport shortcuts return to the scene after pointer dismissal by close or Escape', async () => {
+  const { page, context, errors } = await open('en', { width: 1280, height: 800 });
+  try {
+    for (const action of ['close', 'Escape']) {
+      await page.locator('#menu').click();
+      await page.locator('#passport').click();
+      await page.locator('#passport-panel').waitFor({ state: 'visible' });
+      if (action === 'close') await page.locator('#passport-panel .close').click();
+      else await page.keyboard.press('Escape');
+      await page.locator('#passport-panel').waitFor({ state: 'hidden', timeout: 10000 });
+      assert.equal(await page.locator('#menu:focus').count(), 0, action);
+      await page.keyboard.press('j');
+      await page.locator('#passport-panel').waitFor({ state: 'visible', timeout: 10000 });
+      await page.keyboard.press('j');
+      await page.locator('#passport-panel').waitFor({ state: 'hidden', timeout: 10000 });
+    }
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('opening a Passport landmark gives Explore its keyboard shortcuts', async () => {
+  const { page, context, errors } = await open('en', { width: 1280, height: 800 });
+  try {
+    for (const keyboard of [true, false]) {
+      const activate = (selector) => keyboard ? page.locator(selector).press('Enter') : page.locator(selector).click();
+      await activate('#menu');
+      await activate('#passport');
+      await activate('#passport-jezero-habitat');
+      await page.locator('body.horizon').waitFor();
+      await page.locator('#passport-panel').waitFor({ state: 'hidden' });
+      assert.equal(await page.locator('#menu:focus').count(), 0, 'Explore must own the keys');
+      await page.keyboard.press('o');
+      await page.locator('body.horizon').waitFor({ state: 'detached', timeout: 10000 });
+    }
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test('no stamps yet: no Latest tag, every base "Not yet visited", nothing reordered', async () => {
   const { page, context } = await open('en', { width: 1280, height: 800 }, {});
   try {

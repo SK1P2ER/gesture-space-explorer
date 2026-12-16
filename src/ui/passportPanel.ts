@@ -24,7 +24,7 @@ export class PassportPanel {
   private readonly root = $('#passport-panel');
   private readonly button = $<HTMLButtonElement>('#passport');
   private readonly journeys = $('#passport-panel .passport-journeys');
-  private fromSettings = false;
+  private keyboardFromSettings = false;
   private last = '';
   private archive: readonly JezeroTripSummary[] = NO_TRIPS;
   private lunarArchive: readonly LunarTripSummary[] = NO_LUNAR_TRIPS;
@@ -34,11 +34,17 @@ export class PassportPanel {
 
   constructor(emit: (intent: Intent) => void, private readonly openJezeroLandmark?: (id: LandmarkId) => void,
     private readonly openPostcard?: (trip: JezeroTripSummary) => void, private readonly openMoonObservation?: (shortcut: PassportMoonShortcut) => void) {
-    this.button.addEventListener('click', () => {
-      if (this.root.hidden) this.fromSettings = true;
+    this.button.addEventListener('click', (event) => {
+      // Keyboard and assistive activation keep their place. Pointer users retain scene shortcuts.
+      if (this.root.hidden) this.keyboardFromSettings = event.detail === 0;
       emit({ type: 'togglePassport' });
     });
-    const close = () => emit({ type: 'togglePassport', open: false });
+    const close = () => {
+      // Only explicit dismissal returns focus. A landmark or observation opens its own view.
+      const restore = this.keyboardFromSettings && this.root.contains(document.activeElement);
+      emit({ type: 'togglePassport', open: false });
+      if (restore) $('#menu').focus({ preventScroll: true });
+    };
     $('#passport-panel .close').addEventListener('click', close);
     this.root.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
@@ -72,14 +78,12 @@ export class PassportPanel {
     this.button.textContent = `🛂 ${t('passport', lang)} ${count}/${BASES.length}`;
     this.button.setAttribute('aria-expanded', String(open));
     const opening = open && this.root.hidden;
-    const restore = !open && this.root.contains(document.activeElement);
     this.root.hidden = !open;
-    if (this.fromSettings && opening) $('#passport-panel .close').focus();
-    if (!open && this.fromSettings) {
-      this.fromSettings = false;
-      if (restore) $('#menu').focus();
+    if (this.keyboardFromSettings && opening) $('#passport-panel .close').focus();
+    if (!open) {
+      this.keyboardFromSettings = false;
+      return;
     }
-    if (!open) return;
     const active = document.activeElement;
     const landmarkFocus = active instanceof HTMLButtonElement && this.root.contains(active) && active.id.startsWith('passport-jezero-') ? active.id : null;
     $('#passport-title').textContent = `🛂 ${t('passport', lang)}`;
