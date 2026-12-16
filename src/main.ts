@@ -867,7 +867,13 @@ const trackingDeps: TrackingDeps = {
 };
 /** Starts and stops the camera. Once the user turns it off, only 🖐 Turn on hand control turns it on again. */
 const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-const autoCamera = allowCameraAtBoot(navigation?.type, 'wasDiscarded' in document && document.wasDiscarded === true);
+// Remember only explicit opt-out for this tab, never permission to start.
+const cameraOffKey = 'gse.cameraOff';
+function cameraOffInTab(): boolean {
+  try { return sessionStorage.getItem(cameraOffKey) === '1'; }
+  catch { return true; }
+}
+const autoCamera = !cameraOffInTab() && allowCameraAtBoot(navigation?.type, 'wasDiscarded' in document && document.wasDiscarded === true);
 const handControl = new HandControl(() => startTracking(trackingDeps), autoCamera);
 // TrackingSession handles teardown. Keep automatic resumes gated even while the shell owns the screen.
 window.addEventListener('pagehide', () => handControl.requireActivation());
@@ -885,11 +891,17 @@ bus.on((intent) => {
   if (intent.type !== 'restartTracking') return;
   const accepted = !shell?.isOpen && !['loading', 'tracking'].includes(state.status.kind);
   cameraEvents.emit({ type: 'restart-requested', accepted }); // for the debug diagnostics only
-  if (accepted) handControl.turnOn();
+  if (accepted) {
+    try { sessionStorage.removeItem(cameraOffKey); } catch { /* manual activation still works */ }
+    handControl.turnOn();
+  }
 });
 // Turn off camera: the same stop as a hidden page (every track ended), and it stays off until the user turns it on again.
 bus.on((intent) => {
-  if (intent.type === 'stopTracking' && (state.status.kind === 'loading' || state.status.kind === 'tracking')) handControl.turnOff();
+  if (intent.type === 'stopTracking' && (state.status.kind === 'loading' || state.status.kind === 'tracking')) {
+    try { sessionStorage.setItem(cameraOffKey, '1'); } catch { /* storage blocked */ }
+    handControl.turnOff();
+  }
 });
 
 // ----------------------------------------------------------------- loop ----

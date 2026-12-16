@@ -505,8 +505,9 @@ lifecycle('permission denied: hiding changes nothing, and asking again is safe',
 
 // A history traversal can rebuild the page without restoring the old JS heap.
 // Force that path separately from the persisted pageshow test below.
-for (const navigation of ['reload', 'back_forward']) {
+for (const navigation of ['reload', 'back_forward', 'navigate']) {
   for (const explicitOff of [true, false]) {
+    if (navigation === 'navigate' && !explicitOff) continue;
     const label = `fresh document ${navigation} after camera ${explicitOff ? 'off' : 'on'}`;
     lifecycle(label, { disableBFCache: navigation === 'back_forward' }, async (b) => {
       const app = await openApp(b, '/?lang=en');
@@ -518,6 +519,8 @@ for (const navigation of ['reload', 'back_forward']) {
       const origin = await app.evaluate(() => performance.timeOrigin);
       if (navigation === 'reload') {
         await b.send('Page.reload', {}, app.sid);
+      } else if (navigation === 'navigate') {
+        await app.goto('/?lang=en&base=tanegashima');
       } else {
         const history = await b.send('Page.getNavigationHistory', {}, app.sid);
         await app.goto('/textures/LICENSE.txt');
