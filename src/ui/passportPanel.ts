@@ -24,6 +24,7 @@ export class PassportPanel {
   private readonly root = $('#passport-panel');
   private readonly button = $<HTMLButtonElement>('#passport');
   private readonly journeys = $('#passport-panel .passport-journeys');
+  private fromSettings = false;
   private last = '';
   private archive: readonly JezeroTripSummary[] = NO_TRIPS;
   private lunarArchive: readonly LunarTripSummary[] = NO_LUNAR_TRIPS;
@@ -33,8 +34,17 @@ export class PassportPanel {
 
   constructor(emit: (intent: Intent) => void, private readonly openJezeroLandmark?: (id: LandmarkId) => void,
     private readonly openPostcard?: (trip: JezeroTripSummary) => void, private readonly openMoonObservation?: (shortcut: PassportMoonShortcut) => void) {
-    this.button.addEventListener('click', () => emit({ type: 'togglePassport' }));
-    $('#passport-panel .close').addEventListener('click', () => emit({ type: 'togglePassport', open: false }));
+    this.button.addEventListener('click', () => {
+      if (this.root.hidden) this.fromSettings = true;
+      emit({ type: 'togglePassport' });
+    });
+    const close = () => emit({ type: 'togglePassport', open: false });
+    $('#passport-panel .close').addEventListener('click', close);
+    this.root.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      close();
+    });
   }
 
   showJourney(id: string) { this.revealJourney = { id }; }
@@ -61,7 +71,14 @@ export class PassportPanel {
     this.last = key;
     this.button.textContent = `🛂 ${t('passport', lang)} ${count}/${BASES.length}`;
     this.button.setAttribute('aria-expanded', String(open));
+    const opening = open && this.root.hidden;
+    const restore = !open && this.root.contains(document.activeElement);
     this.root.hidden = !open;
+    if (this.fromSettings && opening) $('#passport-panel .close').focus();
+    if (!open && this.fromSettings) {
+      this.fromSettings = false;
+      if (restore) $('#menu').focus();
+    }
     if (!open) return;
     const active = document.activeElement;
     const landmarkFocus = active instanceof HTMLButtonElement && this.root.contains(active) && active.id.startsWith('passport-jezero-') ? active.id : null;

@@ -46,6 +46,11 @@ test('the newest stamp (Jezero) leads, marked Latest, named "Jezero Dome · Mars
   const { page, context, errors } = await open('en', { width: 1280, height: 800 });
   try {
     await page.locator('#menu').click();
+    await page.locator('#passport').press('Enter');
+    await page.locator('#passport-panel .close:focus').waitFor({ timeout: 10000 });
+    await page.keyboard.press('Escape');
+    await page.locator('#menu:focus').waitFor({ timeout: 10000 });
+    await page.locator('#menu').click();
     await page.locator('#passport').click();
     await page.locator('#passport-panel').waitFor({ state: 'visible' });
     const stamps = await list(page);
