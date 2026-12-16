@@ -60,7 +60,7 @@
     left: calc(12px + var(--sal, 0px));
     right: calc(12px + var(--sar, 0px));
     width: auto;
-    max-height: min(53dvh, calc(100dvh - var(--header-bottom, 70px) - var(--footer-h, 64px) - 32px));
+    max-height: min(53dvh, calc(100dvh - var(--header-bottom, 70px) - var(--footer-h, 64px) - var(--sab, 0px) - 32px));
     border-radius: 20px;
     padding: 4px 18px 18px;
     z-index: 8;

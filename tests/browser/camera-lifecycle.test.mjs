@@ -658,6 +658,75 @@ lifecycle('a cancelled press, unseen or on the visible control, starts nothing a
   await restartedOnce(app, 2, 'the deliberate tap after cancelled presses');
 });
 
+// Exercise the same document across rotation. A fresh page per viewport misses
+// stale panel measurements and accidental camera restarts during resize.
+for (const [lang, portrait, landscape] of [
+  ['my', { width: 392, height: 784 }, { width: 856, height: 283 }],
+  ['ja', PORTRAIT_320, { width: 568, height: 320 }],
+  ['en', PORTRAIT_430, { width: 844, height: 390 }],
+]) {
+  lifecycle(`mobile camera layout: ${lang} portrait, landscape and restart`, {}, async (b) => {
+    const phone = { ...portrait, css: portrait.css && `@media (orientation: portrait) { ${portrait.css} }` };
+    const app = await openApp(b, `/?base=tanegashima&lang=${lang}`, { phone });
+    async function check(size, active, phase) {
+      const label = `${lang}-${phase}`;
+      await app.until(([w, h]) => innerWidth === w && innerHeight === h, [size.width, size.height], label);
+      await app.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      const issues = await app.evaluate((on) => {
+        const problems = [];
+        const selectors = [on ? '#camera-off' : '#hand-control', '#menu', '#base-panel'];
+        if (on) selectors.push('#preview');
+        const boxes = [];
+        for (const sel of selectors) {
+          const el = document.querySelector(sel);
+          const r = el?.getBoundingClientRect();
+          if (!r?.width || !r.height || el.hidden) {
+            problems.push(`${sel} missing`);
+            continue;
+          }
+          if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1)
+            problems.push(`${sel} clipped: ${JSON.stringify(r)}`);
+          if (el.matches('button') && !window.__camera.point(sel)?.ok) problems.push(`${sel} not tappable`);
+          for (const [name, box] of boxes) {
+            const x = Math.min(box.right, r.right) - Math.max(box.left, r.left);
+            const y = Math.min(box.bottom, r.bottom) - Math.max(box.top, r.top);
+            if (x > 1 && y > 1) problems.push(`${name} overlaps ${sel} by ${x}x${y}`);
+          }
+          boxes.push([sel, r]);
+        }
+        return problems;
+      }, active);
+      await app.shot(label);
+      assert.deepEqual(issues, [], label);
+    }
+    const rotate = (size) => b.send('Emulation.setDeviceMetricsOverride',
+      { ...size, deviceScaleFactor: 2, mobile: true }, app.sid);
+    await app.tracking();
+    await check(portrait, true, 'portrait');
+    for (const tucked of [true, false]) {
+      await app.touch('#preview .preview-toggle');
+      await app.until(t => document.querySelector('#preview').classList.contains('tucked') === t, tucked, 'preview toggle');
+      await check(portrait, true, tucked ? 'tucked' : 'expanded');
+    }
+    await rotate(landscape);
+    await restartedOnce(app, 1, 'after rotation');
+    await check(landscape, true, 'landscape');
+    await app.hide();
+    await app.show();
+    await app.keyboard();
+    off(await app.state(), 'landscape return');
+    await check(landscape, false, 'restart');
+    await app.touch('#hand-control');
+    await restartedOnce(app, 2, 'landscape tap');
+    await rotate({ width: portrait.width, height: portrait.height });
+    await restartedOnce(app, 2, 'portrait return');
+    await check(portrait, true, 'restored');
+  });
+}
+
 lifecycle('idle tab return: the first visible restart target stays under a single touch', {}, async (b) => {
   const app = await openApp(b, '/?lang=en', { phone: PORTRAIT_430 });
   await app.tracking();
