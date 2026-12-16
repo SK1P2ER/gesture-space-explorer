@@ -52,6 +52,9 @@ class Smoother2 {
   }
 }
 
+// Internal only: CountdownGesture consumes the raw observation via lastObs.
+type EnginePose = Pose | 'three';
+
 export class GestureEngine {
   ui: EngineUi = { pose: null, action: null, pointer: null, hoverId: null, progress: 0 };
   /** Raw (un-debounced) observation of the controlling hand, for debug logging. */
@@ -61,8 +64,8 @@ export class GestureEngine {
   private controller: { center: Vec2; lastSeen: number; rawPose: Pose } | null = null;
 
   // Pose debounce.
-  private stablePose: Pose | null = null;
-  private candidate: Pose | null = null;
+  private stablePose: EnginePose | null = null;
+  private candidate: EnginePose | null = null;
   private candidateCount = 0;
 
   // Frame timing.
@@ -145,10 +148,11 @@ export class GestureEngine {
     }
     if (twoHand) return this.twoHand(primary, secondary, aspect);
 
-    // A swipe can fire before the countdown's 250 ms dwell. Clear the V's
-    // history immediately, but leave lastObs intact for CountdownGesture.
-    if (frame.reserveCountdown && fingerCount(primary.fingers) === 3) this.setPose(null);
-    else this.debounce(primary.pose);
+    // A three can look like a relaxed V. Never feed those frames into a swipe,
+    // but debounce the change like any other pose to tolerate a noisy frame.
+    const three = frame.reserveCountdown && primary.pose === 'v' && fingerCount(primary.fingers) === 3;
+    this.debounce(three ? 'three' : primary.pose);
+    if (three && this.stablePose === 'v') return [];
     return this.single(primary, aspect, t);
   }
 
@@ -179,7 +183,7 @@ export class GestureEngine {
     return best;
   }
 
-  private debounce(raw: Pose) {
+  private debounce(raw: EnginePose) {
     if (raw === this.stablePose) {
       this.candidate = null;
       this.candidateCount = 0;
@@ -191,14 +195,15 @@ export class GestureEngine {
     if (this.candidateCount >= this.cfg.poseConfirmFrames || this.stablePose === null) this.setPose(raw);
   }
 
-  private setPose(pose: Pose | null) {
+  private setPose(pose: EnginePose | null) {
     if (pose === this.stablePose) return;
     this.stablePose = pose;
     this.candidate = null;
     this.candidateCount = 0;
     this.resetMotion();
     this.vHoldCancelled = false;
-    this.vFired = false;
+    // A V and its three-finger lookalike share a latch until a distinct pose or release.
+    if (pose !== 'v' && pose !== 'three') this.vFired = false;
     this.held = 0;
     this.dwell = null;
     this.fistFired = false;
@@ -216,7 +221,7 @@ export class GestureEngine {
   // ------------------------------------------------------- behaviors ----
 
   private single(o: HandObs, aspect: number, t: number): Intent[] {
-    const pose = this.stablePose;
+    const pose = this.stablePose === 'three' ? null : this.stablePose;
     const ui: EngineUi = { pose, action: null, pointer: null, hoverId: null, progress: 0 };
     const out: Intent[] = [];
 

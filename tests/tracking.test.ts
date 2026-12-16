@@ -94,7 +94,7 @@ function expectCameraReleased() {
 describe('launch countdown and navigation share one observation', () => {
   // A recorded V with the ring tip extended is both a lenient V and count 3.
   // Replay both swipes through tracking, including the layered countdown and bus.
-  async function replay(mode: string, direction: number, three: boolean) {
+  async function replay(mode: string, direction: number, three: boolean | number[], duration = 600) {
     const task = detector();
     create.mockResolvedValueOnce(task);
     const countdown = new CountdownGesture();
@@ -103,9 +103,9 @@ describe('launch countdown and navigation share one observation', () => {
     const intents: Intent[] = [];
     deps.bus.on(i => intents.push(i));
     await start().ready;
-    for (let t = 0; t <= 600; t += 50) {
+    for (let t = 0; t <= duration; t += 50) {
       const hand = place(HANDS.v, { dx: direction * (Math.min(t, 250) / 250 - 0.5) * 0.36 });
-      if (three) {
+      if (Array.isArray(three) ? three.includes(t) : three) {
         const [wx, wy] = hand.landmarks[0];
         const [px, py, z] = hand.landmarks[14];
         hand.landmarks[16] = [wx + 1.3 * (px - wx), wy + 1.3 * (py - wy), z];
@@ -121,6 +121,28 @@ describe('launch countdown and navigation share one observation', () => {
 
   it.each([[-1, 'prev'], [1, 'next']] as const)('keeps ordinary two-finger base swipes (%i)', async (direction, type) => {
     expect(await replay('baseView', direction, false)).toEqual([{ type }]);
+  });
+
+  it.each([1, 2, 3])('does not rearm a held V when %i frames read as three', async (frames) => {
+    const noise = [1000, 1050, 1100].slice(0, frames);
+    expect(await replay('baseView', 0, noise, 2000)).toEqual([{ type: 'next' }]);
+  });
+
+  it('preserves a swipe across a single three-finger frame', async () => {
+    expect(await replay('baseView', -1, [100])).toEqual([{ type: 'prev' }]);
+  });
+
+  it('keeps a stable palm when one frame misses the little finger', () => {
+    for (let t = 0; t < 1200; t += 50) {
+      const hand = place(HANDS.palm);
+      if (t === 600) {
+        const [wx, wy] = hand.landmarks[0];
+        const [px, py, z] = hand.landmarks[18];
+        hand.landmarks[20] = [wx + 0.8 * (px - wx), wy + 0.8 * (py - wy), z];
+      }
+      deps.gestures.update({ t, aspect: 4 / 3, hands: [hand], reserveCountdown: true });
+      expect(deps.gestures.ui.pose).toBe('palm');
+    }
   });
 
   it('keeps the relaxed V outside the launch context', async () => {
