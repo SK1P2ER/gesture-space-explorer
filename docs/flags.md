@@ -55,7 +55,7 @@ What that means in practice:
 
 The `check` job runs every unit test on each pull request. Browser suites run as `.github/workflows/ci.yml` sets them: `smoke`,
 `destination-picker`, the `planetarium` subset of `tests/browser/studio.test.mjs` (also nightly in Chromium, Firefox
-and WebKit) and one case of `camera-lifecycle`. The other browser suites run locally.
+and WebKit) and the hidden-tab, idle-return and fresh-document cases of `camera-lifecycle`. The other browser suites run locally.
 
 | Flag | Browser suites in CI | Local only | Unit tests of its code |
 |---|---|---|---|

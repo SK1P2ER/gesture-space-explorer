@@ -18,8 +18,8 @@ A 3D Solar System you control with hand gestures in front of your webcam: rotate
   - Saturn's ring with the planet's shadow on it, and a Sun with limb darkening and bloom. ACES tone mapping throughout.
 - **Readable scale** — planet sizes are compressed (diameter^0.38) and orbits are spaced on a log scale, so every planet is clearly visible from the overview while the size order stays true. Moons get their own, tighter spacing around their planet. As you zoom out, planets are drawn up to 1.8× larger (less where neighbours or Saturn's rings are close) and moons fade away, so the overview stays readable; up close everything is true size. **True scale** (`T`, or the footer button, remembered) turns this off.
 - **Smooth camera** — switching planets is a 1.5 s eased fly-in to a close orbit view. With `prefers-reduced-motion`, it cuts instead.
-- **Quality setting** — Auto / Low / High (and Ultra on desktop) in the footer. Auto, the default, gives capable phones High and keeps weak devices on Low, judged from their own frame rate; switching is live, without a reload or stutter.
-- **Photo mode** — 🤘 (or `P`, or the 📷 button) hides the UI, plays a shutter and saves a PNG of the scene, with an optional "app + planet" watermark (`W`). On phones, a Share button opens the system share sheet.
+- **Quality setting** — Auto / Low / High (and Ultra on desktop) in Settings. Auto, the default, gives capable phones High and keeps weak devices on Low, judged from their own frame rate; switching is live, without a reload or stutter.
+- **Photo mode** — 🤘 (or `P`, or Settings → Photo) hides the UI, plays a shutter and saves a PNG of the scene, with an optional "app + planet" watermark (`W`). On phones, a Share button opens the system share sheet.
 - **Real positions, any date (v1.2)** — planets sit where they really are on the shown date (JPL orbital elements) and spin about their real axes (IAU data), so Earth's seasons and its sunlit side match the calendar. A time bar shows the date and runs time from 1 year/s backward, through stopped and real time, to 1 year/s forward; **Now** jumps back to today. 🤙 + a tilt of the hand turns a time dial.
 - **Moons (v1.3)** — Earth's Moon, Jupiter's Io, Europa, Ganymede and Callisto, and Saturn's Titan, at their real positions on the shown date and always facing their planet. Focus a planet, then press `M`, point at a moon or click it (or use the buttons in its info card) to fly there.
 - **The real sky** — the Milky Way behind everything is NASA's star map from ESA's Gaia survey, turned so the band and the bright stars are exactly where they are in the sky (Sirius, Vega and the galactic center are checked in the tests). An occasional shooting star crosses the view (never with `prefers-reduced-motion`).
@@ -181,7 +181,7 @@ Same laptop, production builds of v1.2 and v1.3 side by side, read from the `?de
 
 ### Measure on your device
 
-Open the app with `?debug` (for example `https://<your-app>/?debug`): an FPS counter appears in the top-right corner. Tap it to switch between frames per second, milliseconds per frame and memory. Under it, **CPU** and **GPU** show how long each frame takes, as the mean and 95th percentile over the last second: CPU is the app's own work per frame (scene update, render commands, HUD), GPU is the time the graphics card spends drawing it. GPU time needs WebGL timer queries, which desktop Chrome and Edge have; where they're missing (Safari, Firefox, many phones) it shows *n/a*, and CPU time still tells devices apart. Compare Low and High with the Quality button in the footer. `?debug` also turns on the debug overlay described in [Quick start](#quick-start).
+Open the app with `?debug` (for example `https://<your-app>/?debug`): an FPS counter appears in the top-right corner. Tap it to switch between frames per second, milliseconds per frame and memory. Under it, **CPU** and **GPU** show how long each frame takes, as the mean and 95th percentile over the last second: CPU is the app's own work per frame (scene update, render commands, HUD), GPU is the time the graphics card spends drawing it. GPU time needs WebGL timer queries, which desktop Chrome and Edge have; where they're missing (Safari, Firefox, many phones) it shows *n/a*, and CPU time still tells devices apart. Compare Low and High with the Quality button in Settings. `?debug` also turns on the debug overlay described in [Quick start](#quick-start).
 
 ### Known limitations
 
@@ -280,6 +280,8 @@ Vercel's Git integration is not connected (`docs/decisions.md`, entry 20): pull 
 - [ ] Measure load time in a private window (empty cache)
 
 ### Exhibition / kiosk (offline)
+
+After reload, Back or Forward, press 🖐 once to restart hand control. Turning the camera off also keeps it off when following another app link in the same tab until you turn it on again. Open Settings for Photo and Passport.
 
 ```bash
 npm run build && npm run preview
