@@ -184,8 +184,11 @@ export class TrackingSession {
     if (!this.camera?.isLive()) { this.dispose('err.disconnected'); return; }
     const { bus, gestures, extras, overlay, recorder, gestureHud, gestureMessage, more, frameMode, keep } = this.deps;
     overlay.onFrame(frame, detectMs);
-    recorder.push(frame, frameMode());
-    const intents = gestures.update({ t: frame.t, aspect, hands: frame.hands }).filter((i) => keep?.(i) ?? true);
+    const mode = frameMode();
+    recorder.push(frame, mode);
+    const intents = gestures.update({
+      t: frame.t, aspect, hands: frame.hands, reserveCountdown: mode === 'baseView' || mode === 'launch',
+    }).filter((i) => keep?.(i) ?? true);
     intents.push(...extras.update({ t: frame.t, aspect, hands: frame.hands }, gestures));
     intents.push(...more(frame.t));
     for (const intent of intents) {

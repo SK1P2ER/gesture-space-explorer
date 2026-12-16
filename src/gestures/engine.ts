@@ -2,6 +2,7 @@ import type { Config } from '../config';
 import type { Intent } from '../intents';
 import { OneEuroFilter } from '../tracking/oneEuro';
 import type { Hand } from '../tracking/types';
+import { fingerCount } from './countdown';
 import { observeHand, type HandObs, type Pose, type Vec2 } from './perception';
 
 // Tracked hands over time → Intents. Pure: no DOM, no Three.js, no clock —
@@ -12,6 +13,8 @@ export interface EngineFrame {
   t: number; // ms
   aspect: number; // video width / height
   hands: Hand[];
+  /** Reserve the three-finger launch pose instead of treating it as a relaxed V. */
+  reserveCountdown?: boolean;
 }
 
 /** Returns the id of the body under a screen point ([0,1] × [0,1]), if any. */
@@ -142,7 +145,10 @@ export class GestureEngine {
     }
     if (twoHand) return this.twoHand(primary, secondary, aspect);
 
-    this.debounce(primary.pose);
+    // A swipe can fire before the countdown's 250 ms dwell. Clear the V's
+    // history immediately, but leave lastObs intact for CountdownGesture.
+    if (frame.reserveCountdown && fingerCount(primary.fingers) === 3) this.setPose(null);
+    else this.debounce(primary.pose);
     return this.single(primary, aspect, t);
   }
 
