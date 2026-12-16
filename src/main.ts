@@ -27,7 +27,7 @@ import {RuntimeMetrics} from './performance/runtimeMetrics';
 import { cameraEvents } from './performance/cameraEvents';
 import type { DiagnosticsContext } from './performance/diagnostics';
 import { startTracking, type TrackingDeps } from './app/tracking';
-import { HandControl } from './app/handControl';
+import { allowCameraAtBoot, HandControl } from './app/handControl';
 import { attachPageLifecycle } from './app/pageLifecycle';
 import { config } from './config';
 import { BODIES, reachFactor } from './data/bodies';
@@ -866,7 +866,15 @@ const trackingDeps: TrackingDeps = {
   },
 };
 /** Starts and stops the camera. Once the user turns it off, only 🖐 Turn on hand control turns it on again. */
-const handControl = new HandControl(() => startTracking(trackingDeps));
+const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+const autoCamera = allowCameraAtBoot(navigation?.type, 'wasDiscarded' in document && document.wasDiscarded === true);
+const handControl = new HandControl(() => startTracking(trackingDeps), autoCamera);
+// TrackingSession handles teardown. Keep automatic resumes gated even while the shell owns the screen.
+window.addEventListener('pagehide', () => handControl.requireActivation());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) handControl.requireActivation();
+});
+if (!autoCamera) state.status = { kind: 'keyboard', reason: 'handControlPaused' };
 // Dev only (tests): the engine, the tracking callbacks, and one tracking frame's layered gestures emitted as tracking.ts does.
 if (import.meta.env.DEV) Object.assign((window as unknown as { __app: object }).__app, {
   gestures, trackingDeps,
@@ -1025,7 +1033,7 @@ const shell = shellCode ? new shellCode.Shell({
   cover(open) {
     document.body.classList.toggle('shell-open', open);
     if (!open) {
-      handControl.resume(); // not after the user's own Turn off camera: that holds until they turn it on
+      handControl.resume(); // respects both explicit camera-off and a returning page
       return;
     }
     handControl.pause('handControlPaused');

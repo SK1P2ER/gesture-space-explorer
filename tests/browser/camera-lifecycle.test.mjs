@@ -86,12 +86,13 @@ function installWatch({ hold, css }) {
 }
 
 /** A browser of its own, driven directly. */
-async function launch({ deny = false } = {}) {
+async function launch({ deny = false, disableBFCache = false } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'camera-lifecycle-'));
   // The hosted Ubuntu runner does not provide a usable sandbox for this direct Chromium launch.
   const sandboxArgs = process.platform === 'linux' && process.env.GITHUB_ACTIONS === 'true' ? ['--no-sandbox'] : [];
   const browser = spawn(chromium.executablePath(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check',
     '--use-fake-device-for-media-stream', deny ? '--use-fake-ui-for-media-stream=deny' : '--use-fake-ui-for-media-stream', '--window-size=1100,760',
+    ...(disableBFCache ? ['--disable-back-forward-cache'] : []),
     ...sandboxArgs, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const url = await new Promise((resolve, reject) => {
     let text = '';
@@ -501,6 +502,41 @@ lifecycle('permission denied: hiding changes nothing, and asking again is safe',
   const again = await app.state();
   assert.deepEqual([again.streams, again.live, again.status], [0, 0, 'keyboard']);
 });
+
+// A history traversal can rebuild the page without restoring the old JS heap.
+// Force that path separately from the persisted pageshow test below.
+for (const navigation of ['reload', 'back_forward']) {
+  for (const explicitOff of [true, false]) {
+    const label = `fresh document ${navigation} after camera ${explicitOff ? 'off' : 'on'}`;
+    lifecycle(label, { disableBFCache: navigation === 'back_forward' }, async (b) => {
+      const app = await openApp(b, '/?lang=en');
+      await app.tracking();
+      if (explicitOff) {
+        await app.click('#camera-off');
+        await offByUser(app, 1, 'before navigation');
+      }
+      const origin = await app.evaluate(() => performance.timeOrigin);
+      if (navigation === 'reload') {
+        await b.send('Page.reload', {}, app.sid);
+      } else {
+        const history = await b.send('Page.getNavigationHistory', {}, app.sid);
+        await app.goto('/textures/LICENSE.txt');
+        await app.until(() => location.pathname === '/textures/LICENSE.txt', null, 'leaving app');
+        await b.send('Page.navigateToHistoryEntry', { entryId: history.entries[history.currentIndex].id }, app.sid);
+      }
+      await app.until(old => location.pathname === '/' && performance.timeOrigin !== old &&
+        ['tracking', 'keyboard'].includes(document.querySelector('#status')?.dataset.kind), origin, label);
+      assert.equal(await app.evaluate(() => performance.getEntriesByType('navigation')[0].type), navigation);
+      await delay(500);
+      const s = await app.state();
+      assert.equal(s.calls, 0, 'no automatic camera request in a new document');
+      off(s, label);
+      assert.equal(s.status, 'keyboard');
+      await app.click('#hand-control');
+      await restartedOnce(app, 1, label);
+    });
+  }
+}
 
 // The dev server's hot-reload socket keeps a page out of the back-forward cache, so only the built app can prove a real restore.
 lifecycle('pagehide and a real back-forward restore: released, off, and it restarts', { skip: dev ? 'dev server: the hot-reload socket makes the page ineligible for the back-forward cache; runs against the built app' : false }, async (b) => {
