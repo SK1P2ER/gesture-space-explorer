@@ -45,6 +45,7 @@ const list = (page) => page.evaluate(() => [...document.querySelectorAll('#passp
 test('the newest stamp (Jezero) leads, marked Latest, named "Jezero Dome · Mars"; earned before unvisited; data unchanged', async () => {
   const { page, context, errors } = await open('en', { width: 1280, height: 800 });
   try {
+    await page.locator('#menu').click();
     await page.locator('#passport').click();
     await page.locator('#passport-panel').waitFor({ state: 'visible' });
     const stamps = await list(page);
@@ -69,7 +70,18 @@ test('Burmese and Japanese: the Jezero stamp line and a localized date; the pane
   for (const [lang, viewport] of [['my', { width: 390, height: 844 }], ['ja', { width: 390, height: 844 }], ['my', { width: 844, height: 390 }]]) {
     const { page, context, errors } = await open(lang, viewport);
     try {
-      await page.evaluate(() => window.__app.bus.emit({ type: 'togglePassport', open: true }));
+      await page.locator('#menu').click();
+      for (const id of ['photo', 'passport']) {
+        const button = page.locator(`#footer-menu #${id}`);
+        await button.waitFor({ state: 'visible' });
+        assert.ok(await button.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return r.height >= 44 && el.scrollWidth <= el.clientWidth + 1 &&
+            el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }), `${lang} ${viewport.width}: ${id} should be readable and tappable without scrolling`);
+      }
+      await page.locator('#passport').click();
+      await page.locator('#footer-menu').waitFor({ state: 'hidden' });
       await page.locator('#passport-panel').waitFor({ state: 'visible' });
       const [first] = await list(page);
       assert.equal(first.base, 'jezero');

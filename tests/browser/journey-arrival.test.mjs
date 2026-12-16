@@ -264,9 +264,7 @@ for (const [vpName, viewport] of [['desk', DESK], ['phone', PHONE], ['land', LAN
         assert.deepEqual(await page.evaluate(() => { const r = window.__app.journey.view.cardRect(); return r && [r.left, r.top]; }), [card.left, card.top]);
         assert.ok(!overlaps(card, toast), `toast overlaps the card ${JSON.stringify({ card, toast })}`);
         if (vpName === 'land') {
-          for (const sel of ['#photo', '#passport', '#menu']) {
-            assert.ok(!overlaps(toast, await rect(page, sel)), `toast overlaps ${sel}`);
-          }
+          assert.ok(!overlaps(toast, await rect(page, '#menu')), 'toast overlaps Settings');
         }
         const clip = await page.evaluate(() => [...document.querySelectorAll('#journey-arrival, #journey-arrival *')].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).map((e) => e.tagName + (e.id ? '#' + e.id : '')));
         assert.deepEqual(clip, [], 'no clipped text in the card');

@@ -498,7 +498,7 @@ export class DestinationPickerView {
    */
   /** The page's own HTML panels and controls on screen (what the picker never covers). */
   private obstacles(scene = true, footerItems = false): DOMRect[] {
-    // The footer is a full-width row; its visible items (the place name, Photo, Passport, Settings) are what occupy space.
+    // The footer is a full-width row. Only the visible place name and Settings occupy space.
     // The Japan marker is anchored to the 3D scene: left out where a place must not depend on the scene.
     // footerItems: each footer row as its own items, so the empty end of a row stays free (the dock's side card).
     const shown = (e: Element) => !(e as HTMLElement).hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';

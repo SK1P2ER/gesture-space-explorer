@@ -245,7 +245,9 @@ test('Passport reopens Jezero and Moon records from the previous production buil
     ['gse.jezero.trip.' + jezero.id]: JSON.stringify(jezero),
     ['gse.moon.trip.' + moon.id]: JSON.stringify(moon),
   } });
+  await page.locator('#menu').click();
   await page.locator('#passport').click();
+  assert.equal(await page.locator('#footer-menu').isVisible(), false);
   const jezeroEntry = page.locator('#passport-panel details[data-trip-id="saved-jezero"]');
   const moonEntry = page.locator('#passport-panel details[data-trip-id="saved-moon"]');
   await moonEntry.locator('summary').click();
@@ -652,11 +654,15 @@ test('controls keep their keys: Space on Quality changes quality, not the scene'
   assert.equal(await page.locator('#info').isHidden(), true);
 });
 
-test('photo: the camera button saves a PNG of the scene', async () => {
+test('photo: Settings groups Photo and Passport and closes before saving a PNG', async () => {
   await open();
   await statusKind('keyboard');
+  assert.deepEqual(await page.locator('.footer-links > button').evaluateAll(nodes => nodes.map(n => n.id)), ['menu']);
+  await page.locator('#menu').click();
+  assert.equal(await page.locator('#footer-menu #passport').isVisible(), true);
   const received = page.waitForEvent('download');
-  await page.locator('#photo').click();
+  await page.locator('#footer-menu #photo').click();
+  assert.equal(await page.locator('#footer-menu').isVisible(), false);
   const png = await readFile(await (await received).path());
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   assert.ok(png.readUInt32BE(16) > 0 && png.readUInt32BE(20) > 0);
