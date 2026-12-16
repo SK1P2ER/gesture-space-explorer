@@ -63,12 +63,16 @@ body[data-journey='arrived'] #base-panel :is(dt, dd) { color: #9aabbe; }
 body[data-journey='arrived'] #base-panel .base-tabs { margin: 12px 0; }
 /* Short landscape: the card takes the right-hand column; the folded panel keeps its title and actions below it. */
 @media (orientation: landscape) and (max-height: 500px) {
+  /* Align the top controls and leave space for the folded panel below Explore. */
+  body[data-journey-layout='land'] #clean-view { top: calc(10px + var(--sat, 0px)); }
+  body[data-journey-layout='land'] #base-panel[data-collapsed='true'] { padding-bottom: 5px; }
+  body[data-journey-layout='land'] #base-panel[data-collapsed='true'] .base-view-actions { row-gap: 3px; }
   /* The card already names the base: the folded panel shows its handle (Overview opens from it) and its actions. */
   body[data-journey='arrived'] #base-panel[data-collapsed='true'] :is(.base-heading, .base-tabs) { display: none; }
   body[data-journey='arrived'] #base-panel[data-collapsed='true'] .base-view-actions { margin-top: 2px; padding-right: 36px; }
   body[data-journey='arrived'] #base-panel[data-collapsed='true'] > .close { top: 18px; }
   /* The ✓ badge moves to the card's top corner, so the card stays short beside the world. */
-  body[data-journey-layout='land'] #journey-arrival { padding: 8px 14px 10px; }
+  body[data-journey-layout='land'] #journey-arrival { padding: 5px 14px 8px; }
   body[data-journey-layout='land'] #journey-arrival .journey-arrived { position: absolute; top: 9px; inset-inline-end: 14px; }
   body[data-journey-layout='land'] #journey-arrival h2 { padding-inline-end: 6.5em; }
   body[data-journey-layout='land'] #journey-arrival:lang(my) { line-height: 1.6; }
