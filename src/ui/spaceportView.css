@@ -331,7 +331,7 @@
 }
 /* Keep the last camera and Boarding in reach at the narrow end of the two-row layout. */
 @media (max-height: 500px) and (min-width: 641px) and (max-width: 740px) {
-  #spaceport-view .spaceport-cameras button { min-width: var(--sp-target); font-size: var(--sp-text-xs); padding-inline: 3px; }
+  #spaceport-view .spaceport-cameras button { flex-shrink: 0; min-width: var(--sp-target); font-size: var(--sp-text-xs); padding-inline: 3px; }
   .spaceport-cameras { gap: 0; padding: 0; }
 }
 /* A phone on its side is too narrow for the title beside the hint (the hint ran over the Day button): they share one

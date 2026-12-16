@@ -121,8 +121,12 @@ test('landscape: Boarding and all five cameras respond to hands without arming c
     for (const view of cameras) assert.ok(targets.includes(`spaceport-view:${view}`), view);
 
     // Force overflow even with the new layout. The first and last cameras are clipped at opposite ends.
+    const overflow = await strip.evaluate(row => {
+      row.style.maxWidth = '160px';
+      return row.scrollWidth - row.clientWidth;
+    });
+    assert.ok(overflow > 0, 'exercise an overflowing camera strip');
     const edges = await strip.evaluate(row => {
-      row.style.maxWidth = '220px';
       return [0, row.scrollWidth].map(left => {
         row.scrollLeft = left;
         return window.__app.spaceport.owner.gestureTargets().map(target => target.id);
