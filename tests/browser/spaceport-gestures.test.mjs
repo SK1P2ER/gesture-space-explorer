@@ -20,8 +20,8 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
-async function openPreview() {
-  const context = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+async function openPreview(viewport = { width: 1440, height: 900 }, lang = 'ja') {
+  const context = await browser.newContext({ reducedMotion: 'reduce', viewport });
   await context.addInitScript(() => {
     localStorage.setItem('gse.quality', 'low');
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('test: no camera', 'NotAllowedError'); };
@@ -30,7 +30,7 @@ async function openPreview() {
   page.setDefaultTimeout(120000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${url}/?site=ground&base=tanegashima&lang=ja`);
+  await page.goto(`${url}/?site=ground&base=tanegashima&lang=${lang}`);
   await page.waitForFunction(() => window.__app?.trackingFrame && document.querySelector('#status')?.dataset.kind === 'keyboard');
   await reopen(page);
   return { context, page, errors };
@@ -87,6 +87,60 @@ const state = async (page) => { await frame(page); return page.evaluate(() => ({
   notice: document.querySelector('.spaceport-notice').hidden ? null : document.querySelector('.spaceport-notice').textContent,
   view: window.__app.spaceport.viewer?.view ?? null,
 })); };
+
+test('landscape: Boarding and all five cameras respond to hands without arming clipped cameras', { timeout: 300000 }, async () => {
+  const { context, page, errors } = await openPreview({ width: 667, height: 375 }, 'en');
+  try {
+    await page.locator('[data-ui="spaceport-boarding"]').waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    await feed(page, 150, { pose: 'none' });
+    await point(page, 'spaceport-boarding', 750);
+    await shot(page, 'landscape-boarding');
+    await thumb(page, 700);
+    assert.equal((await state(page)).view, 'boarding', 'pointing at Boarding used to activate the hidden Pad camera');
+
+    const strip = page.locator('.spaceport-cameras');
+    const cameras = await strip.locator('[data-view]').evaluateAll(buttons => buttons.map(b => b.dataset.view));
+    assert.equal(cameras.length, 5);
+    for (const view of cameras) {
+      await feed(page, 150, { pose: 'none' });
+      // Read geometry without a Playwright action that would scroll the target into view.
+      const pointer = await strip.locator(`[data-view="${view}"]`).evaluate(button => {
+        const box = button.getBoundingClientRect();
+        return { x: (box.left + box.width / 2) / innerWidth, y: (box.top + box.height / 2) / innerHeight };
+      });
+      await feed(page, 750, { pose: 'point', pointer });
+      await thumb(page, 700);
+      assert.equal((await state(page)).view, view);
+    }
+
+    await page.setViewportSize({ width: 641, height: 360 });
+    await frame(page);
+    const targets = await page.evaluate(() => window.__app.spaceport.owner.gestureTargets().map(t => t.id));
+    assert.ok(targets.includes('spaceport-boarding:'), 'Boarding fits at the landscape breakpoint');
+    for (const view of cameras) assert.ok(targets.includes(`spaceport-view:${view}`), view);
+
+    // Force overflow even with the new layout. The first and last cameras are clipped at opposite ends.
+    const edges = await strip.evaluate(row => {
+      row.style.maxWidth = '220px';
+      return [0, row.scrollWidth].map(left => {
+        row.scrollLeft = left;
+        return window.__app.spaceport.owner.gestureTargets().map(target => target.id);
+      });
+    });
+    const first = `spaceport-view:${cameras[0]}`, last = `spaceport-view:${cameras.at(-1)}`;
+    assert.ok(edges[0].includes(first) && !edges[0].includes(last), 'only visible cameras at scroll start');
+    assert.ok(edges[1].includes(last) && !edges[1].includes(first), 'targets follow the scrolled camera strip');
+    const clipped = await strip.evaluate(row => {
+      const dock = row.closest('.spaceport-dock');
+      dock.style.maxHeight = '80px';
+      dock.scrollTop = 0;
+      return window.__app.spaceport.owner.gestureTargets().map(t => t.id);
+    });
+    assert.ok(!clipped.includes(last), 'a camera clipped vertically by the dock cannot be armed');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
 
 test('👆 on Next → highlight → dwell → 👍 → exactly one place, then a seen release before the next', { timeout: 300000 }, async () => {
   const { context, page, errors } = await openPreview();

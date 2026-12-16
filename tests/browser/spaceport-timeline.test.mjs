@@ -42,7 +42,6 @@ async function openPreview(viewport, lang, reducedMotion = 'reduce') {
   await page.waitForFunction(() => window.__app?.trackingFrame && document.querySelector('#status')?.dataset.kind === 'keyboard');
   await page.locator('[data-ui="spaceport-entry"]').click();
   await page.waitForFunction(() => window.__app.spaceport.ownsHand && document.querySelector('#spaceport-view .spaceport-status')?.hidden);
-  if (SHOTS) await page.evaluate(() => { window.__app.spaceport.owner.handVisibleMs = 60000; });
   await marker(page, 'ready');
   return { context, page, errors };
 }
@@ -253,6 +252,40 @@ for (const viewport of Object.keys(VIEWPORTS)) for (const lang of ['ja', 'my', '
         const r = b.getBoundingClientRect(); return { ui: `${b.dataset.ui}:${b.dataset.phase ?? b.dataset.view ?? b.dataset.landmark ?? ''}`, w: Math.round(r.width), h: Math.round(r.height) };
       }).filter(r => r.w < 44 || r.h < 44));
       assert.deepEqual(small, [], 'targets under 44 px');
+      if (viewport === 'landscape' && lang !== 'ja') {
+        const my = lang === 'my';
+        const inset = 59;
+        if (my) {
+          // The original 844 × 390 Burmese strip was narrower than its widest chip.
+          const cdp = await context.newCDPSession(page);
+          await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: inset, right: inset, bottom: 21, top: 0 } });
+        } else {
+          await page.setViewportSize({ width: 667, height: 375 });
+        }
+        await page.evaluate(() => { window.__app.spaceport.owner.handVisibleMs = 60000; });
+        await feed(page, 100, { pose: 'none' });
+        assert.deepEqual((await hint(page)).shown, ['point']);
+        await page.evaluate(() => document.fonts.ready.then(() => true));
+        const bounds = await page.evaluate(() => {
+          const box = ui => document.querySelector(`[data-ui="${ui}"]`).getBoundingClientRect();
+          const row = document.querySelector('.spaceport-landmarks');
+          const range = document.createRange();
+          range.selectNodeContents(document.querySelector('.spaceport-hints [data-hint="point"]'));
+          const left = box('spaceport-gesture-prev').left;
+          const right = innerWidth - box('spaceport-gesture-next').right;
+          return {
+            row: row.clientWidth, widest: Math.max(...[...row.children].map(chip => chip.getBoundingClientRect().width)),
+            safe: Math.min(left, right, box('spaceport-dock').left, innerWidth - box('spaceport-dock').right),
+            textRight: range.getBoundingClientRect().right, dayLeft: box('spaceport-lighting').left,
+          };
+        });
+        await shot(page, my ? 'hint-safe-my' : 'hint-short-en');
+        assert.ok(bounds.textRight > 0 && bounds.textRight <= bounds.dayLeft, `hint must clear Day ${JSON.stringify(bounds)}`);
+        if (my) {
+          assert.ok(bounds.row >= bounds.widest, `every chip must fit in the strip ${JSON.stringify(bounds)}`);
+          assert.ok(bounds.safe >= inset - 0.5, `hand zones and dock must clear the notch ${JSON.stringify(bounds)}`);
+        }
+      }
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
