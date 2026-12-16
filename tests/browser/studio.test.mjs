@@ -966,8 +966,8 @@ test('planetarium gives a short landscape phone the whole side card, with or wit
   };
   const cases = [[667, 320, 'en', false], [667, 320, 'en', true], [667, 320, 'ja', true], [667, 320, 'my', false], [667, 320, 'my', true], [640, 360, 'my', true],
     [568, 320, 'en', true], [568, 320, 'ja', false], [568, 320, 'my', true, true],
-    // 560px: a side card under 240px (the width wider fonts leave at 568px); 600px: Burmese on a card under 280px.
-    [560, 320, 'my', true, true], [600, 320, 'my', false, true],
+    // Short Burmese cards with and without a preview, including browser chrome on a 640px phone.
+    [560, 320, 'my', true, true], [600, 320, 'my', false, true], [640, 304, 'my', true, true],
     // Wider than 700px the preview used to stay at the bottom, under the card, and cut a Burmese route short.
     [720, 360, 'my', true], [740, 340, 'my', true], [812, 375, 'my', true]];
   for (const [width, height, lang, preview, rowScrolls] of cases) {

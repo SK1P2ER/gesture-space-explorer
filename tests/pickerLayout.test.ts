@@ -84,7 +84,7 @@ describe('pickerLayout', () => {
     it('shifts short-landscape card past left footer buttons when >= 220px remains and guards empty under list', () => {
       const viewport = { width: 568, height: 320 };
       const obstacles: Rect[] = [{ left: 0, top: 0, right: 568, bottom: 38 }];
-      // Settings button reaches x=290 under the default cardLeft (568 - 12 - 310 = 246).
+      // A wider footer reaches x=290 under the default cardLeft (568 - 12 - 310 = 246).
       const footerItems: Rect[] = [
         { left: 12, top: 280, right: 160, bottom: 308 },
         { left: 170, top: 280, right: 290, bottom: 308 },
@@ -110,6 +110,15 @@ describe('pickerLayout', () => {
       expect(clear.cardRect.left).toBe(246);
       expect(clear.cardRect.right - clear.cardRect.left).toBe(310);
       expect(clear.slim).toBe(false);
+
+      // Settings alone leaves full width, but the preview only leaves 168px in height.
+      const short = dockLayout({
+        ids: IDS, obstacles, viewport, footerItems: [{ left: 12, top: 280, right: 120, bottom: 308 }],
+        preview: { left: 416, top: 12, right: 556, bottom: 130 },
+      });
+      expect(short.cardRect.bottom - short.cardRect.top).toBe(168);
+      expect(short.cardRect.right - short.cardRect.left).toBe(310);
+      expect(short.slim).toBe(true);
     });
 
     it('clears the camera preview both in the top-right corner and below the card top', () => {
