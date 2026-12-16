@@ -92,5 +92,11 @@ body footer.hud.bottom #footer-menu #help:not([hidden]) {
 @media (max-width: 640px), (max-height: 500px) {
   footer.hud.bottom .footer-links { gap: 6px; }
   footer.hud.bottom .footer-links > button { min-height: 44px; padding: 8px 10px; font-size: .75rem; }
-  body footer.hud.bottom #footer-menu { left: calc(12px + var(--sal, 0px)); bottom: calc(104px + var(--sab, 0px)); width: min(340px, calc(100vw - 24px - var(--sal, 0px) - var(--sar, 0px))); }
+  body footer.hud.bottom #footer-menu {
+    --drawer-bottom: max(104px, calc(var(--footer-h, 84px) + 20px));
+    left: calc(12px + var(--sal, 0px));
+    bottom: calc(var(--drawer-bottom) + var(--sab, 0px));
+    max-height: calc(100dvh - var(--drawer-bottom) - 46px - var(--sat, 0px) - var(--sab, 0px));
+    width: min(340px, calc(100vw - 24px - var(--sal, 0px) - var(--sar, 0px)));
+  }
 }
