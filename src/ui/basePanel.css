@@ -53,6 +53,22 @@
 #base-panel .base-travel .hint { font-size: .7rem; line-height: 1.6; color: #8197b0; margin-top: 12px; }
 #base-panel .base-sheet-handle { display: none; }
 
+/* The desktop webcam can be 126px high plus its border. Keep the travel
+   controls scrollable above it when the feedback row makes the header taller. */
+@media (min-width: 641px) and (min-height: 501px) {
+  body:has(#preview:not([hidden], .tucked)) #base-panel.panel {
+    --base-top: max(calc(88px + var(--sat, 0px)), calc(var(--header-bottom, 70px) + 16px));
+    max-height: calc(100dvh - var(--base-top) - 156px - var(--sab, 0px));
+  }
+}
+@media (min-width: 1100px) and (min-height: 501px) {
+  body:has(#preview:not([hidden], .tucked)) #base-panel.panel {
+    /* Wide layouts put the header and the base controls in separate columns. */
+    --base-top: calc(88px + var(--sat, 0px));
+    top: var(--base-top);
+  }
+}
+
 @media (max-width: 640px), (max-height: 500px) {
   #base-panel.panel {
     top: auto;

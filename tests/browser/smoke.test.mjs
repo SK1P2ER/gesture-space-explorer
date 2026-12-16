@@ -173,6 +173,29 @@ test('starts in keyboard mode without a camera, with its version and no errors',
   assert.deepEqual(requested.filter((path) => /\/shell[.-]/.test(path)), []);
 });
 
+test('Tanegashima ground keeps the webcam and its toggle above the 3D canvas', async () => {
+  await open({ path: '/?site=ground&base=tanegashima&lang=ja', phone: true, viewport: { width: 390, height: 844 } });
+  await statusKind('keyboard');
+  await page.locator('#spaceport-ground-canvas').waitFor();
+  // Exercise the actual preview geometry without starting a camera or loading a detector.
+  const preview = page.locator('#preview');
+  await preview.evaluate(el => { el.hidden = false; });
+  const toggle = preview.locator('.preview-toggle');
+  for (const [width, height] of [[390, 844], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await page.mouse.move(width / 2, height / 2);
+    await frames(3);
+    assert.ok(await preview.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }), 'preview must receive hits over the ground scene at ' + width);
+    await toggle.tap();
+    await page.locator('#preview.tucked').waitFor();
+    await toggle.tap();
+    await page.locator('#preview:not(.tucked)').waitFor();
+  }
+});
+
 test('the picker stays open through phone rotation and ground download completion until Back', async () => {
   const model = '**/spaceport/tanegashima-m03.glb';
   const download = Promise.withResolvers();
@@ -332,6 +355,16 @@ test('Turn on hand control retries the camera without a reload', async () => {
   await page.waitForFunction(() => ['loading', 'keyboard'].includes(document.querySelector('#status').dataset.kind));
   await statusKind('keyboard'); // denied again, but asked again: no reload needed
   assert.match(await page.locator('#status').getAttribute('title'), /Camera permission denied/);
+});
+
+test('planet card closes by touch in landscape without activating Clean view', async () => {
+  await open({ path: '/?body=mars', phone: true, viewport: { width: 844, height: 390 } });
+  await statusKind('keyboard');
+  await sceneFocus();
+  await page.keyboard.press('Enter');
+  await page.locator('#info .close').tap({ timeout: 10000 });
+  await page.locator('#info').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('body.clean-view').count(), 0);
 });
 
 test('planets: arrows switch the focused body, Enter opens its card, Escape closes it', async () => {

@@ -121,3 +121,8 @@ body.mission-active #gesture-flash { top: auto; bottom: calc(22px + var(--sab));
   #mission-hud dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
   #mission-hud dd { text-align: left; margin-bottom: 4px; }
 }
+
+/* Keep the planet card close control reachable on short landscape screens. */
+@media (max-height: 500px) {
+  body:not(.clean-view):has(#info:not([hidden])) #clean-view { visibility: hidden; }
+}
