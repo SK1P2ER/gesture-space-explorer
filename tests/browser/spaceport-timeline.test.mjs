@@ -77,7 +77,11 @@ const layout = (page) => page.evaluate(() => {
     const b = element.getBoundingClientRect();
     if (!b.width || !b.height) continue;
     const id = [element.dataset.ui, element.dataset.view ?? element.dataset.landmark ?? element.dataset.phase ?? ''].join(':');
-    out[id] = [b.left, b.top, b.width, b.height].map(v => Math.round(v * 2) / 2).join(',');
+    // Closing a place card focuses its chip, which can scroll the landmark strip.
+    // Compare chip geometry in content coordinates and keep the strip itself in viewport coordinates.
+    const strip = element.closest('.spaceport-landmarks');
+    const scroll = strip && strip !== element ? strip.scrollLeft : 0;
+    out[id] = [b.left + scroll, b.top, b.width, b.height].map(v => Math.round(v * 2) / 2).join(',');
   }
   return out;
 });

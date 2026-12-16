@@ -283,7 +283,12 @@
   #spaceport-view .spaceport-marker::before { left: 8px; }
   #spaceport-view .spaceport-marker:is([data-state='current'], [data-state='scrub'])::before { left: 4px; }
   .spaceport-dock-row { flex-wrap: nowrap; gap: var(--sp-space-2); }
-  /* The fourth camera uses spare horizontal padding, leaving room for a complete place chip in the scroll row. */
+  /* Long translated camera labels and places scroll independently. */
+  .spaceport-cameras { flex: 0 1 auto; min-width: 0; overflow-x: auto; }
+  .spaceport-landmarks { min-width: 144px; }
+  #spaceport-view:lang(my) .spaceport-cameras { gap: 0; padding: 0; }
+  #spaceport-view:lang(my) .spaceport-cameras button { font-size: var(--sp-text-xs); padding-inline: 2px; }
+  #spaceport-view:lang(my) .spaceport-dock { padding-inline: 6px; gap: var(--sp-space-1); }
   #spaceport-view .spaceport-cameras button { padding-inline: 6px; }
   #spaceport-view .spaceport-play { min-height: 48px; padding: 0 var(--sp-space-2); }
   .spaceport-landmarks { flex: 1 1 0; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; padding-bottom: 2px; }
