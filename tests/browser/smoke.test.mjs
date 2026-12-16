@@ -173,6 +173,23 @@ test('starts in keyboard mode without a camera, with its version and no errors',
   assert.deepEqual(requested.filter((path) => /\/shell[.-]/.test(path)), []);
 });
 
+test('Planetarium starts paused and accepts one camera tap on a short Burmese screen', async () => {
+  await open({ path: '/?flags=planetarium&base=tanegashima&lang=my', phone: true,
+    viewport: { width: 568, height: 320 }, camera: 'fake' });
+  await statusKind('keyboard');
+  const mars = page.locator('#destination-picker .picker-target[data-base="jezero"]');
+  await mars.waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => window.__cameraAsks), 0);
+  await page.locator('#hand-control').tap();
+  await statusKind('tracking');
+  assert.equal(await page.evaluate(() => window.__cameraAsks), 1);
+  await page.locator('#preview').waitFor({ state: 'visible' });
+  await mars.tap();
+  await page.locator('#destination-picker .picker-plan').tap();
+  await page.locator('#destination-picker .picker-confirm').tap();
+  await page.locator('#destination-picker .picker-card[data-screen="confirm"] .picker-confirm').tap({ trial: true });
+});
+
 test('Tanegashima ground keeps the webcam and its toggle above the 3D canvas', async () => {
   await open({ path: '/?site=ground&base=tanegashima&lang=ja', phone: true, viewport: { width: 390, height: 844 } });
   await statusKind('keyboard');
