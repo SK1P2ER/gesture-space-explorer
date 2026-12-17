@@ -238,7 +238,8 @@ export class JourneyStatusView {
         const right = layout === 'land' ? sheet.left - gap : W - 16 - inset('sar');
         const top = Math.max(12 + inset('sat'), below(left, right));
         let bottom = layout === 'land' ? H - 12 - inset('sab') : sheet.top - gap;
-        for (const r of visible('footer.hud, #preview')) {
+        // Only the footer's buttons count: its box also holds the body's name, which is invisible on the ground.
+        for (const r of visible('footer.hud .footer-links, #preview')) {
           if (r.left < right && left < r.right && r.top > top) bottom = Math.min(bottom, r.top - gap);
         }
         el.style.maxHeight = `${Math.max(56, bottom - top)}px`;

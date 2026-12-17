@@ -83,6 +83,18 @@ body[data-journey='arrived'] #base-panel .base-tabs { margin: 12px 0; }
   body[data-journey-layout='land'] #journey-arrival .journey-arrived { position: absolute; top: 9px; inset-inline-end: 14px; }
   body[data-journey-layout='land'] #journey-arrival h2 { padding-inline-end: 6.5em; }
   body[data-journey-layout='land'] #journey-arrival:lang(my) { line-height: 1.6; }
+  /* At Tanegashima the card shares the row with the folded panel and is lower than its content: its buttons stand in one
+     row under the title, so all of them show at once, and the trip's summary comes last and scrolls. The two small ones
+     take what they need for one line, Explore the rest; the row wraps if the card is too narrow for them. A label that
+     needs two lines is split near its middle, so no short word stands alone, but Explore's Japanese one stays in one
+     piece. Two lines need the 5px above and below: Burmese marks would touch the button's edge, the upper ones in Safari
+     and the lower ones in Chrome. */
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival:not([hidden]) { display: flex; flex-wrap: wrap; column-gap: 8px; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > :is(h2, .journey-planet, #journey-recap) { flex: 0 0 100%; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-recap { order: 1; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > button { flex: 1 1 auto; width: min-content; margin: 0 0 6px; padding: 5px 11px; font-size: .82rem; line-height: 1.35; white-space: normal; text-wrap: balance; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > .journey-explore { word-break: keep-all; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > .chip:not([hidden]) { flex-grow: 99; max-width: max-content; padding-inline: 8px; text-align: center; }
 }
 /* Upright phones too low for the card above the folded panel (every iPhone in Safari, 360x740): the card already names
    the base, so the mission HUD steps aside and the folded panel keeps its handle and its actions, as in landscape. */
@@ -94,6 +106,11 @@ body[data-journey='arrived'] #base-panel .base-tabs { margin: 12px 0; }
 }
 /* A folded panel stays below the arrival buttons. Expanding the sheet hides the card. */
 body[data-journey='arrived'] #base-panel[data-collapsed='true'] { z-index: 6; }
+/* Folded from the Travel tab the panel has no actions left: it stays high enough for its × (Tanegashima has its own row below). */
+body:not(.local-spaceport-view)[data-journey='arrived'] #base-panel[data-collapsed='true'] { min-height: 66px; }
+/* On phones the card stands where the picker's "Choose a destination" button goes, and its edge stuck out from behind the
+   card. The button comes back as soon as the card steps aside (the panel opens, Explore). */
+body:is([data-journey-layout='phone'], [data-journey-layout='land']) #picker-entry { visibility: hidden; }
 /* Tanegashima's ground controls need a full sheet. Keep the same labelled handle and close
    button under the card whichever tab was selected before folding. */
 body.local-spaceport-view[data-journey-layout='land'] #mission-hud { display: none; }

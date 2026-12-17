@@ -343,12 +343,32 @@ for (const lang of ['my', 'ja', 'en']) {
         const card = await rect(page, '#journey-arrival'), panel = await rect(page, '#base-panel');
         assert.ok(panel && !overlaps(card, panel), `${width}x${height}: the folded panel stays in view, clear of the card ${JSON.stringify({ card, panel })}`);
       }
+      // Folded from the Travel tab the panel has no buttons left, but its × must still fit into it.
+      const handle = page.locator('#base-panel .base-sheet-handle');
+      await handle.tap();
+      await page.locator('#base-tab-travel').tap();
+      await handle.tap();
+      await page.locator('#journey-arrival').waitFor({ state: 'visible', timeout: 5000 });
+      const panel = await rect(page, '#base-panel'), close = await rect(page, '#base-panel > .close');
+      assert.ok(close.top >= panel.top && close.bottom <= panel.bottom, `the × inside the folded panel ${JSON.stringify({ panel, close })}`);
       await page.locator('#journey-explore').tap();
       await page.waitForFunction(() => window.__app.mission.horizon !== null && document.querySelector('#journey-arrival').hidden);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
 }
+
+/** The card's buttons that are not whole, or lie over each other, as the card stands there before anyone scrolls it. */
+const cutOff = (page) => page.evaluate(() => {
+  const card = document.querySelector('#journey-arrival'); card.scrollTo(0, 0);
+  const c = card.getBoundingClientRect();
+  const all = [...card.querySelectorAll('button')].filter((b) => b.getClientRects().length).map((b) => ({ id: b.id, r: b.getBoundingClientRect() }));
+  return all.flatMap(({ id, r }, i) => {
+    const seen = Math.min((Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top)) / r.height, (Math.min(r.right, c.right) - Math.max(r.left, c.left)) / r.width);
+    const over = all.slice(i + 1).filter(({ r: o }) => r.left < o.right && o.left < r.right && r.top < o.bottom && o.top < r.bottom);
+    return [...(seen > .99 ? [] : [`${id} ${Math.round(Math.max(0, seen) * 100)} %`]), ...over.map((o) => `${id} over ${o.id}`)];
+  });
+});
 
 async function returnToTanegashima(page) {
   await page.waitForFunction(() => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === 'jezero');
@@ -411,6 +431,31 @@ test('Tanegashima return: opening the phone sheet hides the arrival card until f
   } finally { await context.close(); }
 });
 
+test('Tanegashima return after the picker was used: its button does not stick out from behind the arrival card on a phone', async () => {
+  const { page, context, errors } = await open('lang=en&base=jezero', { viewport: { width: 390, height: 664 }, hasTouch: true });
+  try {
+    await page.waitForFunction(() => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === 'jezero');
+    // Every visitor plans a trip with the picker, which then stays loaded. (The other tests fly without it.)
+    await page.locator('#plan-tanegashima-return').evaluate((button) => button.click());
+    await page.locator('.picker-card[data-screen="select"]').waitFor({ state: 'visible' });
+    await page.locator('#destination-picker .picker-back').click();
+    await page.locator('.picker-card[data-screen="select"]').waitFor({ state: 'hidden' });
+    await returnToTanegashima(page);
+    const choose = page.locator('#picker-open'), card = page.locator('#journey-arrival'), handle = page.locator('#base-panel .base-sheet-handle');
+    for (const size of [{ width: 390, height: 664 }, { width: 750, height: 340 }]) {
+      await page.setViewportSize(size);
+      await choose.waitFor({ state: 'hidden', timeout: 5000 });
+      assert.ok(await card.isVisible());
+      await handle.click();
+      await card.waitFor({ state: 'hidden', timeout: 5000 });
+      await choose.waitFor({ state: 'visible', timeout: 5000 });
+      await handle.click();
+      await card.waitFor({ state: 'visible', timeout: 5000 });
+    }
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test('arrival card after a return trip, sideways in a phone\'s browser: Explore, Passport and postcard in reach', async () => {
   const { page, context, errors } = await open('lang=my&base=jezero', { viewport: { width: 750, height: 340 }, hasTouch: true });
   try {
@@ -420,6 +465,7 @@ test('arrival card after a return trip, sideways in a phone\'s browser: Explore,
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(450);
       assert.deepEqual(await outOfReach(page), [], `${width}x${height}`);
+      assert.deepEqual(await cutOff(page), [], `${width}x${height}: whole without scrolling`);
       const recap = await rect(page, '#journey-arrival');
       for (const selector of ['#base-panel', '#menu', '#hand-control']) {
         assert.ok(!overlaps(recap, await rect(page, selector)), `${width}x${height}: card covers ${selector}`);
@@ -431,8 +477,20 @@ test('arrival card after a return trip, sideways in a phone\'s browser: Explore,
     await page.setViewportSize({ width: 844, height: 340 });
     await page.waitForTimeout(450);
     assert.deepEqual(await outOfReach(page), [], '844x340 with the notch');
+    assert.deepEqual(await cutOff(page), [], '844x340 with the notch: whole without scrolling');
     const card = await rect(page, '#journey-arrival');
     assert.ok(card.left >= 47 && card.right <= 844 - 47 && card.bottom <= 340 - 21, `the card beside the notch ${JSON.stringify(card)}`);
+    // The other languages break their labels elsewhere.
+    for (const lang of ['ja', 'en']) {
+      await page.evaluate(() => window.__app.bus.emit({ type: 'toggleLanguage' }));
+      await page.waitForFunction((lang) => window.__app.state.lang === lang, lang);
+      for (const [width, height, side, bottom] of [[844, 340, 47, 21], [640, 304, 0, 0]]) {
+        await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: side, right: side, bottom } });
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(450);
+        assert.deepEqual(await cutOff(page), [], `${lang} ${width}x${height}: whole without scrolling`);
+      }
+    }
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
