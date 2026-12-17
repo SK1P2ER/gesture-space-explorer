@@ -217,7 +217,7 @@ export class JourneyStatusView {
       return top;
     };
     const done = (top: number) => { el.style.top = `${Math.round(top)}px`; this.measure(); };
-    const inset = (side: 'sal' | 'sar' | 'sat') => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--${side}`)) || 0;
+    const inset = (side: 'sal' | 'sar' | 'sat' | 'sab') => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--${side}`)) || 0;
     if (el === this.pill && this.shown === 'failed' && journeyLayout(W, H) === 'phone') {
       const left = 16 + inset('sal'), width = W - left - 16 - inset('sar');
       const box = across(left, width);
@@ -244,7 +244,8 @@ export class JourneyStatusView {
         if (top >= below(left, left + width)) return done(top);
       }
     }
-    let right = W - 16;
+    const start = 16 + inset('sal');
+    let right = W - 16 - inset('sar');
     for (const r of visible('#base-panel')) if (r.width < W * 0.9 && r.left > W / 2) right = Math.min(right, r.left - gap);
     /** Centred in [left, right], below every top card it would cross. */
     const fit = (left: number) => {
@@ -254,14 +255,16 @@ export class JourneyStatusView {
       const w = Math.min(box.width, width), top = below(center - w / 2, center + w / 2);
       return { top, bottom: top + el.getBoundingClientRect().height };
     };
-    let best = fit(16);
+    let best = fit(start);
     // Short screens (landscape phones): beside the left-hand mission HUD rather than under it, when that sits higher.
     const hud = visible('#mission-hud')[0];
     if (best.bottom > H * 0.75 && hud) {
       const beside = fit(hud.right + gap);
-      if (right - hud.right - gap >= 260 && beside.bottom < best.bottom) best = beside; else best = fit(16);
+      if (right - hud.right - gap >= 260 && beside.bottom < best.bottom) best = beside; else best = fit(start);
     }
-    done(best.top);
+    // Never below the screen: a card taller than its room covers the HUD instead (and scrolls when the screen is lower still).
+    const height = el.getBoundingClientRect().height;
+    done(el === this.card ? Math.max(12 + inset('sat'), Math.min(best.top, H - 12 - inset('sab') - height)) : best.top);
   }
 
   dispose() {

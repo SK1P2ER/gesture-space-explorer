@@ -9,6 +9,8 @@
 /* Keep the camera above the ground renderer (1) and below mission controls (3). */
 body.local-spaceport-view #preview { z-index:2; }
 body.local-spaceport-view .hud,body.local-spaceport-view #base-panel { z-index:3; }
+/* On phones the base panel reaches up to the mission HUD: its title stays readable, as in the orbit view. */
+body.local-spaceport-view #base-panel { z-index:4; }
 body.local-spaceport-view #scene { visibility:hidden; }
 body.local-spaceport-view :is(#labels,#sky-labels,#focus,#loading) { visibility:hidden; }
 .spaceport-navigation { position:fixed; top:calc(var(--header-bottom,90px) + 12px); right:16px; z-index:15; width:min(185px,calc(50vw - 24px)); }
@@ -21,7 +23,9 @@ body.clean-view .japan-site-marker,body.photo-mode .japan-site-marker { visibili
 body.clean-view .active-vehicle-label, body.photo-mode .active-vehicle-label, body.photo-mode .mission-resume { visibility:hidden; }
 .mission-resume { position:fixed; left:16px; bottom:100px; z-index:35; width:min(340px,calc(100vw - 64px)); padding:16px; border:1px solid #71cfcb88; border-radius:16px; color:#ecf1f8; background:#101d2cf5; box-shadow:0 8px 30px #0006; }
 .mission-resume p { font-size:.85rem; line-height:1.6; margin:0 0 12px; }
-.mission-resume button { margin:4px; min-height:44px; }
+.mission-resume button { margin:4px; min-height:44px; padding:8px 16px; border:1px solid #a3badb24; border-radius:11px; color:#e7edf6; background:#203048; font:inherit; font-size:.85rem; font-weight:550; cursor:pointer; }
+.mission-resume button:hover { background:#2b3d57; }
+.mission-resume button:focus-visible { outline:2px solid #88ddd7; outline-offset:3px; }
 /* A refused journey action points at the choice: a warmer edge and one short line, no motion. */
 .mission-resume.remind { border-color:#ffd38a; }
 .mission-resume .resume-hint { margin:8px 0 0; font-size:.8rem; color:#ffd38a; }
@@ -318,6 +322,11 @@ body.horizon:not(.mission-active) #gesture-flash { top: calc(var(--explore-botto
   #mission-overlay.explore .restore-time:not([hidden]) { animation: explore-hint-in .25s ease-out; }
 }
 @keyframes explore-hint-in { from { opacity: 0; } to { opacity: 1; } }
+/* The Moon card's ways on: the shape of the card's other buttons, a finger high. */
+#mission-overlay.explore .landmark-next {
+  min-height: 44px; padding: 6px 12px; border: 1px solid #ffffff33; border-radius: 12px; cursor: pointer;
+  color: var(--fg); background: #ffffff0d; font: inherit; font-size: .86rem; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere;
+}
 #mission-overlay.explore .moon-explore-return { background: #9fe3f5; border-color: #9fe3f5; color: #102a43; font-weight: 700; }
 #mission-overlay.explore .moon-explore-return:hover { background: #c1effb; }
 #mission-overlay.explore .moon-explore-actions { display: grid; gap: 6px; }

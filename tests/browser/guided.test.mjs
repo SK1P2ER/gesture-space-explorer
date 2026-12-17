@@ -14,11 +14,16 @@ async function open(path='',viewport={width:390,height:844}){
  const context=await browser.newContext({viewport,reducedMotion:'reduce'});const page=await context.newPage();page.setDefaultTimeout(60000);
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>{localStorage.setItem('gse.quality','low');navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('Test: denied','NotAllowedError');};});
- await page.goto(url+path);await page.waitForFunction(()=>window.__app?.guided!==undefined && document.querySelector('#status')?.dataset.kind==='keyboard');
+ await page.goto(url+path);
+ if(path==='?flags=astrolife'){ // the hub opens first; hand control waits for the explorer
+  await page.locator('#shell h2').waitFor();assert.equal(await page.locator('#guided-mission').count(),0);
+  await page.locator('#shell').getByRole('button',{name:/Open the explorer|エクスプローラーを開く/}).click();
+ }
+ await page.waitForFunction(()=>window.__app?.guided!==undefined && document.querySelector('#status')?.dataset.kind==='keyboard');
  return {page,context,errors};
 }
 for(const path of ['', '?flags=astrolife', '?flags=guided'])test(`flag isolation: /${path}`,async()=>{
- const {page,context,errors}=await open(path);assert.equal(await page.locator('#guided-mission').count(),0);assert.equal(await page.evaluate(()=>window.__app.modes.mode),'solarView');assert.deepEqual(errors,[]);await context.close();
+ const {page,context,errors}=await open(path);assert.equal(await page.locator('#guided-mission').count(),0);assert.equal(await page.evaluate(()=>window.__app.modes.mode),path==='?flags=astrolife'?'focus':'solarView');assert.deepEqual(errors,[]);await context.close();
 });
 for(const lang of ['en','ja','my'])for(const width of [360,390,430])test(`preflight and launch ${lang} ${width}`,async()=>{
  const {page,context,errors}=await open(`?flags=astrolife,guided&base=jezero&lang=${lang}`,{width,height:844});

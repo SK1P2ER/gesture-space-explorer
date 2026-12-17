@@ -99,7 +99,7 @@ test('normal journey: departing → transit → preparing → arrived, each anno
     const sizes = await page.evaluate(() => ['#journey-arrival h2', '#journey-arrival .journey-planet', '#journey-arrival .journey-arrived'].map((q) => parseFloat(getComputedStyle(document.querySelector(q)).fontSize)));
     assert.ok(sizes[0] > sizes[1] && sizes[0] > sizes[2], `heading leads ${sizes}`);
     assert.equal(await page.locator('#journey-arrival .journey-arrived').textContent(), '✓ Arrived');
-    assert.equal(await page.locator('#journey-arrival button').count(), 1);
+    assert.equal(await page.locator('#journey-arrival button:visible').count(), 1);
     assert.equal(await page.locator('#journey-explore').textContent(), 'Explore Jezero Dome');
     assert.equal(await page.locator('#base-panel .horizon').isVisible(), false, 'Explore already opens the horizon');
     assert.equal(await page.locator('#base-panel .golden').isVisible(), true, 'the sunset view is a separate action');
@@ -139,7 +139,7 @@ test('countdown cancelled: the message goes; no status for another route', async
     await page.waitForFunction(() => window.__app.modes.mode === 'baseView');
     await page.waitForFunction(() => window.__app.journey.phase === null && document.querySelector('#journey-status').hidden);
     // Another route: no journey message.
-    await page.evaluate(() => { window.__app.bus.emit({ type: 'chooseDestination', baseId: 'tranquility' }); window.__app.bus.emit({ type: 'launch' }); });
+    await page.evaluate(() => { window.__app.bus.emit({ type: 'chooseDestination', baseId: 'conamara' }); window.__app.bus.emit({ type: 'launch' }); });
     await page.waitForFunction(() => window.__app.modes.mode === 'launch');
     await page.waitForTimeout(400);
     assert.equal(await page.evaluate(() => window.__app.journey.phase), null);
@@ -257,8 +257,12 @@ for (const [vpName, viewport] of [['desk', DESK], ['phone', PHONE], ['land', LAN
         assert.ok(button.top >= 0 && button.bottom <= viewport.height, 'Explore in view without scrolling');
         assert.equal(await page.evaluate(() => document.scrollingElement.scrollTop), 0);
         assert.equal(await page.evaluate(() => document.body.dataset.journeyLayout), vpName);
-        // Where the card sits, so the world stays in view: phones low (upper half free), landscape on the right.
-        if (vpName === 'phone') assert.ok(card.top >= viewport.height * 0.4, `phone card low ${JSON.stringify(card)}`);
+        // Where the card sits, so the world stays in view: phones low, right above the folded panel; landscape on the right.
+        if (vpName === 'phone') {
+          const panel = await rect(page, '#base-panel');
+          assert.ok(panel && Math.abs(panel.top - card.bottom - 10) <= 1, `phone card 10 px above the panel ${JSON.stringify({ card, panel })}`);
+          assert.ok(card.top >= viewport.height * 0.39, `phone card low ${JSON.stringify(card)}`); // Burmese, the tallest: 39.8 %
+        }
         if (vpName === 'land') assert.ok(card.left >= viewport.width / 2, `landscape card on the right ${JSON.stringify(card)}`);
         if (vpName === 'desk') assert.ok(card.top < viewport.height / 2, `desk card high ${JSON.stringify(card)}`);
         assert.deepEqual(await page.evaluate(() => { const r = window.__app.journey.view.cardRect(); return r && [r.left, r.top]; }), [card.left, card.top]);
@@ -300,3 +304,90 @@ for (const [vpName, viewport] of [['desk', DESK], ['phone', PHONE], ['land', LAN
     });
   }
 }
+
+/**
+ * The card inside the screen, and every button of it under a finger: five points of each, after scrolling the card to it.
+ * Returns what is wrong, as text.
+ */
+const outOfReach = (page) => page.evaluate(() => {
+  const card = document.querySelector('#journey-arrival'), c = card.getBoundingClientRect(), wrong = [];
+  if (c.top < 0 || c.bottom > innerHeight || c.left < 0 || c.right > innerWidth) wrong.push(`card ${Math.round(c.top)}–${Math.round(c.bottom)} of ${innerHeight}`);
+  for (const b of card.querySelectorAll('button')) {
+    if (!b.getClientRects().length) continue;
+    b.scrollIntoView({ block: 'nearest' });
+    const r = b.getBoundingClientRect();
+    if (r.height < 44) wrong.push(`${b.id} is ${Math.round(r.height)} px high`);
+    for (const [x, y] of [[.5, .5], [.1, .5], [.9, .5], [.5, .15], [.5, .85]]) {
+      const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
+      if (!top || !b.contains(top)) { wrong.push(`${b.id} under ${top ? top.closest('[id]')?.id : 'the edge of the screen'}`); break; }
+    }
+  }
+  card.scrollTop = 0;
+  return wrong;
+});
+/** A browser leaves far less than the screen: Safari on an iPhone 14, a 13 mini and an iPhone 17, Chrome on a Galaxy S8. */
+const UPRIGHT = [[375, 629], [402, 681], [360, 740], [390, 664]];
+/** The same held sideways: Safari on a 13 mini, an iPhone 14 and an SE, Chrome on a Redmi. */
+const SIDEWAYS = [[712, 325], [667, 375], [856, 283], [750, 340]];
+
+for (const lang of ['my', 'ja', 'en']) {
+  test(`arrival card ${lang} in a phone's browser, upright: nothing over Explore, and a tap opens Jezero`, async () => {
+    const { page, context, errors } = await open(`lang=${lang}`, { viewport: { width: 390, height: 664 }, hasTouch: true });
+    try {
+      await launch(page); await flyAndLand(page);
+      await page.waitForFunction(() => window.__app.journey.phase === 'arrived' && !document.querySelector('#journey-arrival').hidden);
+      for (const [width, height] of UPRIGHT) {
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(450); // the card finds its place again every 200 ms
+        assert.deepEqual(await outOfReach(page), [], `${width}x${height}`);
+        const card = await rect(page, '#journey-arrival'), panel = await rect(page, '#base-panel');
+        assert.ok(panel && !overlaps(card, panel), `${width}x${height}: the folded panel stays in view, clear of the card ${JSON.stringify({ card, panel })}`);
+      }
+      await page.locator('#journey-explore').tap();
+      await page.waitForFunction(() => window.__app.mission.horizon !== null && document.querySelector('#journey-arrival').hidden);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+}
+
+test('arrival card after a return trip, sideways in a phone\'s browser: Explore, Passport and postcard in reach', async () => {
+  const { page, context, errors } = await open('lang=my&base=jezero', { viewport: { width: 750, height: 340 }, hasTouch: true });
+  try {
+    await page.waitForFunction(() => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === 'jezero');
+    await page.evaluate(() => { window.__app.bus.emit({ type: 'chooseDestination', baseId: 'cape' }); window.__app.bus.emit({ type: 'launch' }); });
+    await page.waitForFunction(() => window.__app.modes.mode === 'travel' && window.__app.mission.trip);
+    await page.evaluate(() => { const t = window.__app.mission.trip; t.elapsed = t.seconds - 0.01; });
+    await page.waitForFunction(() => window.__app.modes.mode === 'docking');
+    await page.evaluate(() => window.__app.bus.emit({ type: 'select' }));
+    await page.waitForFunction(() => window.__app.journey.phase === 'arrived' && !document.querySelector('#journey-arrival').hidden);
+    assert.deepEqual(await page.locator('#journey-arrival button:visible').evaluateAll((all) => all.map((b) => b.id)), ['journey-explore', 'journey-view-passport', 'journey-open-postcard']);
+    for (const [width, height] of SIDEWAYS) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(450);
+      assert.deepEqual(await outOfReach(page), [], `${width}x${height}`);
+    }
+    // With the camera housing at the side: Safari on an iPhone 14, whose page is as wide as the screen.
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: 47, right: 47, bottom: 21 } });
+    await page.setViewportSize({ width: 844, height: 340 });
+    await page.waitForTimeout(450);
+    assert.deepEqual(await outOfReach(page), [], '844x340 with the notch');
+    const card = await rect(page, '#journey-arrival');
+    assert.ok(card.left >= 47 && card.right <= 844 - 47 && card.bottom <= 340 - 21, `the card beside the notch ${JSON.stringify(card)}`);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('Tanegashima on the ground, upright in a phone\'s browser: the mission HUD does not hide the panel\'s title', async () => {
+  const { page, context, errors } = await open('lang=my&site=ground&base=tanegashima', { viewport: { width: 390, height: 664 }, hasTouch: true });
+  try {
+    await page.waitForFunction(() => document.body.classList.contains('local-spaceport-view') && document.querySelector('#base-title')?.getClientRects().length);
+    await page.waitForTimeout(800); // the panel settles
+    assert.equal(await page.evaluate(() => {
+      document.querySelector('#mission-hud').style.pointerEvents = 'auto'; // the HUD lets taps through: ask what is seen, not what is tapped
+      const r = document.querySelector('#base-title').getBoundingClientRect();
+      return document.elementFromPoint(r.left + 6, r.top + r.height / 2)?.closest('#base-panel, #mission-hud')?.id;
+    }), 'base-panel');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});

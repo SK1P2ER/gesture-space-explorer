@@ -27,11 +27,10 @@ Journeys from Tanegashima, things to do at each base, a way to turn the camera o
 
 ### Changed
 
-- Photo and Passport now open from Settings. Keyboard focus returns to Settings when you dismiss the Passport.
-- Hand control waits for a tap after reload or history navigation. Turning the camera off also persists across same-tab visits to the app.
-- Short landscape screens keep planet cards dismissible and give Burmese route labels and Launch Preview controls more space. The webcam stays above the ground scene.
-- Moving three fingers during the base countdown no longer selects another destination.
-
+- **Photo and Passport** now open from Settings. Keyboard focus returns to Settings when you dismiss the Passport.
+- **Hand control waits for a tap** after reload or history navigation. Turning the camera off also persists across same-tab visits to the app.
+- **Short landscape screens** keep planet cards dismissible and give Burmese route labels and Launch Preview controls more space. The webcam stays above the ground scene.
+- **Moving three fingers** during the base countdown no longer selects another destination.
 - **Japanese is the first language** on a first visit, and the language the visitor picks is remembered on the device. Until now the app always opened in English.
 - **Burmese is drawn with a self-hosted Noto Sans Myanmar** (one variable font file), so it lays out the same on every platform; postcards load it before drawing. Fonts are cached for a year: a new version of a font gets a new file name.
 - The ☰ menu is a **Settings** drawer, grouped into scene and display settings and tools and information.

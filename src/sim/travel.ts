@@ -67,8 +67,9 @@ export function arcClearsBody(arc: Arc, body: FlightBody): boolean {
 /**
  * Radial liftoff and descent, with a smooth sideways bypass when a solid body
  * obstructs the transfer. Bodies and pad positions must use the same world frame.
+ * `keep`: the bypass of the frame before. Looking for one takes ten times as long as checking that one still clears.
  */
-export function arcBetween(start: V3, startNormal: V3, end: V3, endNormal: V3, bodies: FlightBody[] = [], side?: V3): Arc {
+export function arcBetween(start: V3, startNormal: V3, end: V3, endNormal: V3, bodies: FlightBody[] = [], side?: V3, keep?: V3): Arc {
   const d = dist(start, end);
   for (const body of bodies) {
     if (dist(start, body.center) < body.radius || dist(end, body.center) < body.radius) {
@@ -76,7 +77,8 @@ export function arcBetween(start: V3, startNormal: V3, end: V3, endNormal: V3, b
     }
   }
   const out = d * 0.35;
-  const arc: Arc = { p0: start, p1: add(start, startNormal, out), p2: add(end, endNormal, out), p3: end };
+  const arc: Arc = { p0: start, p1: add(start, startNormal, out), p2: add(end, endNormal, out), p3: end, lift: keep };
+  if (keep && bodies.length && bodies.every(body => arcClearsBody(arc, body))) return arc;
   const fitLift = (direction: V3) => {
     const clears = (height: number) => {
       arc.lift = direction.map(v => v * height) as V3;
@@ -93,7 +95,8 @@ export function arcBetween(start: V3, startNormal: V3, end: V3, endNormal: V3, b
           if (clears(mid)) high = mid;
           else low = mid;
         }
-        clears(high);
+        // One percent of slack: the bodies move on, and this height should still do in the next frames.
+        if (!clears(high * 1.01)) clears(high);
         return true;
       }
       low = high;

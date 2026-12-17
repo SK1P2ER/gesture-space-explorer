@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Build } from '../src/app/build';
 import { createIntentHandler, type HandlerDeps } from '../src/app/intentHandler';
-import { Mission, type MissionDeps } from '../src/app/mission';
+import { APPROACH_HEIGHT, Mission, type MissionDeps } from '../src/app/mission';
 import { modeForFocus, ModeMachine } from '../src/app/modes';
 import { createState } from '../src/app/state';
 import { config } from '../src/config';
@@ -267,6 +267,29 @@ describe('authored Earth launch handoff', () => {
     const { mission, modes } = launch({ presentLaunch, reducedMotion: () => reason === 'reduced motion' }, reason === 'another world' ? 'mars' : 'earth');
     expect(presentLaunch).not.toHaveBeenCalled(); expect(modes.mode).toBe('travel');
     expect(mission.presentingLaunch).toBe(false);
+  });
+
+  it.each(['jezero', 'tranquility'])('flies from %s to Tanegashima wherever the Moon stands, also right over the pad', (from) => {
+    // The Moon (radius 0.61) passes 0.39 above the approach point: on some days it covers that point for an hour or two.
+    // An exception there comes back in every frame, and the whole app stands still.
+    const { mission, rig, modes, scene, bus } = setup('mars');
+    const worlds = scene.children.filter((node) => node instanceof THREE.Group);
+    worlds.forEach((node, index) => { node.position.x = index * 100; }); scene.updateMatrixWorld(true);
+    const moon = worlds[BASES.findIndex((base) => base.id === 'tranquility')], earth = worlds[BASES.findIndex((base) => base.id === 'cape')];
+    mission.enter(from); bus.emit({ type: 'chooseDestination', baseId: 'cape' }); bus.emit({ type: 'launch' });
+    for (let i = 0; i < 4 && modes.mode !== 'travel'; i++) mission.update(1, rig.camera);
+    expect(modes.mode).toBe('travel'); expect(mission.trip!.to.base.id).toBe('cape');
+    const pad = padFrame(mission.trip!.to), axis = new THREE.Vector3(0, 1, 0).cross(pad.normal).normalize();
+    const height = pad.center.distanceTo(earth.position) + pad.size * APPROACH_HEIGHT + 0.39;
+    for (let tilt = 0; tilt <= 40; tilt += 2) for (let turn = 0; turn < 360; turn += 45) {
+      const toMoon = pad.normal.clone().applyAxisAngle(axis, tilt * Math.PI / 180).applyAxisAngle(pad.normal, turn * Math.PI / 180);
+      moon.position.copy(earth.position).addScaledVector(toMoon, height); scene.updateMatrixWorld(true);
+      mission.trip!.elapsed = mission.trip!.seconds / 2;
+      expect(() => mission.update(0.016, rig.camera), `the Moon ${tilt} degrees from the zenith, turned by ${turn}`).not.toThrow();
+      expect(rig.camera.position.toArray().every(Number.isFinite)).toBe(true);
+    }
+    mission.trip!.elapsed = mission.trip!.seconds; mission.update(0, rig.camera);
+    expect(modes.mode).toBe('docking'); expect(mission.base?.base.id).toBe('cape');
   });
 
   it.each([false,true])('Japan arrival enters normal docking directly (auto-land: %s)',autoLand=>{
