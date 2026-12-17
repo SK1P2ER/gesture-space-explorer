@@ -328,7 +328,7 @@ const outOfReach = (page) => page.evaluate(() => {
 /** A browser leaves far less than the screen: Safari on an iPhone 14, a 13 mini and an iPhone 17, Chrome on a Galaxy S8. */
 const UPRIGHT = [[375, 629], [402, 681], [360, 740], [390, 664]];
 /** The same held sideways: Safari on a 13 mini, an iPhone 14 and an SE, Chrome on a Redmi. */
-const SIDEWAYS = [[712, 325], [667, 375], [856, 283], [750, 340]];
+const SIDEWAYS = [[712, 325], [667, 375], [856, 283], [750, 340], [640, 304]];
 
 for (const lang of ['my', 'ja', 'en']) {
   test(`arrival card ${lang} in a phone's browser, upright: nothing over Explore, and a tap opens Jezero`, async () => {
@@ -350,21 +350,80 @@ for (const lang of ['my', 'ja', 'en']) {
   });
 }
 
+async function returnToTanegashima(page) {
+  await page.waitForFunction(() => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === 'jezero');
+  await page.evaluate(() => { window.__app.bus.emit({ type: 'chooseDestination', baseId: 'cape' }); window.__app.bus.emit({ type: 'launch' }); });
+  await page.waitForFunction(() => window.__app.modes.mode === 'travel' && window.__app.mission.trip);
+  await page.evaluate(() => { const t = window.__app.mission.trip; t.elapsed = t.seconds - 0.01; });
+  await page.waitForFunction(() => window.__app.modes.mode === 'docking');
+  await page.evaluate(() => window.__app.bus.emit({ type: 'select' }));
+  await page.waitForFunction(() => window.__app.journey.phase === 'arrived' && !document.querySelector('#journey-arrival').hidden);
+}
+
+test('Tanegashima return: opening the phone sheet hides the arrival card until folded', async () => {
+  const { page, context, errors } = await open('lang=en&base=jezero&date=2026-12-21T12:30Z', { viewport: { width: 390, height: 664 }, hasTouch: true });
+  try {
+    await returnToTanegashima(page);
+    const card = page.locator('#journey-arrival'), handle = page.locator('#base-panel .base-sheet-handle');
+    const checkFolded = async () => {
+      const panel = await rect(page, '#base-panel'), close = await rect(page, '#base-panel > .close');
+      assert.ok(!overlaps(panel, await rect(page, '#journey-arrival')), 'card clears the folded panel');
+      assert.ok(close.top >= panel.top && close.bottom <= panel.bottom, 'close button fits inside the panel');
+      assert.equal(await handle.getAttribute('aria-expanded'), 'false');
+    };
+    await card.waitFor({ state: 'visible' });
+    await checkFolded();
+    await handle.tap();
+    await card.waitFor({ state: 'hidden', timeout: 5000 });
+    assert.equal(await handle.getAttribute('aria-expanded'), 'true');
+    // A locator tap may scroll the sheet past an obstruction. Check the actual touch targets first.
+    const tabs = await page.locator('#base-panel .base-tab').evaluateAll((buttons) => buttons.map((button) => {
+      const r = button.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return { id: button.id, x, y, hit: button.contains(document.elementFromPoint(x, y)) };
+    }));
+    assert.deepEqual(tabs.filter((tab) => tab.hit).map((tab) => tab.id), ['base-tab-overview', 'base-tab-travel']);
+    const travel = tabs.find((tab) => tab.id === 'base-tab-travel');
+    await page.touchscreen.tap(travel.x, travel.y);
+    await page.locator('#base-tab-travel[aria-selected="true"]').waitFor({ timeout: 5000 });
+    assert.equal(await card.isVisible(), false);
+    await handle.tap();
+    await card.waitFor({ state: 'visible', timeout: 5000 });
+    await checkFolded();
+    assert.deepEqual(await outOfReach(page), []);
+    // A keyboard user can toggle the sheet twice without focus jumping to Explore.
+    await handle.focus();
+    await page.keyboard.press('Enter');
+    await card.waitFor({ state: 'hidden', timeout: 5000 });
+    await page.keyboard.press('Enter');
+    await card.waitFor({ state: 'visible', timeout: 5000 });
+    assert.ok(await handle.evaluate((button) => button === document.activeElement));
+    // A desktop panel can coexist with the card. Returning to a phone should fold it again.
+    await page.setViewportSize(DESK);
+    await page.locator('.base-sheet-handle[aria-expanded="true"]').waitFor({ state: 'attached', timeout: 5000 });
+    assert.ok(await card.isVisible());
+    await page.locator('#journey-explore').focus();
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.locator('.base-sheet-handle[aria-expanded="false"]').waitFor({ timeout: 5000 });
+    await card.waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('#journey-view-passport').tap();
+    await page.locator('#passport-panel').waitFor({ state: 'visible', timeout: 5000 });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test('arrival card after a return trip, sideways in a phone\'s browser: Explore, Passport and postcard in reach', async () => {
   const { page, context, errors } = await open('lang=my&base=jezero', { viewport: { width: 750, height: 340 }, hasTouch: true });
   try {
-    await page.waitForFunction(() => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === 'jezero');
-    await page.evaluate(() => { window.__app.bus.emit({ type: 'chooseDestination', baseId: 'cape' }); window.__app.bus.emit({ type: 'launch' }); });
-    await page.waitForFunction(() => window.__app.modes.mode === 'travel' && window.__app.mission.trip);
-    await page.evaluate(() => { const t = window.__app.mission.trip; t.elapsed = t.seconds - 0.01; });
-    await page.waitForFunction(() => window.__app.modes.mode === 'docking');
-    await page.evaluate(() => window.__app.bus.emit({ type: 'select' }));
-    await page.waitForFunction(() => window.__app.journey.phase === 'arrived' && !document.querySelector('#journey-arrival').hidden);
+    await returnToTanegashima(page);
     assert.deepEqual(await page.locator('#journey-arrival button:visible').evaluateAll((all) => all.map((b) => b.id)), ['journey-explore', 'journey-view-passport', 'journey-open-postcard']);
     for (const [width, height] of SIDEWAYS) {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(450);
       assert.deepEqual(await outOfReach(page), [], `${width}x${height}`);
+      const recap = await rect(page, '#journey-arrival');
+      for (const selector of ['#base-panel', '#menu', '#hand-control']) {
+        assert.ok(!overlaps(recap, await rect(page, selector)), `${width}x${height}: card covers ${selector}`);
+      }
     }
     // With the camera housing at the side: Safari on an iPhone 14, whose page is as wide as the screen.
     const cdp = await context.newCDPSession(page);

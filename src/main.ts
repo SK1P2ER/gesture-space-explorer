@@ -375,7 +375,7 @@ function updateJourney(now: number) {
   journeyView.render(phase, state.lang, host, focusFree, now, route ?? undefined, {
     jezero: phase === 'arrived' && route === RETURN_ROUTE ? mission.lastJezeroTrip : null,
     moon: phase === 'arrived' && route === MOON_RETURN_ROUTE ? mission.lastLunarTrip : null,
-    arrivalCovered: pickerFlow.owns(),
+    arrivalCovered: pickerFlow.owns() || basePanel.expandedSheet,
     canPlanMoonReturn: phase === 'arrived' && route === MOON_ROUTE && mission.guidedLunarJourney && canPlanJourney(MOON_RETURN_ROUTE),
   });
 }

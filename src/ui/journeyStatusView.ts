@@ -179,7 +179,8 @@ export class JourneyStatusView {
     if (phaseChanged) this.live.textContent = text; // once per phase change; a language change re-labels silently
     // Try again hides itself and leaves focus on the status; a new failure puts it back on Try again.
     if (phaseChanged && phase === 'failed' && focusFree && (document.activeElement === this.pill || document.activeElement === document.body)) this.retry.focus();
-    if (!this.card.hidden && wasHidden && focusFree) {
+    // Refolding the base sheet restores the card without taking keyboard focus from the handle.
+    if (!this.card.hidden && wasHidden && focusFree && (phaseChanged || !document.activeElement?.closest('#base-panel'))) {
       const action = guidedComplete && !this.passport.hidden ? this.passport : this.explore;
       action.focus({ preventScroll: true });
     }
@@ -229,6 +230,22 @@ export class JourneyStatusView {
     }
     if (el === this.card) {
       const layout = journeyLayout(W, H);
+      // A return recap can be much taller than a first arrival. Keep the sheet handle and
+      // footer accessible, scrolling the recap inside the remaining space if necessary.
+      const sheet = layout !== 'desk' && visible('body.local-spaceport-view #base-panel[data-collapsed="true"]')[0];
+      if (sheet) {
+        const left = 16 + inset('sal');
+        const right = layout === 'land' ? sheet.left - gap : W - 16 - inset('sar');
+        const top = Math.max(12 + inset('sat'), below(left, right));
+        let bottom = layout === 'land' ? H - 12 - inset('sab') : sheet.top - gap;
+        for (const r of visible('footer.hud, #preview')) {
+          if (r.left < right && left < r.right && r.top > top) bottom = Math.min(bottom, r.top - gap);
+        }
+        el.style.maxHeight = `${Math.max(56, bottom - top)}px`;
+        const box = across(left, right - left);
+        return done(layout === 'land' ? top : Math.max(top, bottom - box.height));
+      }
+      el.style.maxHeight = '';
       if (layout === 'land') {
         const right = W - 16 - inset('sar'), width = Math.min(380, W / 2 - 24), left = right - width;
         const box = across(left, width), top = below(left, right);
