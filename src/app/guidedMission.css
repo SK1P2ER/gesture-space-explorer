@@ -28,8 +28,18 @@ body.guided-active #mission-overlay.is-landing .landing-heading{font-size:.85rem
 body.guided-active #mission-overlay.is-landing .landing-alignment{font-size:.75rem;margin:5px 0}
 @media(max-width:640px){
   #guided-mission{font-size:12px;gap:4px}
-  body.guided-mode header.hud.top{max-width:calc(100vw - 150px);padding:8px 10px}
+  body.guided-mode{--guided-notice-space:150px}
+  body.guided-mode header.hud.top{max-width:calc(100vw - var(--guided-notice-space));padding:8px 10px}
   body.guided-active #mission-overlay.is-landing .mission-actions{width:auto;max-height:36dvh;overflow-y:auto}
+}
+/* The guided header stays visible in flight. Centre the notice in the strip
+   to its right, allowing for the header's 12px left inset and 8px gaps. */
+@media(max-width:640px) and (min-height:501px){
+  body.guided-mode.mission-active:has(#mission-overlay.is-flight:not([hidden])) #gesture-flash{
+    left:calc(100% - (var(--guided-notice-space) - 12px) / 2);
+    width:max-content;max-width:calc(var(--guided-notice-space) - 28px);
+    padding-inline:10px;overflow-wrap:anywhere;
+  }
 }
 @media(max-height:500px){
   body.guided-mode header.hud.top{max-width:42vw;max-height:65dvh}

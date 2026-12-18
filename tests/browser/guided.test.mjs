@@ -41,6 +41,14 @@ for(const lang of ['en','ja','my'])for(const width of [360,390,430])test(`prefli
  await page.evaluate(()=>{const g=window.__app.guided;for(let t=0;t<1500;t+=100)g.observe(t,{thumbsUp:true,pose:'fist'});});
  assert.equal(await page.evaluate(()=>window.__app.guided.session.stage),'outbound');
  await page.waitForFunction(()=>window.__app.modes.mode==='travel');
+ // Measure while the short launch notice is still visible, before taking the screenshot.
+ const notice = await page.evaluate(() => {
+   const header = document.querySelector('header.hud.top').getBoundingClientRect();
+   const flash = document.querySelector('#gesture-flash').getBoundingClientRect();
+   return { gap: flash.left - header.right, width: flash.width, right: flash.right };
+ });
+ assert.ok(notice.width > 0 && notice.gap >= 0 && notice.right <= width,
+   `launch notice must fit beside the guided header: ${JSON.stringify(notice)}`);
  await page.screenshot({path:`${artifacts}/${lang}-${width}-travel.png`});
  assert.equal(await page.locator('#guided-mission').isVisible(),true);
  const gap=await page.evaluate(()=>{const h=document.querySelector('header.hud').getBoundingClientRect(),m=document.querySelector('#mission-hud').getBoundingClientRect();return m.top-h.bottom;});
