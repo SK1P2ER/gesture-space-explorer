@@ -104,7 +104,7 @@ export class JourneyStatusView {
       this.resize = new ResizeObserver(() => this.measure());
       this.resize.observe(this.pill); this.resize.observe(this.card);
     }
-    addEventListener('resize', this.measure);
+    addEventListener('resize', this.reflow);
   }
 
   /**
@@ -186,7 +186,22 @@ export class JourneyStatusView {
     }
     if (!arrived && document.activeElement === this.explore) (document.activeElement as HTMLElement).blur();
     this.place(now);
+    if (wasHidden && !this.card.hidden) this.card.scrollTop = 0;
   }
+
+  // The browser bars can switch the action row from below the heading to
+  // above it without rotating. Preserve a reader's scroll on other resizes.
+  private actionsFirst = innerWidth > innerHeight && innerHeight <= 270;
+
+  // Reposition immediately on rotation. The old portrait top may be outside the
+  // new viewport, especially while the renderer is suspended or resizing.
+  private readonly reflow = () => {
+    const rotated = !this.card.hidden && document.body.dataset.journeyLayout !== journeyLayout(innerWidth, innerHeight);
+    const actionsFirst = innerWidth > innerHeight && innerHeight <= 270;
+    this.place(performance.now());
+    if (rotated || actionsFirst !== this.actionsFirst) this.card.scrollTop = 0;
+    this.actionsFirst = actionsFirst;
+  };
 
   private placedAt = 0;
   /**
@@ -287,7 +302,7 @@ export class JourneyStatusView {
 
   dispose() {
     this.resize?.disconnect();
-    removeEventListener('resize', this.measure);
+    removeEventListener('resize', this.reflow);
     this.pill.remove(); this.card.remove(); this.live.remove();
     document.body.classList.remove('journey-on');
     document.documentElement.style.removeProperty('--journey-bottom');

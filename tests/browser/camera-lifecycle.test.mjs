@@ -503,6 +503,60 @@ lifecycle('permission denied: hiding changes nothing, and asking again is safe',
   assert.deepEqual([again.streams, again.live, again.status], [0, 0, 'keyboard']);
 });
 
+for (const readOnly of [false, true]) {
+  lifecycle(`mobile photo Save then same-tab navigation keeps camera off (session storage ${readOnly ? 'read-only' : 'normal'})`, {}, async (b) => {
+    const app = await openApp(b, '/?lang=en', { phone: { width: 392, height: 728 } });
+    await app.tracking();
+    // Model quota exhaustion after startup. Reads still succeed, including on the next page.
+    if (readOnly) {
+      function exhaust() {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (this === sessionStorage && key.startsWith('gse.')) throw new DOMException('Full', 'QuotaExceededError');
+          set.call(this, key, value);
+        };
+      }
+      await app.evaluate(exhaust);
+      await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${exhaust})()` }, app.sid);
+    }
+    const wake = async (sel) => {
+      await app.key('Shift', 'ShiftLeft', 16);
+      await app.until(s => window.__camera.point(s)?.ok, sel, sel);
+    };
+    await wake('#camera-off');
+    await app.touch('#camera-off');
+    await offByUser(app, 1, 'before photo');
+    await b.send('Browser.setDownloadBehavior', { behavior: 'deny' });
+    await app.evaluate(() => {
+      // Force the mobile Save route on desktop Chromium, and intercept the PNG before disk I/O.
+      Object.defineProperty(navigator, 'canShare', { value: () => true });
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.href.startsWith('blob:')) window.__camera.saved = this.download;
+        click.call(this);
+      };
+    });
+    await wake('#menu');
+    await app.touch('#menu');
+    await app.until(() => window.__camera.point('#photo')?.ok, null, 'photo action');
+    await app.touch('#photo');
+    await app.until(() => window.__camera.point('#photo-toast .save')?.ok, null, 'Save photo');
+    await app.touch('#photo-toast .save');
+    await app.until(() => window.__camera.saved?.endsWith('.png'), null, 'photo download');
+    assert.equal((await app.state()).calls, 1);
+    const origin = await app.evaluate(() => performance.timeOrigin);
+    await app.goto('/?base=cape&lang=my');
+    await app.until(old => performance.timeOrigin !== old &&
+      ['tracking', 'keyboard'].includes(document.querySelector('#status')?.dataset.kind), origin, 'new document');
+    const state = await app.state();
+    assert.equal(state.calls, 0, 'no automatic camera request after Save and navigation');
+    off(state, 'same tab');
+    await wake('#hand-control');
+    await app.touch('#hand-control');
+    await restartedOnce(app, 1, 'manual restart');
+  });
+}
+
 // A history traversal can rebuild the page without restoring the old JS heap.
 // Force that path separately from the persisted pageshow test below.
 for (const navigation of ['reload', 'back_forward', 'navigate']) {
@@ -753,6 +807,21 @@ for (const [lang, portrait, landscape] of [
     await rotate(landscape);
     await restartedOnce(app, 1, 'after rotation');
     await check(landscape, true, 'landscape');
+    if (lang === 'my') {
+      // The Redmi loses another 57px with Chrome's browser bars open.
+      const short = { width: 856, height: 226 };
+      await rotate(short);
+      await check(short, true, 'short');
+      const handle = '#base-panel .base-sheet-handle';
+      if (await app.evaluate(s => document.querySelector(s).getAttribute('aria-expanded') === 'false', handle))
+        await app.touch(handle);
+      await app.until(() => ['#base-tab-overview', '#base-tab-travel', '#base-panel > .close'].every(
+        s => window.__camera.point(s)?.ok), null, 'short landscape base controls');
+      await app.touch('#base-tab-travel');
+      await app.until(() => document.querySelector('#base-tab-travel').getAttribute('aria-selected') === 'true', null, 'Travel opened');
+      await check(short, true, 'short-travel');
+      await rotate(landscape);
+    }
     await app.hide();
     await app.show();
     await app.keyboard();

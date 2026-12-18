@@ -870,7 +870,13 @@ const navigation = performance.getEntriesByType('navigation')[0] as PerformanceN
 // Remember only explicit opt-out for this tab, never permission to start.
 const cameraOffKey = 'gse.cameraOff';
 function cameraOffInTab(): boolean {
-  try { return sessionStorage.getItem(cameraOffKey) === '1'; }
+  try {
+    if (sessionStorage.getItem(cameraOffKey) === '1') return true;
+    // A full store can still return null after losing an OFF write. Require a
+    // working write path before auto-start, reserving the byte for a later OFF.
+    sessionStorage.setItem(cameraOffKey, '0');
+    return false;
+  }
   catch { return true; }
 }
 const autoCamera = !cameraOffInTab() && allowCameraAtBoot(navigation?.type, 'wasDiscarded' in document && document.wasDiscarded === true);
@@ -892,7 +898,7 @@ bus.on((intent) => {
   const accepted = !shell?.isOpen && !['loading', 'tracking'].includes(state.status.kind);
   cameraEvents.emit({ type: 'restart-requested', accepted }); // for the debug diagnostics only
   if (accepted) {
-    try { sessionStorage.removeItem(cameraOffKey); } catch { /* manual activation still works */ }
+    try { sessionStorage.setItem(cameraOffKey, '0'); } catch { /* manual activation still works */ }
     handControl.turnOn();
   }
 });

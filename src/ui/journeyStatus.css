@@ -96,6 +96,13 @@ body[data-journey='arrived'] #base-panel .base-tabs { margin: 12px 0; }
   body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > .journey-explore { word-break: keep-all; }
   body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > .chip:not([hidden]) { flex-grow: 99; max-width: max-content; padding-inline: 8px; text-align: center; }
 }
+/* With browser controls visible, a short phone can have room for just one row.
+   Lead with the actions and let the trip details scroll underneath. */
+@media (orientation: landscape) and (max-height: 270px) {
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > button { order: -1; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival .journey-arrived { position: static; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival h2 { padding-inline-end: 0; }
+}
 /* Upright phones too low for the card above the folded panel (every iPhone in Safari, 360x740): the card already names
    the base, so the mission HUD steps aside and the folded panel keeps its handle and its actions, as in landscape. */
 @media (max-width: 640px) and (min-height: 501px) and (max-height: 800px) {
@@ -106,6 +113,8 @@ body[data-journey='arrived'] #base-panel .base-tabs { margin: 12px 0; }
 }
 /* A folded panel stays below the arrival buttons. Expanding the sheet hides the card. */
 body[data-journey='arrived'] #base-panel[data-collapsed='true'] { z-index: 6; }
+/* The projected vehicle label can cross the card or sheet when the phone turns. */
+body[data-journey='arrived'] .active-vehicle-label { z-index: 5; }
 /* Folded from the Travel tab the panel has no actions left: it stays high enough for its × (Tanegashima has its own row below). */
 body:not(.local-spaceport-view)[data-journey='arrived'] #base-panel[data-collapsed='true'] { min-height: 66px; }
 /* On phones the card stands where the picker's "Choose a destination" button goes, and its edge stuck out from behind the
@@ -169,6 +178,21 @@ body.journey-on #mission-overlay:not(.horizon) { top: max(16%, calc(var(--journe
   }
   body[data-journey='arrived']:not(.mission-active):has(#preview.tucked:not([hidden])) #gesture-flash {
     right: calc(58px + var(--sar, 0px)); max-width: calc(50vw - 60px - var(--sar, 0px));
+  }
+}
+/* On short phones the sheet occupies the right side all the way down.
+   Use the gap beside Settings, or above the picker while the sheet is open. */
+@media (min-width: 641px) and (max-height: 320px) {
+  body.local-spaceport-view[data-journey='arrived']:not(.mission-active) #gesture-flash {
+    right: calc(min(340px, 43vw) + 24px + var(--sar));
+    max-width: calc(100vw - min(340px, 43vw) - 170px - var(--sal) - var(--sar));
+    bottom: calc(14px + var(--sab));
+    font-size: .78rem; line-height: 1.6;
+    padding: 2px 10px;
+    border-radius: 12px;
+  }
+  body.local-spaceport-view[data-journey='arrived']:not(.mission-active):has(#base-panel[data-collapsed='false']) #gesture-flash {
+    bottom: calc(76px + var(--sab));
   }
 }
 @keyframes journey-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }

@@ -508,3 +508,64 @@ test('Tanegashima on the ground, upright in a phone\'s browser: the mission HUD 
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
+
+test('Redmi return: Burmese arrival survives rotation and Travel stays tappable with browser bars', async () => {
+  const portrait = { width: 392, height: 728 };
+  const { page, context, errors } = await open('lang=my&base=jezero&date=2026-12-21T12:30Z', { viewport: portrait, hasTouch: true });
+  try {
+    await page.locator('#plan-tanegashima-return').evaluate((button) => button.click());
+    await page.locator('.picker-card[data-screen="select"]').waitFor();
+    await page.locator('#destination-picker .picker-back').tap();
+    await page.locator('.picker-card[data-screen="select"]').waitFor({ state: 'hidden' });
+    await returnToTanegashima(page);
+    const handle = page.locator('#base-panel .base-sheet-handle');
+    const card = page.locator('#journey-arrival');
+    const shot = async (name) => { if (SHOTS) await page.screenshot({ path: SHOTS + '/redmi-' + name + '.png' }); };
+    const checkCard = async () => {
+      await card.waitFor({ timeout: 5000 });
+      assert.equal(await card.locator('button:visible').count(), 3);
+      assert.equal(await card.evaluate(el => el.scrollTop), 0, 'actions visible before scrolling');
+      assert.deepEqual(await cutOff(page), []);
+      assert.deepEqual(await outOfReach(page), []);
+    };
+    await page.waitForTimeout(500);
+    await checkCard();
+    await handle.tap();
+    await page.locator('#base-tab-travel').tap();
+    await handle.tap();
+    await checkCard();
+    await page.setViewportSize({ width: 856, height: 283 });
+    await page.waitForTimeout(500);
+    await checkCard();
+    await card.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.setViewportSize({ width: 856, height: 226 });
+    await page.waitForTimeout(700);
+    await shot('arrival');
+    await checkCard();
+    assert.ok(!overlaps(await rect(page, '#journey-arrival'), await rect(page, '#base-panel')));
+    await handle.tap({ timeout: 5000 });
+    await page.waitForTimeout(500);
+    await shot('sheet');
+    const tabs = await page.locator('#base-panel .base-tab').evaluateAll((buttons) => buttons.map((b) => {
+      const r = b.getBoundingClientRect();
+      return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }));
+    assert.deepEqual(tabs, [true, true]);
+    assert.ok(await page.locator('#picker-open').isVisible());
+    assert.equal(await card.isVisible(), false);
+    assert.ok(!overlaps(await rect(page, '#menu'), await rect(page, '#picker-open')));
+    await page.locator('#base-tab-overview').tap({ timeout: 5000 });
+    await page.locator('#base-tab-overview[aria-selected="true"]').waitFor({ timeout: 5000 });
+    await page.locator('#base-tab-travel').tap({ timeout: 5000 });
+    await page.locator('#base-tab-travel[aria-selected="true"]').waitFor({ timeout: 5000 });
+    await handle.tap();
+    await checkCard();
+    await page.setViewportSize(portrait);
+    await page.waitForTimeout(600);
+    await checkCard();
+    await shot('portrait');
+    await page.locator('#journey-view-passport').tap();
+    await page.locator('#passport-panel').waitFor({ timeout: 5000 });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
