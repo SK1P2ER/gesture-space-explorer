@@ -374,6 +374,36 @@ test('Turn on hand control retries the camera without a reload', async () => {
   assert.match(await page.locator('#status').getAttribute('title'), /Camera permission denied/);
 });
 
+test('planet card scrolls by touch after rotation and opens Tanegashima', async () => {
+  await open({ path: '/?body=earth&lang=my', phone: true, viewport: { width: 393, height: 710 } });
+  await statusKind('keyboard');
+  await sceneFocus();
+  await page.keyboard.press('Enter');
+  const visit = page.locator('#info .visit-base');
+  await visit.waitFor();
+  await page.setViewportSize({ width: 852, height: 292 });
+  await frames(4);
+  const card = page.locator('#info');
+  const box = await card.boundingBox();
+  const x = box.x + 48, y = box.y + box.height * 0.78;
+  // A locator tap alone scrolls automatically, masking swipes lost to the scene.
+  assert.ok(await card.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), { x, y }));
+  const session = await page.context().newCDPSession(page);
+  const swipe = (type, offset) => session.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: y - offset }],
+  });
+  await swipe('touchStart', 0);
+  for (let dy = 12; dy < y - 8; dy += 12) await swipe('touchMove', dy);
+  await swipe('touchEnd', 0);
+  await page.waitForFunction(() => {
+    const b = document.querySelector('#info .visit-base');
+    const r = b.getBoundingClientRect();
+    return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  }, null, { timeout: 5000 });
+  await visit.tap();
+  await page.locator('#base-panel').waitFor({ state: 'visible', timeout: 15000 });
+});
+
 test('planet card closes by touch in landscape without activating Clean view', async () => {
   await open({ path: '/?body=mars', phone: true, viewport: { width: 844, height: 390 } });
   await statusKind('keyboard');
