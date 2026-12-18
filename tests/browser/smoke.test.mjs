@@ -297,8 +297,31 @@ test('Passport reopens Jezero and Moon records from the previous production buil
   await moonEntry.locator('summary').click();
   await moonEntry.getByRole('button', { name: 'Earth View', exact: true }).click();
   await page.locator('#moon-observation-earth[aria-pressed="true"]').waitFor();
+  await page.waitForTimeout(2200);
   await page.locator('#moon-postcard-create').click();
   await page.locator('#moon-postcard-download[href^="blob:"]').waitFor();
+  const earthPostcard = await page.evaluate(async () => {
+    const res = await fetch(document.querySelector('#moon-postcard-download').getAttribute('href'));
+    const bmp = await createImageBitmap(await res.blob());
+    const c = document.createElement('canvas');
+    c.width = bmp.width; c.height = bmp.height;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(bmp, 0, 0);
+    bmp.close();
+    const sceneH = Math.floor(c.height * 0.72);
+    const { data } = ctx.getImageData(0, 0, c.width, sceneH);
+    let lit = 0, colored = 0;
+    const total = c.width * sceneH;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      if (luma > 25) lit++;
+      if (Math.max(r, g, b) - Math.min(r, g, b) > 20 && luma > 25) colored++;
+    }
+    return { width: c.width, height: c.height, litPct: 100 * lit / total, coloredPct: 100 * colored / total };
+  });
+  assert.equal(earthPostcard.width, 1280);
+  assert.ok(earthPostcard.litPct >= 1.5 && earthPostcard.coloredPct >= 0.5, `Moon Earth View postcard must not be blank: ${JSON.stringify(earthPostcard)}`);
   await page.locator('#moon-postcard .postcard-close').click();
   await page.locator('#moon-explore-back-to-passport').click();
   assert.equal(await moonEntry.getAttribute('open'), '');

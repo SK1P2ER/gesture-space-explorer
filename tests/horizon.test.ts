@@ -6,6 +6,8 @@ import { JEZERO } from '../src/data/baseLayouts/jezero';
 import { keyToIntent } from '../src/input/keyboard';
 import { HORIZON, HorizonSky } from '../src/scene/baseKit/horizon';
 import { Showcase, TRACKER_LIMIT } from '../src/scene/baseKit/showcase';
+import { fadeBody } from '../src/scene/solarSystem';
+import type { BodyNode } from '../src/planets/planet';
 
 const R = 1.574 / 0.28;
 const site = { point: new THREE.Vector3(0, 1, 0), quaternion: new THREE.Quaternion(), scale: 1 / R };
@@ -90,6 +92,36 @@ describe('the horizon sky', () => {
     const parent = new THREE.Group().add(s.group);
     s.dispose();
     expect(parent.children).toHaveLength(0);
+  });
+
+  it('fadeBody fades the moon and its halo without revealing hidden airless sky domes under a base', () => {
+    const anchor = new THREE.Object3D();
+    const tilt = new THREE.Object3D();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    const halo = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.ShaderMaterial());
+    const baseGroup = new THREE.Group();
+    const moonSky = new HorizonSky(() => [0.5, 0.5], 'moon');
+    const dome = moonSky.group.getObjectByName('horizon:sky')!;
+    expect(dome.visible).toBe(false);
+    baseGroup.add(moonSky.group);
+    mesh.add(baseGroup);
+    tilt.add(mesh, halo);
+    anchor.add(tilt);
+    const node = { anchor, tilt, mesh } as unknown as BodyNode;
+
+    fadeBody(node, 1);
+    expect(anchor.visible).toBe(true);
+    expect(halo.visible).toBe(true);
+    expect(dome.visible).toBe(false);
+
+    fadeBody(node, 0.5);
+    expect(anchor.visible).toBe(true);
+    expect(halo.visible).toBe(false);
+    expect(mesh.material.opacity).toBe(0.5);
+
+    fadeBody(node, 0);
+    expect(anchor.visible).toBe(false);
+    moonSky.dispose();
   });
 });
 
