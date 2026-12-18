@@ -100,7 +100,11 @@ body[data-journey='arrived'] #base-panel .base-tabs { margin: 12px 0; }
    Lead with the actions and let the trip details scroll underneath. */
 @media (orientation: landscape) and (max-height: 270px) {
   body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > button { order: -1; }
+  /* Break after the actions, then fit badge, place and planet on one line before
+     the scrollable trip recap. Keep the previous wrapping on narrower phones. */
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival::before { content: ''; flex: 0 0 100%; }
   body.local-spaceport-view[data-journey-layout='land'] #journey-arrival .journey-arrived { position: static; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > :is(#journey-arrival-title, #journey-arrival-planet) { flex-basis: auto; }
   body.local-spaceport-view[data-journey-layout='land'] #journey-arrival h2 { padding-inline-end: 0; }
 }
 /* Upright phones too low for the card above the folded panel (every iPhone in Safari, 360x740): the card already names

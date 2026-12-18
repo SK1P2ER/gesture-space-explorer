@@ -63,6 +63,22 @@ async function newPage(viewport, lang) {
   return { context, page, problems };
 }
 
+test('phone weight input stays at least 16px on focus', async () => {
+  const { context, page, problems } = await newPage('phone', 'my');
+  try {
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.goto(`${baseURL}/?lang=my`);
+    await page.locator('#status[data-kind="keyboard"]').waitFor({ state: 'attached' });
+    await page.locator('#menu').tap();
+    await page.locator('#weight').tap();
+    const input = page.locator('#weight-panel input');
+    await input.tap();
+    const size = await input.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+    assert.ok(size >= 16, `weight input is ${size}px, risking Safari focus zoom`);
+    assert.deepEqual(problems, [], 'page errors');
+  } finally { await context.close(); }
+});
+
 /** Visible [data-ui] elements (and text inside them) that overflow their box or leave the viewport sideways. */
 const overflow = page => page.evaluate(() => {
   const found = [], width = innerWidth;

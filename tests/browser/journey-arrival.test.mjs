@@ -542,6 +542,18 @@ test('Redmi return: Burmese arrival survives rotation and Travel stays tappable 
     await page.waitForTimeout(700);
     await shot('arrival');
     await checkCard();
+    const bounds = await rect(page, '#journey-arrival');
+    const labels = ['.journey-arrived', '#journey-arrival-title', '#journey-arrival-planet'];
+    for (const selector of labels) {
+      const label = await rect(page, selector);
+      assert.ok(label.top >= bounds.top && label.bottom <= bounds.bottom && label.left >= bounds.left && label.right <= bounds.right,
+        `${selector} fully visible without scrolling ${JSON.stringify({ label, bounds })}`);
+    }
+    // The longer trip recap may scroll, but its final line must remain reachable.
+    await card.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    const recap = await rect(page, '#journey-recap');
+    assert.ok(recap.bottom > bounds.top && recap.bottom <= bounds.bottom, 'can read the end of the recap');
+    await card.evaluate(el => { el.scrollTop = 0; });
     assert.ok(!overlaps(await rect(page, '#journey-arrival'), await rect(page, '#base-panel')));
     await handle.tap({ timeout: 5000 });
     await page.waitForTimeout(500);

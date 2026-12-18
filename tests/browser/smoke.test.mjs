@@ -734,6 +734,40 @@ test('photo: touch still saves a PNG without AudioContext', async () => {
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
 });
 
+test('photo: denied Share lets the user save the same PNG without taking another photo', async () => {
+  await open({
+    phone: true,
+    viewport: { width: 390, height: 664 },
+    setup: p => p.addInitScript(() => {
+      Object.defineProperties(navigator, {
+        canShare: { value: () => true },
+        share: { value: async ({ files }) => {
+          window.__deniedPhoto = files[0];
+          throw new DOMException('Sharing denied', 'NotAllowedError');
+        } },
+      });
+    }),
+  });
+  await statusKind('keyboard');
+  const downloads = [];
+  page.on('download', file => downloads.push(file));
+  await page.locator('#menu').tap();
+  await page.locator('#footer-menu #photo').tap();
+  await page.locator('#photo-toast .share').tap();
+  await page.waitForFunction(() => !!window.__deniedPhoto);
+  const save = page.locator('#photo-toast .save');
+  await save.waitFor({ state: 'visible', timeout: 4000 });
+  assert.equal(downloads.length, 0);
+  const received = page.waitForEvent('download');
+  await save.tap();
+  const file = await received;
+  const png = await readFile(await file.path());
+  assert.equal(file.suggestedFilename(), await page.evaluate(() => window.__deniedPhoto.name));
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(png.length, await page.evaluate(() => window.__deniedPhoto.size));
+  assert.equal(downloads.length, 1);
+});
+
 test('phone: the base panel is readable and the footer menu reaches Quality', async () => {
   await open({ path: '/?base=jezero', phone: true, viewport: { width: 390, height: 844 } });
   await statusKind('keyboard');
