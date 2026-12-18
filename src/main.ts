@@ -1302,6 +1302,7 @@ renderer.setAnimationLoop((now) => {
   const cinematicAvailable = FLAGS.has('cinematic') && modes.mode === 'baseView' && mission.base?.base.id === 'jezero';
   const spaceportAvailable = modes.mode === 'baseView' && mission.base?.base.id === 'cape';
   spaceport.render(state.lang, state.quality === 'low', reducedMotion.matches,spaceportAvailable);
+  localSpaceport.setLanguage(state.lang);
   japanViewControls.render(state.lang,localSpaceport.active,localSpaceport.requested,localSpaceport.status,atJapan&&modes.mode==='docking');
   // The base sheet steps aside while the 3D picker is a selection view of its own: Guided's destination step (the
   // sheet's travel buttons do nothing there: Guided owns that choice), or the picker opened from the ground view (the
