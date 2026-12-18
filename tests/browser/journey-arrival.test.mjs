@@ -380,6 +380,37 @@ async function returnToTanegashima(page) {
   await page.waitForFunction(() => window.__app.journey.phase === 'arrived' && !document.querySelector('#journey-arrival').hidden);
 }
 
+test('phone flight keeps the spacecraft clear on both legs and puts Skip at the bottom', async () => {
+  const viewport = { width: 393, height: 710 };
+  for (const leg of ['return', 'outbound']) {
+    const { page, context, errors } = await open('lang=my' + (leg === 'return' ? '&base=jezero' : ''), { viewport, hasTouch: true });
+    try {
+      if (leg === 'outbound') await launch(page);
+      else {
+        await page.waitForFunction(() => window.__app.mission.base?.base.id === 'jezero' && window.__app.modes.mode === 'baseView');
+        await page.evaluate(() => {
+          window.__app.bus.emit({ type: 'chooseDestination', baseId: 'cape' });
+          window.__app.bus.emit({ type: 'launch' });
+        });
+      }
+      const skip = page.locator('#mission-overlay.is-flight .skip');
+      await skip.waitFor({ state: 'visible', timeout: 60000 });
+      await page.waitForFunction(() => window.__app.journey.phase === 'transit');
+      await page.waitForTimeout(500);
+      if (SHOTS) await page.screenshot({ path: SHOTS + '/flight-' + leg + '.png' });
+      assert.equal(await page.locator('#journey-status').isVisible(), false, leg);
+      assert.ok(await page.locator('#journey-live').textContent(), 'keep the phase announcement');
+      const bar = await rect(page, '.flight-card');
+      const flash = await rect(page, '#gesture-flash');
+      if (flash) assert.ok(flash.bottom < viewport.height * .25, JSON.stringify(flash));
+      assert.ok(bar.top > viewport.height * .75 && bar.bottom <= viewport.height, JSON.stringify(bar));
+      await skip.tap({ timeout: 5000 });
+      await skip.waitFor({ state: 'hidden', timeout: 5000 });
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});
+
 test('Tanegashima return: opening the phone sheet hides the arrival card until folded', async () => {
   const { page, context, errors } = await open('lang=en&base=jezero&date=2026-12-21T12:30Z', { viewport: { width: 390, height: 664 }, hasTouch: true });
   try {

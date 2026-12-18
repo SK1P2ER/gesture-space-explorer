@@ -158,6 +158,16 @@ body[data-journey='arrived'][data-journey-layout='phone']:not(.mission-active) #
 }
 body.journey-on #mission-overlay:not(.horizon) { top: max(16%, calc(var(--journey-bottom, 0px) + 8px)); }
 
+/* Use the same bottom flight bar as ordinary trips. Keep the live announcement
+   and show the route again whenever the flight controls are absent. */
+@media (max-width: 640px) {
+  body[data-journey='transit']:has(#mission-overlay.is-flight:not([hidden])) > #journey-status { display: none; }
+  body[data-journey='transit'] #mission-overlay.is-flight { top: auto; }
+  body.mission-active:has(#mission-overlay.is-flight:not([hidden])) #gesture-flash {
+    top: calc(12px + var(--sat, 0px)); bottom: auto;
+  }
+}
+
 @media (max-width: 700px) {
   #journey-status { font-size: .82rem; padding: 6px 12px; }
   #journey-arrival { padding: 12px 14px 14px; }
