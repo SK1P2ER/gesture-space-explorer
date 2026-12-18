@@ -220,16 +220,16 @@ export class JourneyStatusView {
     if (!el) { this.measure(); return; }
     const visible = (q: string) => [...document.querySelectorAll<HTMLElement>(q)].filter((e) => !e.hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden').map((e) => e.getBoundingClientRect());
     const gap = 10, W = innerWidth, H = innerHeight;
-    const above = visible('header.hud.top, #mission-hud, #clean-view, #timebar').filter((r) => r.top < H / 2);
+    const above = visible('header.hud.top, #mission-hud, #clean-view, #timebar, .spaceport-navigation').filter((r) => r.top < H / 2).sort((a, b) => a.top - b.top);
     /** Puts the element's centre between left and left + width; its box. */
     const across = (left: number, width: number) => {
       el.style.left = `${left + width / 2}px`; el.style.maxWidth = `${width}px`;
       if (el === this.card) el.style.width = `${width}px`;
       return el.getBoundingClientRect();
     };
-    const below = (x0: number, x1: number) => {
+    const below = (x0: number, x1: number, height = 0) => {
       let top = 12;
-      for (const r of above) if (r.left < x1 && x0 < r.right) top = Math.max(top, r.bottom + gap);
+      for (const r of above) if (r.left < x1 && x0 < r.right && (!height || top + height + gap > r.top)) top = Math.max(top, r.bottom + gap);
       return top;
     };
     const done = (top: number) => { el.style.top = `${Math.round(top)}px`; this.measure(); };
@@ -285,13 +285,13 @@ export class JourneyStatusView {
       const width = Math.min(el === this.card ? 420 : 460, right - left);
       const box = across(left, right - left), center = left + (right - left) / 2;
       el.style.maxWidth = `${width}px`; if (el === this.card) el.style.width = `${width}px`;
-      const w = Math.min(box.width, width), top = below(center - w / 2, center + w / 2);
-      return { top, bottom: top + el.getBoundingClientRect().height };
+      const w = Math.min(box.width, width), h = el.getBoundingClientRect().height, top = below(center - w / 2, center + w / 2, h);
+      return { top, bottom: top + h };
     };
     let best = fit(start);
     // Short screens (landscape phones): beside the left-hand mission HUD rather than under it, when that sits higher.
     const hud = visible('#mission-hud')[0];
-    if (best.bottom > H * 0.75 && hud) {
+    if (hud && (best.bottom > H * 0.75 || (el === this.pill && best.top >= hud.bottom))) {
       const beside = fit(hud.right + gap);
       if (right - hud.right - gap >= 260 && beside.bottom < best.bottom) best = beside; else best = fit(start);
     }

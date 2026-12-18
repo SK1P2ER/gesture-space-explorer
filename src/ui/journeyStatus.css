@@ -157,6 +157,12 @@ body[data-journey='arrived'][data-journey-layout='phone']:not(.mission-active) #
   top: auto; bottom: calc(var(--journey-above, 40%) + 10px); max-width: calc(100vw - 32px);
 }
 body.journey-on #mission-overlay:not(.horizon) { top: max(16%, calc(var(--journey-bottom, 0px) + 8px)); }
+/* A phone held sideways: the landing card is about as tall as the screen, so below the status its buttons left the
+   screen. It keeps the top, and the status steps aside as in a phone's flight (the live announcement stays). */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.journey-on #mission-overlay.is-landing { top: 0; }
+  body.journey-on:has(#mission-overlay.is-landing:not([hidden])) > #journey-status { display: none; }
+}
 
 /* Use the same bottom flight bar as ordinary trips. Keep the live announcement
    and show the route again whenever the flight controls are absent. */

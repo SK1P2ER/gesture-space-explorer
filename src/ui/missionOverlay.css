@@ -66,10 +66,13 @@ body.clean-view .active-vehicle-label, body.photo-mode .active-vehicle-label, bo
   transform: none;
   width: min(320px, calc(100vw - 48px - var(--sal, 0px) - var(--sar, 0px)));
   max-height: calc(100dvh - 48px - var(--sat, 0px) - var(--sab, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px;
   text-align: left;
   pointer-events: none;
 }
+#mission-overlay.is-landing .mission-actions:has(.landing-help[open]) { pointer-events: auto; }
 #mission-overlay.is-landing .landing-heading { min-height: 44px; padding-inline-end: 7rem; margin: 0 0 8px; font-size: .95rem; line-height: 1.5; overflow-wrap: anywhere; }
 #mission-overlay .altitude-label { display: flex; justify-content: space-between; gap: 8px; color: #b4c3d5; font-size: .75rem; margin: 0 0 6px; }
 #mission-overlay .altitude-value { color: #ecf1f8; font-variant-numeric: tabular-nums; }
@@ -158,7 +161,7 @@ body.clean-view .active-vehicle-label, body.photo-mode .active-vehicle-label, bo
   #mission-overlay.is-countdown .count { font-size: 5rem; }
 }
 
-@media (max-height: 500px) and (min-width: 641px) {
+@media (orientation: landscape) and (max-height: 500px) {
   #mission-overlay.is-landing .mission-actions { top: calc(16px + var(--sat, 0px)); bottom: auto; left: auto; right: calc(16px + var(--sar, 0px)); transform: none; width: min(300px, 42vw); max-height: calc(100dvh - 32px - var(--sat, 0px) - var(--sab, 0px)); padding: 12px; }
   #mission-overlay.is-landing .mission-eyebrow { display: none; }
   #mission-overlay.is-landing .mission-title { font-size: 1rem; }
@@ -166,6 +169,18 @@ body.clean-view .active-vehicle-label, body.photo-mode .active-vehicle-label, bo
   #mission-overlay.is-landing button.chip { min-height: 44px; font-size: .78rem; padding: 8px; }
   #mission-overlay.is-landing .hint { font-size: .65rem; margin-top: 8px; }
   #mission-overlay .altitude { margin-bottom: 10px; }
+  /* The card has the right-hand side: Earth map takes the free corner below the mission HUD. */
+  .spaceport-navigation { top: auto; right: auto; bottom: calc(16px + var(--sab, 0px)); left: calc(16px + var(--sal, 0px)); }
+}
+/* A browser's bars can leave 227 px: the tallest card (Burmese) just fits between narrower margins. */
+@media (orientation: landscape) and (max-height: 240px) {
+  #mission-overlay.is-landing .mission-actions { top: calc(8px + var(--sat, 0px)); max-height: calc(100dvh - 16px - var(--sat, 0px) - var(--sab, 0px)); }
+}
+/* Routes without the journey banner (e.g. Europa → Tanegashima): start the right-hand card below the top-right Earth map button. */
+@media (min-width: 641px) and (min-height: 501px) {
+  body:not(.journey-on):has(.spaceport-navigation:not([hidden])) #mission-overlay.is-landing .mission-actions {
+    top: max(calc(68px + var(--sat, 0px)), calc(var(--header-bottom, 0px) + 68px));
+  }
 }
 
 /* Exploring on foot (the horizon view): one slim edge card with the place, a persistent Return to orbit, a brief

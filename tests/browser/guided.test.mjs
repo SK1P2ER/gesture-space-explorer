@@ -200,6 +200,54 @@ for(const lang of ['en','ja','my'])test(`compact landing and touch help ${lang}`
  assert.deepEqual(errors,[]);await context.close();
 });
 
+test('guided short-landscape landing keeps Auto-land and Help reachable without overlap at 856x227 and 568x232 in Burmese', async () => {
+ const { page, context, errors } = await open('?flags=astrolife,guided&base=jezero&lang=my', { width: 856, height: 227 });
+ await page.waitForFunction(() => window.__app.modes.mode === 'baseView');
+ const action = page.locator('#guided-mission>button');
+ await action.click(); await action.click();
+ await page.locator('#guided-mission>div button').first().click();
+ await action.click();
+ await page.waitForFunction(() => window.__app.modes.mode === 'travel');
+ await page.evaluate(() => { const a = window.__app; a.mission.trip.elapsed = a.mission.trip.seconds - .01; });
+ await page.waitForFunction(() => window.__app.modes.mode === 'docking');
+ await page.evaluate(() => { window.__app.mission.update = () => null; });
+ for (const viewport of [{ width: 856, height: 227 }, { width: 852, height: 292 }, { width: 568, height: 232 }]) {
+   await page.setViewportSize(viewport);
+   await page.waitForTimeout(180);
+   const check = await page.evaluate(() => {
+     const area = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+     const hitAll = (sel) => {
+       const el = document.querySelector(sel);
+       if (!el) return { ok: false, why: 'missing' };
+       const r = el.getBoundingClientRect();
+       if (!r.width || !r.height) return { ok: false, why: 'zero' };
+       const ix = Math.min(8, r.width * .25), iy = Math.min(8, r.height * .25);
+       for (const [x, y] of [[r.left + r.width / 2, r.top + r.height / 2], [r.left + ix, r.top + iy], [r.right - ix, r.top + iy], [r.left + ix, r.bottom - iy], [r.right - ix, r.bottom - iy]]) {
+         if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return { ok: false, why: `oob(${Math.round(x)},${Math.round(y)})` };
+         const hit = document.elementFromPoint(x, y);
+         if (!hit || !el.contains(hit)) return { ok: false, why: `hit(${hit?.id || hit?.className || hit?.tagName})` };
+       }
+       return { ok: true, rect: { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) } };
+     };
+     const card = document.querySelector('#mission-overlay .mission-actions').getBoundingClientRect();
+     const hud = document.querySelector('#mission-hud').getBoundingClientRect();
+     const header = document.querySelector('header.hud.top').getBoundingClientRect();
+     return {
+       auto: hitAll('#mission-overlay .auto-land'),
+       help: hitAll('#mission-overlay .landing-help > summary'),
+       cardHudOverlap: Math.round(area(card, hud)),
+       cardHeaderOverlap: Math.round(area(card, header)),
+     };
+   });
+   assert.equal(check.auto.ok, true, `${viewport.width}x${viewport.height} Auto-land: ${JSON.stringify(check)}`);
+   assert.equal(check.help.ok, true, `${viewport.width}x${viewport.height} Help: ${JSON.stringify(check)}`);
+   assert.equal(check.cardHudOverlap, 0, `${viewport.width}x${viewport.height} card/HUD overlap: ${JSON.stringify(check)}`);
+   assert.equal(check.cardHeaderOverlap, 0, `${viewport.width}x${viewport.height} card/header overlap: ${JSON.stringify(check)}`);
+ }
+ assert.deepEqual(errors, []);
+ await context.close();
+});
+
 // Regressions (audit 2026-11-11). Simulated observations are not real-camera evidence.
 // Reopened during a guided countdown or flight with no destination in the address, then "Start fresh": the
 // native mission is gone, so the guided panel must offer a way on (Start, which goes to Earth), not a flight

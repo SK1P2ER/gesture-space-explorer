@@ -47,3 +47,33 @@ body.guided-active #mission-overlay.is-landing .landing-alignment{font-size:.75r
   body.guided-mode.mission-active #mission-hud{top:12px;left:auto;right:12px}
   body.guided-active #mission-overlay.is-landing .mission-actions{top:calc(110px + var(--sat));max-height:calc(100dvh - 130px);overflow-y:auto}
 }
+@media(orientation:landscape) and (max-height:320px){
+  body.guided-active #mission-overlay.is-landing .mission-actions{
+    top:calc(8px + var(--sat, 0px));
+    bottom:auto;
+    left:auto;
+    right:calc(12px + var(--sar, 0px));
+    width:min(250px, 46vw);
+    max-height:calc(100dvh - 16px - var(--sat, 0px) - var(--sab, 0px));
+  }
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud{
+    top:calc(8px + var(--sat, 0px));
+    right:calc(min(250px, 46vw) + 22px + var(--sar, 0px));
+    left:auto;
+  }
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) header.hud.top{
+    max-width:min(42vw, calc(100vw - min(250px, 46vw) - 210px));
+  }
+}
+@media(orientation:landscape) and (max-height:320px) and (max-width:719px){
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud{
+    top:auto;
+    bottom:calc(8px + var(--sab, 0px));
+    left:calc(12px + var(--sal, 0px));
+    right:auto;
+  }
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) header.hud.top{
+    max-width:calc(100vw - min(250px, 46vw) - 36px);
+    max-height:48dvh;
+  }
+}

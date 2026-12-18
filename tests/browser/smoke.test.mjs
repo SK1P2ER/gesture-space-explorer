@@ -252,8 +252,12 @@ test('Jezero return: a mobile passenger can rotate, auto-land at Tanegashima, an
   await page.locator('.picker-card[data-screen="confirm"] .picker-confirm').tap();
   await page.locator('.flight-card .skip').tap();
   await page.locator('[data-landing-stage="approach"]').waitFor({ timeout: 90000 });
+  // Chrome on a Redmi leaves 227 px sideways. A finger on the middle of Auto-land: a locator tap would scroll to it first.
+  await page.setViewportSize({ width: 856, height: 227 });
+  const auto = await page.locator('.auto-land').boundingBox();
+  await page.touchscreen.tap(auto.x + auto.width / 2, auto.y + auto.height / 2);
+  await page.locator('.auto-land[aria-pressed="true"]').waitFor({ timeout: 5000 });
   await page.setViewportSize({ width: 944, height: 340 });
-  await page.locator('.auto-land').tap();
   await page.locator('[data-landing-stage="descent"]').waitFor();
   await page.locator('#journey-explore').waitFor({ timeout: 90000 });
   await page.locator('#journey-explore').tap();

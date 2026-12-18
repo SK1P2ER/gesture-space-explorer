@@ -418,6 +418,113 @@ test('phone flight keeps the spacecraft clear on both legs and puts Skip at the 
   }
 });
 
+/**
+ * The landing's controls where they stand: each one whole on the screen and free under a finger at five points. Returns
+ * what is wrong, as text. (A locator tap would first scroll a hidden control into view.)
+ */
+const landingOutOfReach = (page) => page.evaluate(() => {
+  const selectors = ['.auto-land', '.steering', '.landing-help > summary'];
+  const mapButton = document.querySelector('.spaceport-navigation:not([hidden]) button');
+  if (mapButton?.getClientRects().length) selectors.push('.spaceport-navigation button');
+  return selectors.flatMap((selector) => {
+    const control = selector.startsWith('.spaceport') ? document.querySelector(selector) : document.querySelector(`#mission-overlay.is-landing ${selector}`);
+    const r = control?.getBoundingClientRect();
+    if (!r?.height) return [`${selector} is not there`];
+    const wrong = [];
+    if (r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight) wrong.push(`${selector} at ${Math.round(r.top)}–${Math.round(r.bottom)} of ${innerHeight}`);
+    for (const [x, y] of [[.5, .5], [.1, .5], [.9, .5], [.5, .15], [.5, .85], [.15, .15], [.85, .15], [.15, .85], [.85, .85]]) {
+      const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
+      if (!top || !control.contains(top)) { wrong.push(`${selector} under ${top ? top.closest('[id]')?.id : 'the edge of the screen'}`); break; }
+    }
+    return wrong;
+  });
+});
+
+// Chrome on a Redmi leaves 227 px sideways. Without steering or Auto-land the descent to Tanegashima misses its pad.
+for (const [lang, leg] of [['my', 'return'], ['ja', 'return'], ['en', 'return'], ['my', 'outbound']]) {
+  test(`landing ${lang}, ${leg}, sideways in a phone's browser: the controls stay in reach all the way down, and a tap on Auto-land lands`, async () => {
+    const { page, context, errors } = await open(`lang=${lang}` + (leg === 'return' ? '&base=jezero' : ''), { viewport: { width: 856, height: 227 }, hasTouch: true });
+    const to = leg === 'return' ? 'cape' : 'jezero';
+    try {
+      if (leg === 'outbound') await launch(page);
+      else {
+        await page.waitForFunction(() => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === 'jezero');
+        await page.evaluate(() => { window.__app.bus.emit({ type: 'chooseDestination', baseId: 'cape' }); window.__app.bus.emit({ type: 'launch' }); });
+      }
+      await page.waitForFunction(() => window.__app.modes.mode === 'travel' && window.__app.mission.trip);
+      await page.evaluate(() => { const t = window.__app.mission.trip; t.elapsed = t.seconds - 0.01; });
+      await page.waitForFunction(() => window.__app.modes.mode === 'docking' && window.__app.mission.dock);
+      // Hold the rocket at two heights: near the start of the approach, and just above the pad.
+      const fall = await page.evaluate(() => { const d = window.__app.mission.dock, fall = d.params; d.params = { descent: 0, gust: 0 }; return fall; });
+      for (const height of [.9, .1]) {
+        await page.evaluate((height) => { const d = window.__app.mission.dock; d.state = { ...d.state, alt: d.startAlt * height }; }, height);
+        for (const viewport of [[640, 304], [641, 501], [667, 375], [712, 325], [750, 340], [856, 283], [856, 227], [856, 226]]) {
+          await page.setViewportSize({ width: viewport[0], height: viewport[1] });
+          await page.waitForTimeout(450); // the journey status finds its place again every 200 ms
+          const at = `${viewport.join('x')} at ${height}`;
+          if (SHOTS && height === .9) await page.screenshot({ path: `${SHOTS}/landing-${leg}-${lang}-${viewport.join('x')}.png` });
+          assert.deepEqual(await landingOutOfReach(page), [], at);
+          const boxes = {};
+          for (const selector of ['#mission-overlay .mission-actions', '#mission-hud', '.spaceport-navigation', '#journey-status']) boxes[selector] = await rect(page, selector);
+          const shown = Object.entries(boxes).filter(([, box]) => box);
+          for (const [i, [a, boxA]] of shown.entries()) for (const [b, boxB] of shown.slice(i + 1)) assert.ok(!overlaps(boxA, boxB), `${at}: ${a} over ${b} ${JSON.stringify({ boxA, boxB })}`);
+        }
+      }
+      // Expanding Help on a 227 px screen must scroll inside the card instead of clipping off-screen.
+      const helpCard = await page.evaluate(() => {
+        const d = document.querySelector('#mission-overlay.is-landing .landing-help');
+        const c = document.querySelector('#mission-overlay.is-landing .mission-actions');
+        if (!d || !c) return null;
+        d.open = true;
+        const cs = getComputedStyle(c);
+        const res = { overflowY: cs.overflowY, pointerEvents: cs.pointerEvents, scrollable: c.scrollHeight > c.clientHeight, clientBottom: Math.round(c.getBoundingClientRect().bottom) };
+        d.open = false;
+        return res;
+      });
+      assert.equal(helpCard?.overflowY, 'auto');
+      assert.equal(helpCard?.pointerEvents, 'auto');
+      assert.ok(helpCard.clientBottom <= 226);
+      assert.ok(await page.evaluate(() => (document.querySelector('#journey-live')?.textContent ?? '').length > 0), 'screen-reader live announcement stays populated');
+      const auto = await rect(page, '#mission-overlay .auto-land');
+      await page.touchscreen.tap(auto.left + auto.width / 2, auto.top + auto.height / 2);
+      await page.locator('#mission-overlay .auto-land[aria-pressed="true"]').waitFor({ timeout: 5000 });
+      await page.evaluate((fall) => { window.__app.mission.dock.params = fall; }, fall);
+      await page.waitForFunction((to) => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === to, to);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+}
+
+test('Europa → Tanegashima (no journey banner): Earth map clears Landing Help across desktop and phone viewports', async () => {
+  const { page, context, errors } = await open('lang=my&base=conamara', { viewport: { width: 1280, height: 800 }, hasTouch: true });
+  try {
+    await page.waitForFunction(() => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === 'conamara');
+    await page.evaluate(() => { window.__app.bus.emit({ type: 'chooseDestination', baseId: 'cape' }); window.__app.bus.emit({ type: 'launch' }); });
+    await page.waitForFunction(() => window.__app.modes.mode === 'travel' && window.__app.mission.trip);
+    await page.evaluate(() => { const t = window.__app.mission.trip; t.elapsed = t.seconds - 0.01; });
+    await page.waitForFunction(() => window.__app.modes.mode === 'docking' && window.__app.mission.dock);
+    const fall = await page.evaluate(() => { const d = window.__app.mission.dock, fall = d.params; d.params = { descent: 0, gust: 0 }; return fall; });
+    for (const viewport of [[1280, 800], [641, 501], [856, 227], [640, 304], [568, 232], [390, 664], [375, 629]]) {
+      await page.setViewportSize({ width: viewport[0], height: viewport[1] });
+      await page.waitForTimeout(350);
+      const at = `conamara->cape ${viewport.join('x')}`;
+      assert.deepEqual(await landingOutOfReach(page), [], at);
+      const boxes = {};
+      for (const selector of ['#mission-overlay .mission-actions', '#mission-hud', '.spaceport-navigation', '#journey-status']) boxes[selector] = await rect(page, selector);
+      const shown = Object.entries(boxes).filter(([, box]) => box);
+      for (const [i, [a, boxA]] of shown.entries()) for (const [b, boxB] of shown.slice(i + 1)) assert.ok(!overlaps(boxA, boxB), `${at}: ${a} over ${b} ${JSON.stringify({ boxA, boxB })}`);
+    }
+    await page.setViewportSize({ width: 856, height: 227 });
+    await page.waitForTimeout(300);
+    const auto = await rect(page, '#mission-overlay .auto-land');
+    await page.touchscreen.tap(auto.left + auto.width / 2, auto.top + auto.height / 2);
+    await page.locator('#mission-overlay .auto-land[aria-pressed="true"]').waitFor({ timeout: 5000 });
+    await page.evaluate((fall) => { window.__app.mission.dock.params = fall; }, fall);
+    await page.waitForFunction(() => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === 'cape');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test('Tanegashima return: opening the phone sheet hides the arrival card until folded', async () => {
   const { page, context, errors } = await open('lang=en&base=jezero&date=2026-12-21T12:30Z', { viewport: { width: 390, height: 664 }, hasTouch: true });
   try {
