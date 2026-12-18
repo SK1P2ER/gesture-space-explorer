@@ -718,6 +718,22 @@ test('photo: Settings groups Photo and Passport and closes before saving a PNG',
   assert.ok(png.readUInt32BE(16) > 0 && png.readUInt32BE(20) > 0);
 });
 
+test('photo: touch still saves a PNG without AudioContext', async () => {
+  await open({
+    phone: true,
+    viewport: { width: 390, height: 664 },
+    setup: p => p.addInitScript(() => {
+      Object.defineProperty(window, 'AudioContext', { value: undefined, configurable: true });
+    }),
+  });
+  await statusKind('keyboard');
+  await page.locator('#menu').tap();
+  const received = page.waitForEvent('download');
+  await page.locator('#footer-menu #photo').tap();
+  const png = await readFile(await (await received).path());
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+});
+
 test('phone: the base panel is readable and the footer menu reaches Quality', async () => {
   await open({ path: '/?base=jezero', phone: true, viewport: { width: 390, height: 844 } });
   await statusKind('keyboard');
