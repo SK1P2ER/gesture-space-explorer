@@ -80,7 +80,7 @@ These are read independently of `?flags=`. A value the app doesn't know is ignor
 | `?base=` | `cape`, `tranquility`, `jezero`, `conamara`, `kraken` (lower-cased); `tanegashima` is an alias for `cape` | Opens at that base and its body. Links the app writes use `tanegashima`; saved passports and routes keep the id `cape`. | `src/app/deepLink.ts` |
 | `&view=horizon` | `horizon` | Stands on the ground at a showcase base (`jezero`, `tranquility`, `conamara`, `kraken`). Needs `?base=`. | `src/app/deepLink.ts` |
 | `&date=` | a day (`2061-07-28`, UTC midnight) or an ISO time with its zone (`2024-04-08T18:18Z`), from year 1000 to 3000 | Opens paused at that moment. Calendar-invalid days are rejected. | `src/app/deepLink.ts` |
-| `&lang=` | `en`, `my`, `ja` (exact) | The language. | `src/app/deepLink.ts` |
+| `&lang=` | `en`, `my`, `ja` (exact) | The language. Without it: the one saved on this device, or Japanese. Links the app writes always name it. | `src/app/deepLink.ts` |
 | `&site=ground` | `ground` | With `?base=tanegashima` (or `cape`), opens the Tanegashima ground view; see the flag table for the picker. | `src/main.ts` |
 | `&previewModel=lite` | `lite` | The Launch Preview loads the lighter `tanegashima-m03-lite.glb` (an A/B variant). The ground view keeps the full model. | `src/scene/spaceportPreview.ts` |
 | `&handDelegate=` | `gpu` or `cpu` (any case) | Forces MediaPipe's delegate. Without it, Safari starts on CPU and other browsers on GPU. A GPU that fails to start falls back to CPU either way. | `src/tracking/handTracker.ts` |
@@ -92,7 +92,7 @@ These are read independently of `?flags=`. A value the app doesn't know is ignor
 ### The address bar
 
 While the app runs, the address follows the screen (`history.replaceState`): `body`, `base`, `view` and `lang` are
-rewritten to match the view (defaults are removed), and `date` is kept only while the linked moment is still the one
+rewritten to match the view (the Sun, the default body, is left out; the language is always named), and `date` is kept only while the linked moment is still the one
 shown. `site=ground` is written while the Tanegashima ground view is open and removed otherwise. Every other parameter, flags included, is
 kept.
 

@@ -98,7 +98,7 @@ confirmed.
 - **Implementation choices made without a decision from the user:**
   - A date without a time means UTC midnight; a time must carry its zone; days that don't exist on the calendar (2061-02-30) are rejected.
   - A link cuts straight to the view, with no fly-in, and is applied on the first frame, once the planets are where the date puts them.
-  - The overview and English are the bare address: no `body=sun`, no `lang=en`.
+  - The overview is left out of the address: no `body=sun`. The language is always named, `lang=en` too: a first visit opens in Japanese (v2.7.0), so a link that left English out opened in Japanese.
   - Two smoke cases keep key presses where the keys are what's tested (arrows, and V / M / Escape); one new case covers links.
 
 ## 8. The release gate tests the production build
@@ -331,7 +331,7 @@ confirmed.
 
 - **Date:** 2026-10-30. Decided by the user; the library chosen by measurement.
 - **Decision:**
-  - **What the QR holds:** a link to this app with the pass after the `#`, `?flags=astrolife#souvenir=1&ref=…&nick=…&av=…&fl=…&cab=…` (`src/travel/souvenir.ts`). A fragment never leaves the browser, so nothing reaches a server and `SECURITY.md` is unchanged. Any phone opens it as a keepsake; it is not a ticket and authorizes nothing.
+  - **What the QR holds:** a link to this app with the pass after the `#`, `?flags=astrolife&lang=…#souvenir=1&ref=…&nick=…&av=…&fl=…&cab=…` (`src/travel/souvenir.ts`). A fragment never leaves the browser, so nothing reaches a server and `SECURITY.md` is unchanged. Any phone opens it as a keepsake; it is not a ticket and authorizes nothing.
   - **Reading a link:** every field is checked: the reference against the booking pattern, the avatar, flight and cabin against their lists, the nickname as a booking's would be. A fragment over 400 characters, a missing, extra or repeated field, or any bad field, and the whole souvenir is ignored: the shell opens on its hub. The route and the date come from the timetable via the flight number, never from the link. Fields are shown as text only: a test fails if `innerHTML` or its relatives appear in `src/shell` or `src/travel`.
   - **Nickname:** the field is labelled "Nickname" (နာမည်ပြောင်, ニックネーム), with a hint saying it appears in the souvenir link, so people don't put their real names into a shareable link. Nicknames, booked or linked, may hold only letters, marks, digits, emoji, spaces and `. ' ’ - ・`, at most 24 characters: no markup, URL, address or text-direction override.
   - **Library:** `lean-qr` 2.7.4 (MIT, no dependencies, published 2026-09-07), pinned exactly, imported only by the shell. Error correction M, dark on white with a four-module quiet zone, drawn as SVG with `createElementNS`.
