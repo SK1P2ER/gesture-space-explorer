@@ -69,6 +69,8 @@ export interface Rk78Options {
   readonly maxSteps?: number;
   /** Optional uniform sample interval, seconds (steps land cleanly at each sample for full 8th-order output). */
   readonly sampleIntervalS?: number;
+  /** Alias for sampleIntervalS matching Dopri5Options so adaptive integrators share a common call shape. */
+  readonly denseSampleIntervalS?: number;
 }
 
 // Kahan compensated addition for a 6-component state vector to suppress roundoff drift over long arcs.
@@ -543,12 +545,13 @@ export function integrateYoshida6(
   let evaluations = 0;
 
   for (let step = 0; step < count; step++) {
-    let tSub = t0 + step * dt;
+    // Accumulate substage drifts in elapsed seconds so small dt near large t0 never drops mantissa bits.
+    let elapsedSub = step * dt;
     for (let s = 0; s < 7; s++) {
       const c = Y6_C[s] * dt;
       kahanAdd3(state, comp, 0, c * state[3], c * state[4], c * state[5]);
-      tSub += c;
-      const a = accel(tSub, [state[0], state[1], state[2]], [state[3], state[4], state[5]]);
+      elapsedSub += c;
+      const a = accel(t0 + elapsedSub, [state[0], state[1], state[2]], [state[3], state[4], state[5]]);
       evaluations += 1;
       const d = Y6_D[s] * dt;
       kahanAdd3(state, comp, 3, d * a[0], d * a[1], d * a[2]);
@@ -657,8 +660,9 @@ export function integrateRk78Fixed(
   const yNext = new Float64Array(6);
   const errVec = new Float64Array(6);
 
+  const atElapsed: AccelFn = (elapsed, r, v) => accel(t0 + elapsed, r, v);
   for (let step = 0; step < count; step++) {
-    rk78SingleStep(accel, t0 + step * dt, y, dt, stages, yTmp, yNext, errVec);
+    rk78SingleStep(atElapsed, step * dt, y, dt, stages, yTmp, yNext, errVec);
     y.set(yNext);
     if (sampleEvery > 0 && (step + 1) % sampleEvery === 0 && step + 1 < count) {
       samples.push(snapshot(t0 + (step + 1) * dt, y));
@@ -688,10 +692,13 @@ export function integrateRk78(
   const minStepS = options.minStepS ?? 1e-6;
   const maxStepS = options.maxStepS ?? Number.POSITIVE_INFINITY;
   const maxSteps = options.maxSteps ?? 200_000;
-  const sampleInterval = options.sampleIntervalS ?? 0;
+  const sampleInterval = options.sampleIntervalS ?? options.denseSampleIntervalS ?? 0;
 
   if (!(rtol > 0) || !(atol > 0)) {
     throw new RangeError('RK7(8) rtol and atol must be positive.');
+  }
+  if (sampleInterval < 0 || !Number.isFinite(sampleInterval)) {
+    throw new RangeError('RK7(8) sampleIntervalS must be finite and non-negative.');
   }
 
   const span = tEnd - t0;
@@ -704,8 +711,10 @@ export function integrateRk78(
   const dir = span > 0 ? 1 : -1;
   const initialMag = options.initialStepS ?? Math.min(Math.abs(span), 60);
   let h = dir * Math.min(Math.abs(span), Math.min(maxStepS, Math.max(minStepS, initialMag)));
-  let t = t0;
-  let nextSampleT = sampleInterval > 0 ? t0 + dir * sampleInterval : Number.POSITIVE_INFINITY;
+  // Step in elapsed seconds from 0 to span; only force evaluations and published samples add back t0.
+  const atElapsed: AccelFn = (elapsed, r, v) => accel(t0 + elapsed, r, v);
+  let t = 0;
+  let nextSampleT = sampleInterval > 0 ? dir * sampleInterval : Number.POSITIVE_INFINITY;
 
   const stages = Array.from({ length: 13 }, () => new Float64Array(6));
   const yTmp = new Float64Array(6);
@@ -714,19 +723,18 @@ export function integrateRk78(
   let evaluations = 0;
   let accepted = 0;
   let rejected = 0;
-  const epsT = 1e-12 * Math.max(1, Math.abs(t0), Math.abs(tEnd));
 
-  while ((tEnd - t) * dir > epsT) {
+  while ((span - t) * dir > 0) {
     if (accepted + rejected >= maxSteps) {
-      throw new Error(`RK7(8) exceeded maxSteps (${maxSteps}) at t=${t}.`);
+      throw new Error(`RK7(8) exceeded maxSteps (${maxSteps}) at t=${t0 + t}.`);
     }
 
-    const remaining = tEnd - t;
+    const remaining = span - t;
     let hTry = h;
     let clampedToEnd = false;
     let clampedToSample = false;
 
-    if (sampleInterval > 0 && (nextSampleT - t) * dir > epsT && (tEnd - nextSampleT) * dir > epsT) {
+    if (sampleInterval > 0 && (nextSampleT - t) * dir > 0 && (t0 + nextSampleT - tEnd) * dir < 0) {
       const toSample = nextSampleT - t;
       if (Math.abs(hTry) >= Math.abs(toSample)) {
         hTry = toSample;
@@ -739,7 +747,7 @@ export function integrateRk78(
       clampedToSample = false;
     }
 
-    rk78SingleStep(accel, t, y, hTry, stages, yTmp, yNext, errVec);
+    rk78SingleStep(atElapsed, t, y, hTry, stages, yTmp, yNext, errVec);
     evaluations += 13;
 
     let errSq = 0;
@@ -750,20 +758,17 @@ export function integrateRk78(
     }
     const err = Math.sqrt(errSq / 6);
     if (!Number.isFinite(err)) {
-      throw new Error(`RK7(8) encountered non-finite error estimate at t=${t}.`);
+      throw new Error(`RK7(8) encountered non-finite error estimate at t=${t0 + t}.`);
     }
 
     if (err <= 1) {
-      t = clampedToEnd ? tEnd : clampedToSample ? nextSampleT : t + hTry;
+      t = clampedToEnd ? span : clampedToSample ? nextSampleT : t + hTry;
       y.set(yNext);
       accepted += 1;
 
-      const hitSample =
-        clampedToSample ||
-        (sampleInterval > 0 && !clampedToEnd && (t - nextSampleT) * dir >= -epsT && (tEnd - nextSampleT) * dir > epsT);
-      if (hitSample) {
-        samples.push(snapshot(t, y));
-        nextSampleT += dir * sampleInterval;
+      if (clampedToSample) {
+        samples.push(snapshot(t0 + nextSampleT, y));
+        nextSampleT = samples.length * dir * sampleInterval;
       }
       if (!clampedToSample && !clampedToEnd) {
         const fac = err === 0 ? 4 : Math.min(4, Math.max(0.2, 0.9 * err ** (-1 / 8)));
@@ -775,7 +780,7 @@ export function integrateRk78(
       const fac = Math.max(0.1, Math.min(0.5, 0.9 * err ** (-1 / 8)));
       const nextMag = Math.abs(hTry) * fac;
       if (nextMag < minStepS) {
-        throw new Error(`RK7(8) step size underflow (${nextMag} s < ${minStepS} s) at t=${t}.`);
+        throw new Error(`RK7(8) step size underflow (${nextMag} s < ${minStepS} s) at t=${t0 + t}.`);
       }
       h = dir * nextMag;
     }

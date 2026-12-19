@@ -17,6 +17,7 @@ vi.mock('../src/ui/astrodynamicsPanel', () => ({
     }
     setError = state.error;
     setRunning() {}
+    setBenchmarkStatus() {}
     renderReport() {}
     dispose() {}
     setHidden = state.panel;
@@ -34,6 +35,7 @@ vi.mock('../src/scene/orbitLabOverlay', () => ({
 
 vi.mock('../src/sim/astrodynamics/astroAsync', () => ({
   runExperimentAsync: state.run,
+  runBenchmarkAsync: vi.fn(),
 }));
 
 describe('Astrodynamics Lab visibility', () => {
