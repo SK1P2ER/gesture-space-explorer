@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({
   panel: vi.fn(),
   overlay: vi.fn(),
   error: vi.fn(),
-  run: vi.fn().mockResolvedValue({ ok: true, report: {} }),
+  run: vi.fn().mockResolvedValue({ ok: true, report: { playback: { durationS: 0, samples: [] } } }),
   callbacks: {} as AstrodynamicsPanelCallbacks,
 }));
 
@@ -18,6 +18,7 @@ vi.mock('../src/ui/astrodynamicsPanel', () => ({
     setError = state.error;
     setRunning() {}
     setBenchmarkStatus() {}
+    renderPlayback() {}
     renderReport() {}
     dispose() {}
     setHidden = state.panel;
@@ -29,6 +30,7 @@ vi.mock('../src/scene/orbitLabOverlay', () => ({
     readonly group = {};
     setVisible = state.overlay;
     setReport() {}
+    setPlaybackProgress() {}
     dispose() {}
   },
 }));
