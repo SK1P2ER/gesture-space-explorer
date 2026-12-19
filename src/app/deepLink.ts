@@ -68,9 +68,11 @@ export function parseDeepLink(search: string, catalog: LinkCatalog): DeepLink {
 }
 
 /**
- * The query string for what's on screen: body, base, view and language set (or removed when they
- * are the defaults), every other parameter kept. `date` is kept only while `keepDate` (the
- * linked moment is still the one shown); the clock moves every frame, so it isn't followed.
+ * The query string for what's on screen: body, base and view set (or removed when they are the
+ * defaults), the language always named, every other parameter kept. Without `lang` a link opens in
+ * the language its reader saved, or Japanese (app/settings.ts), so English is no default to leave
+ * out. `date` is kept only while `keepDate` (the linked moment is still the one shown); the clock
+ * moves every frame, so it isn't followed.
  */
 export function linkSearch(search: string, view: LinkView, keepDate: boolean): string {
   // Other parameters stay exactly as typed (a bare ?debug stays bare).
@@ -88,10 +90,8 @@ export function linkSearch(search: string, view: LinkView, keepDate: boolean): s
   } else if (view.body !== 'sun') {
     link.set('body', view.body);
   }
-  if (view.lang !== 'en') link.set('lang', view.lang);
-  const linked = link.toString(); // (not .size: Safari only has it from 17)
-  const out = [...kept, ...(linked ? [linked] : [])].join('&');
-  return out ? `?${out}` : '';
+  link.set('lang', view.lang);
+  return `?${[...kept, link.toString()].join('&')}`;
 }
 
 /** A day (UTC midnight) or an ISO time with its zone; calendar-invalid days (2061-02-30) are rejected. */

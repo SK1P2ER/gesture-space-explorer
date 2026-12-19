@@ -954,7 +954,9 @@ if(checkpointPending&&savedMission) {
     if(resume){
       pendingLink=false;
       if(savedMission.phase==='docking') journeyTracker.restoreApproach(savedMission.dock?.fromId,savedMission.baseId);
+      const lang = state.lang; // the link's, or chosen since: over the one the journey was saved in
       mission.resume(savedMission);
+      state.lang = lang;
       localSpaceport.restore(savedMission.view??'globe');
       if (mission.horizon && (savedMission.outpostExplore || savedMission.lunarExplore)) {
         resumedSurfaceFocus = savedMission.moonObservation ? 'moon-observation-' + savedMission.moonObservation : 'return-orbit';
@@ -1039,7 +1041,7 @@ function followAddress() {
   addressKey = key;
   const query=new URLSearchParams(linkSearch(location.search, view, keepDate));
   if(ground)query.set('site','ground');else query.delete('site');
-  const search=query.size?`?${query}`:'';
+  const search=`?${query}`; // never empty: it names the language
   if (search !== location.search) history.replaceState(history.state, '', `${location.pathname}${search}${location.hash}`);
 }
 

@@ -493,7 +493,7 @@ test('first visit for user tests: ?reset forgets what this app saved, before the
   await open({ path: '/?reset&body=saturn&lang=en', storage: { 'gse.weightKg': '70', 'other.key': 'kept' } });
   await statusKind('keyboard');
   assert.match(await text('#quality'), /Auto/); // not the saved fixed Low
-  assert.equal(new URL(page.url()).search, '?body=saturn'); // a reload keeps the tester's progress
+  assert.equal(new URL(page.url()).search, '?body=saturn&lang=en'); // a reload keeps the tester's progress
   assert.deepEqual(await page.evaluate(() => ['gse.quality', 'gse.passport', 'gse.weightKg', 'other.key'].map((k) => localStorage.getItem(k))),
     [null, null, null, 'kept']);
 });
@@ -870,7 +870,7 @@ test(`debug report: ${debugPath} shows its lines without a camera, and Copy repo
   assert.equal(reportURL.origin, new URL(baseURL).origin);
   assert.equal(reportURL.pathname, '/');
   // URLSearchParams serializes the empty ?debug flag as ?debug= when views update the URL.
-  assert.deepEqual([...reportURL.searchParams.entries()].sort(), [['base', 'jezero'], ['debug', '']]);
+  assert.deepEqual([...reportURL.searchParams.entries()].sort(), [['base', 'jezero'], ['debug', ''], ['lang', 'en']]);
   assert.match(report, /^res\s+/m);
   assert.match(report, /^quality\s+/m);
 });
@@ -938,7 +938,7 @@ test('AstroLife (?flags=astrolife): the hub opens first, and the camera waits fo
   await page.locator('#to-hub').click();
   await page.locator('#shell h2').waitFor();
   await page.waitForFunction(() => window.__cameraStreams.length > 0 && window.__cameraStreams.every((s) => s.getTracks().every((t) => t.readyState === 'ended')));
-  await page.waitForFunction(() => location.search === '?flags=astrolife');
+  await page.waitForFunction(() => location.search === '?flags=astrolife&lang=en');
   assert.equal(await page.evaluate(() => localStorage.getItem('gse.mission.v1')), checkpoint);
 });
 
@@ -1046,7 +1046,7 @@ test('AstroLife: check in, the pass’s souvenir link opens as a keepsake, and a
   await page.getByRole('button', { name: 'Copy souvenir link' }).click();
   await page.waitForFunction(() => /Copied/.test(document.querySelector('#shell .al-pass .al-actions')?.textContent ?? ''));
   const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
-  assert.equal(link.search, '?flags=astrolife'); // the pass is only after the #, which never reaches a server
+  assert.equal(link.search, '?flags=astrolife&lang=en'); // the pass is only after the #, which never reaches a server
   assert.deepEqual(Object.fromEntries(new URLSearchParams(link.hash.slice(1))), { souvenir: '1', ref: 'AL-9NH92', nick: 'Ada', av: 'a2', fl: 'AL216', cab: 'suite' });
 
   await page.goto(link.href); // only the # changes: the open shell picks it up
