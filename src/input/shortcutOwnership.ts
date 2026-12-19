@@ -9,12 +9,15 @@ const UI_KEYS = [
   ].map((role) => `[role~="${role}"]`),
 ].join(',');
 
+const isSceneSurface = (el: Element, scene: HTMLElement) =>
+  el === scene || el.getAttribute?.('data-scene-shortcuts') === 'scene';
+
 /** Native controls and custom widgets keep their keys, including across shadow boundaries. */
 function uiOwnsKeys(node: EventTarget | null, scene: HTMLElement): boolean {
   for (let current = node instanceof Node ? node : null; current; ) {
-    if (current instanceof Element && current !== scene) {
+    if (current instanceof Element && !isSceneSurface(current, scene)) {
       const control = current.closest(UI_KEYS);
-      if ((control && control !== scene) || (current instanceof HTMLElement && current.isContentEditable)) return true;
+      if ((control && !isSceneSurface(control, scene)) || (current instanceof HTMLElement && current.isContentEditable)) return true;
     }
     current = current.parentNode ?? (current instanceof ShadowRoot ? current.host : null);
   }

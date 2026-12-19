@@ -70,11 +70,17 @@ export const canShareFile = (file: File) =>
 let audio: AudioContext | null = null;
 
 export function unlockAudioOnFirstInput() {
-  const unlock = () => {
-    audio ??= new AudioContext();
-    void audio.resume();
+  if (typeof AudioContext !== 'function') return;
+  const unlock = async () => {
     removeEventListener('pointerdown', unlock);
     removeEventListener('keydown', unlock);
+    try {
+      audio ??= new AudioContext();
+      await audio.resume();
+    } catch {
+      // Shutter sound is optional. Keep photo capture usable if the browser blocks audio.
+      audio = null;
+    }
   };
   addEventListener('pointerdown', unlock);
   addEventListener('keydown', unlock);

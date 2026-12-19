@@ -188,8 +188,7 @@ body.picker-active #labels { visibility: hidden; }
 #destination-picker[data-studio] .picker-card[data-screen="select"] .picker-details[hidden] { display: block; visibility: hidden; }
 /* Screens 2–3 own the screen: the full header title, the time pill, the clean-view button and the mission HUD step
    aside (removing the class brings each back exactly as it was; hiding is not pausing: time keeps its own state, and
-   Pause stays in Settings). The camera / hand-control status stays, and so does the footer (Photo, Passport,
-   Settings), as it is: one row, so a compact form would save no height. */
+   Pause stays in Settings). The camera status and Settings remain available. */
 body.destination-flow :is(header.hud.top h1, #timebar, #clean-view, #mission-hud) { display: none !important; }
 /* A phone on its side with the planetarium dock: the camera preview takes the top-right corner from the clean-view
    button (which steps aside while the dock is open, as in the destination flow), because at the bottom it would cut the

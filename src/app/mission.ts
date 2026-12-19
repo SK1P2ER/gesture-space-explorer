@@ -20,7 +20,7 @@ import { fuelLeft, routeKm, tripFuel } from '../sim/route';
 import type { MissionReadout } from '../ui/missionHud';
 import { storage, writeJezeroVisits, writePassport } from './settings';
 import { completeJezeroTrip, readJezeroTrips, startJezeroTrip, type JezeroTrip, type JezeroTripSummary } from './jezeroTrip';
-import { arcBetween, bezier, bezierTangent, flightProgress, SKIP_TO, travelSeconds, warpLevel, type V3 } from '../sim/travel';
+import { arcBetween, bezier, bezierTangent, flightProgress, SKIP_TO, travelSeconds, warpLevel, type Arc, type FlightBody, type V3 } from '../sim/travel';
 import { t, tf } from '../ui/i18n';
 import type { ModeMachine } from './modes';
 import type { AppState } from './state';
@@ -141,6 +141,8 @@ interface Trip {
   lookBack: number | null;
   /** Preferred bypass side, reused while it still clears the bodies. */
   side?: V3;
+  /** The bypass of the last frame, kept while it still clears them: looking for a new one in every frame is slow. */
+  lift?: V3;
   /** The camera when the rocket lifted off, to ease from it into the chase view. */
   camStart: { position: THREE.Vector3; quaternion: THREE.Quaternion };
 }
@@ -596,8 +598,12 @@ export class Mission {
       center: v3(node.mesh.getWorldPosition(new THREE.Vector3())),
       radius: node.mesh.getWorldScale(new THREE.Vector3()).x + padding,
     }));
-    const arc = arcBetween(v3(start), v3(startN), v3(end), v3(b.normal), bodies, trip.side);
-    if (arc.lift && Math.hypot(...arc.lift) > 0) trip.side = v3(vec(arc.lift).normalize());
+    const route = (around: FlightBody[]) => arcBetween(v3(start), v3(startN), v3(end), v3(b.normal), around, trip.side, trip.lift);
+    let arc: Arc;
+    // On some days the Moon stands over a pad for an hour or two, and no clear way to it exists. Fly the plain arc
+    // then: this runs in every frame, so an exception here would stop the whole app until it is reloaded.
+    try { arc = route(bodies); } catch { arc = route([]); }
+    if (arc.lift && Math.hypot(...arc.lift) > 0) { trip.side = v3(vec(arc.lift).normalize()); trip.lift = arc.lift; }
     return arc;
   }
 

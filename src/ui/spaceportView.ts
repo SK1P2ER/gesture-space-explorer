@@ -414,12 +414,15 @@ export class SpaceportView {
   private gestureTargets(): GestureTarget[] {
     this.targets.clear();
     const list: GestureTarget[] = [];
-    const kinds = ['spaceport-view', 'spaceport-place', 'spaceport-play', 'spaceport-phase-marker', 'spaceport-reset', 'spaceport-close', 'spaceport-place-card-close', 'spaceport-place-details', 'spaceport-details-close', 'spaceport-gesture-prev', 'spaceport-gesture-next'];
+    const dock = this.controls.getBoundingClientRect();
+    const kinds = ['spaceport-view', 'spaceport-boarding', 'spaceport-place', 'spaceport-play', 'spaceport-phase-marker', 'spaceport-reset', 'spaceport-close', 'spaceport-place-card-close', 'spaceport-place-details', 'spaceport-details-close', 'spaceport-gesture-prev', 'spaceport-gesture-next'];
     for (const element of this.dialog.querySelectorAll<HTMLButtonElement>(kinds.map(kind => `[data-ui="${kind}"]`).join(','))) {
       if (element.disabled || element.closest('[hidden]') || element.closest('[inert]')) continue; // inert: under the details panel
       const box = element.getBoundingClientRect();
       if (!box.width || !box.height || box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) continue;
-      const scroller = element.closest('.spaceport-landmarks')?.getBoundingClientRect();
+      // The whole dock can scroll vertically on short screens, independently of its two strips.
+      if (this.controls.contains(element) && (box.top < dock.top - 0.5 || box.bottom > dock.bottom + 0.5)) continue;
+      const scroller = element.closest('.spaceport-cameras, .spaceport-landmarks')?.getBoundingClientRect();
       if (scroller && (box.left < scroller.left - 0.5 || box.right > scroller.right + 0.5)) continue;
       const id = [element.dataset.ui, element.dataset.view ?? element.dataset.landmark ?? element.dataset.phase ?? ''].join(':');
       this.targets.set(id, element);

@@ -1,33 +1,45 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parseDeepLink, type LinkCatalog } from '../src/app/deepLink';
 import { createBooking } from '../src/travel/booking';
 import { FRAGMENT_MAX, parseSouvenir, souvenirLink, souvenirOf, type Souvenir } from '../src/travel/souvenir';
 
 const APP = 'https://gesture-space-explorer.vercel.app/';
 const ADA: Souvenir = { ref: 'AL-9NH92', nick: 'Ada Lovelace', avatar: 'a3', flight: 'AL216', cabin: 'suite' };
+/** No places: only a link's language can be read. */
+const NOTHING: LinkCatalog = { bodies: [], bases: [], horizon: [], range: [0, 0] };
 const fragment = (fields: Record<string, string>) => `#${new URLSearchParams(fields).toString()}`;
 const fields = (over: Record<string, string> = {}) => ({ souvenir: '1', ref: ADA.ref, nick: ADA.nick, av: ADA.avatar, fl: ADA.flight, cab: ADA.cabin, ...over });
 
 describe('the souvenir link', () => {
   it('opens AstroLife with the pass after the #, which never reaches a server', () => {
-    const url = new URL(souvenirLink(`${APP}?debug&base=jezero#old`, ADA));
+    const url = new URL(souvenirLink(`${APP}?debug&base=jezero#old`, ADA, 'en'));
     expect(url.origin + url.pathname).toBe(APP);
-    expect(url.search).toBe('?flags=astrolife'); // nothing of the pass in the query
+    expect(url.search).toBe('?flags=astrolife&lang=en'); // nothing of the pass in the query
     expect(parseSouvenir(url.hash)).toEqual(ADA);
+  });
+
+  it('names the language it was shared in, and the pass stays the same', () => {
+    for (const lang of ['en', 'my', 'ja'] as const) {
+      const url = new URL(souvenirLink(APP, ADA, lang));
+      expect(parseDeepLink(url.search, NOTHING)).toEqual({ lang });
+      expect(url.hash).toBe(fragment(fields()));
+      expect(parseSouvenir(url.hash)).toEqual(ADA);
+    }
   });
 
   it('round-trips Burmese, Japanese and emoji nicknames', () => {
     for (const nick of ['ဒေါ်ခင်ခင်ကြည်', 'သ‌န်', 'ジョン・スミス', '山田 花子', 'Ada 🚀', 'O’Brien', 'Jean-Luc']) {
       const s = { ...ADA, nick };
-      expect(parseSouvenir(new URL(souvenirLink(APP, s)).hash), nick).toEqual(s);
+      expect(parseSouvenir(new URL(souvenirLink(APP, s, 'my')).hash), nick).toEqual(s);
     }
   });
 
   it('is made from a booking with its nickname, avatar, flight and cabin, and nothing else', () => {
     const b = createBooking({ attempt: 'attempt-0001', traveller: { name: ' Ada ', avatar: 'a2' }, to: 'jezero', departure: 'AL212', cabin: 'pod' }, 'AL-0ABCD', 0);
     expect(souvenirOf(b)).toEqual({ ref: 'AL-0ABCD', nick: 'Ada', avatar: 'a2', flight: 'AL212', cabin: 'pod' });
-    expect(new URL(souvenirLink(APP, souvenirOf(b))).hash).not.toMatch(/attempt|createdAt|status/);
+    expect(new URL(souvenirLink(APP, souvenirOf(b), 'en')).hash).not.toMatch(/attempt|createdAt|status/);
   });
 });
 

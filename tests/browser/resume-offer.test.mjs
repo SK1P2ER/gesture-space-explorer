@@ -319,12 +319,13 @@ for (const [name, options] of [['portrait 390×844', PHONE], ['landscape 844×39
       const el = document.querySelector(sel), r = el.getBoundingClientRect();
       const x = r.left + r.width / 2, y = r.top + r.height / 2;
       const hit = document.elementFromPoint(x, y);
-      return { sel, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, ok: hit === el || el.contains(hit), by: hit?.id || hit?.className || hit?.tagName, size: [Math.round(r.width), Math.round(r.height)] };
+      return { sel, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, ok: hit === el || el.contains(hit), by: hit?.id || hit?.className || hit?.tagName, border: getComputedStyle(el).borderTopStyle, size: [Math.round(r.width), Math.round(r.height)] };
     }));
     for (const h of hits) {
       assert.ok(h.inside, `${h.sel} is off screen: ${JSON.stringify(h)}`);
       assert.ok(h.ok, `${h.sel} is covered by ${h.by}`);
       assert.ok(h.size[1] >= 44, `${h.sel} is ${h.size[1]} px tall`);
+      assert.equal(h.border, 'solid', `${h.sel} has the app's look, not the browser's`);
     }
     await page.locator('#resume-mission-continue').tap();
     await page.waitForFunction(() => !document.querySelector('#resume-mission'));

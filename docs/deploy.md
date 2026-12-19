@@ -9,11 +9,15 @@ The app is static: `npm run build` writes `dist/`, and a host only serves those 
 
 Until the custom domain is connected, `gesture-space-explorer.vercel.app` stays the public address. Neither host deploys on merge: Vercel's Git integration is not connected (`docs/decisions.md`, entry 20), and nothing in CI deploys.
 
+## v2.7.0 exception
+
+Vercel alone serves this release. Defer Cloudflare until the custom domain is ready. Keep both header files in the local release check. After owner approval, follow only the Vercel steps below. For step 4 use `npm run verify:hosts -- https://<vercel-staged-url> --version 2.7.0`. Before promotion, test camera startup and restart on real phones with the staged headers. After promotion, repeat the camera check and run `npm run verify:hosts -- https://gesture-space-explorer.vercel.app --version 2.7.0`.
+
 ## Rules
 
 - **Every deploy needs the owner's approval**, previews included, on either host.
 - **Deploy from a clean worktree of the commit or tag**, in a folder no other agent is using, after `npm ci`.
-- **Both hosts serve the same tag.** A release goes to both, and a host never serves a commit the other one doesn't, except a Vercel preview of a commit under test.
+- **Both hosts serve the same tag after the v2.7.0 exception.** A release goes to both, and a host never serves a commit the other one doesn't, except a Vercel preview of a commit under test.
 - **Don't share a `*.workers.dev` URL.** Its subdomain is the Cloudflare account's, so it can carry personal names. Use the custom domain, and turn the `workers.dev` route off once the domain serves `200` over HTTPS.
 
 ## Release steps

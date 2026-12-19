@@ -41,6 +41,7 @@ export class PhotoFlow {
     if (this.busy) return;
     this.busy = true;
     this.requested = true;
+    this.last = null; // A late share rejection must not bring back the previous photo.
     this.toast.hide();
     document.body.classList.add('photo-mode');
   }
@@ -60,10 +61,17 @@ export class PhotoFlow {
   }
 
   /** Still inside the tap that asked for it, so the share sheet is allowed to open. */
-  share() {
-    // The address follows the view (deep links), so the link opens what the photo shows.
-    if (this.last) void navigator.share({ files: [this.last], title: APP_NAME, url: location.href }).catch(() => {});
+  async share() {
+    const file = this.last;
+    if (!file) return;
     this.toast.hide();
+    try {
+      await navigator.share({ files: [file], title: APP_NAME, url: location.href });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      // Permission denial is not cancellation. Offer a fresh Save tap for the same PNG.
+      if (this.last === file) this.toast.show('ready', this.lang());
+    }
   }
 
   save() {

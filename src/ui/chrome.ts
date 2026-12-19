@@ -55,6 +55,10 @@ export class ChromeUi {
       this.syncMenu(this.state.menuOpen);
     });
     this.menuClose.addEventListener('click', () => close(true));
+    // Dismiss before the action runs so the drawer cannot cover a passport or a photo.
+    this.menu.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('#photo, #passport')) close(false);
+    }, { capture: true });
     // Settings can be adjusted repeatedly. Opening a separate reading panel
     // releases the drawer; ordinary choices retain focus within it.
     this.menu.addEventListener('click', (e) => {
@@ -143,7 +147,10 @@ export class ChromeUi {
     const focused = this.menu.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     this.menu.hidden = !open;
     this.menu.inert = !open;
-    if (changed && open) this.menuClose.focus({ preventScroll: true });
+    if (changed && open) {
+      this.menu.scrollTop = 0;
+      this.menuClose.focus({ preventScroll: true });
+    }
     else if (!open && focused) focused.blur();
   }
 

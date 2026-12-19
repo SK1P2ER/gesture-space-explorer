@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HandControl } from '../src/app/handControl';
+import { allowCameraAtBoot, HandControl } from '../src/app/handControl';
 import { ACCEPTS } from '../src/app/modes';
 import { STRING_KEYS, t, type StringKey } from '../src/ui/i18n';
 import { cameraControlAction, canRestartTracking, canTurnOffCamera, type TrackingStatus } from '../src/ui/hud';
@@ -64,17 +64,50 @@ describe('Turn off camera', () => {
 });
 
 /** A session that only records how it was stopped (app/tracking.ts's TrackingSession stops through dispose alone). */
-function fakeSessions() {
+function fakeSessions(allowAutoStart = true) {
   const started: { id: number; disposed: StringKey[]; dispose(reason?: StringKey): void }[] = [];
   const start = () => {
     const session = { id: started.length + 1, disposed: [] as StringKey[], dispose(reason: StringKey = 'err.disconnected') { this.disposed.push(reason); } };
     started.push(session);
     return session;
   };
-  return { started, control: new HandControl(start) };
+  return { started, control: new HandControl(start, allowAutoStart) };
 }
 
 describe('HandControl: who may turn the camera on', () => {
+  it('only permits a known fresh navigation to start automatically', () => {
+    expect(allowCameraAtBoot('navigate', false)).toBe(true);
+    expect(allowCameraAtBoot('navigate', true)).toBe(false);
+    for (const type of ['reload', 'back_forward', undefined] as const) {
+      expect(allowCameraAtBoot(type, false)).toBe(false);
+    }
+  });
+
+  it('returning to the explorer via the shell cannot bypass a reload pause', () => {
+    const { control, started } = fakeSessions(false);
+    expect(control.resume()).toBe(false);
+    control.pause('handControlPaused');
+    expect(control.resume()).toBe(false);
+    expect(control.offByUser).toBe(false);
+    expect(started).toHaveLength(0);
+    control.turnOn();
+    expect(started).toHaveLength(1);
+  });
+
+  it('hiding while the shell owns the screen blocks automatic resume and preserves explicit off', () => {
+    const { control, started } = fakeSessions();
+    control.resume();
+    control.pause('handControlPaused');
+    control.requireActivation();
+    expect(control.resume()).toBe(false);
+    expect(started).toHaveLength(1);
+    control.turnOn();
+    control.turnOff();
+    control.requireActivation();
+    expect(control.offByUser).toBe(true);
+    expect(control.resume()).toBe(false);
+  });
+
   it('stops the session through its own dispose, with the neutral reason', () => {
     const { started, control } = fakeSessions();
     control.resume();

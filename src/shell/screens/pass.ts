@@ -18,7 +18,7 @@ const appUrl = () => `${location.origin}${location.pathname}`;
 export function passCard(s: Souvenir, lang: Lang, souvenir = false) {
   const departure = departureById(s.flight)!;
   const field = (label: string, value: string, cls = '') => h('div', { class: `al-pass-field ${cls}` }, h('span', {}, label), h('strong', {}, value));
-  const link = souvenirLink(appUrl(), s);
+  const link = souvenirLink(appUrl(), s, lang);
   return h('article', { class: 'al-pass', 'data-ref': s.ref, 'aria-label': st('pass.title', lang) },
     h('header', { class: 'al-pass-head' }, h('span', {}, 'AstroLife 2126'), h('span', {}, souvenir ? st('souvenir.kicker', lang) : st('pass.title', lang))),
     h('p', { class: 'al-pass-route' }, route({ from: SPACEPORT, to: departure.to }, lang)),

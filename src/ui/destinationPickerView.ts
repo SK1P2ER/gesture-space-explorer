@@ -498,7 +498,7 @@ export class DestinationPickerView {
    */
   /** The page's own HTML panels and controls on screen (what the picker never covers). */
   private obstacles(scene = true, footerItems = false): DOMRect[] {
-    // The footer is a full-width row; its visible items (the place name, Photo, Passport, Settings) are what occupy space.
+    // The footer is a full-width row. Only the visible place name and Settings occupy space.
     // The Japan marker is anchored to the 3D scene: left out where a place must not depend on the scene.
     // footerItems: each footer row as its own items, so the empty end of a row stays free (the dock's side card).
     const shown = (e: Element) => !(e as HTMLElement).hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
@@ -1120,7 +1120,13 @@ export class DestinationPickerView {
       // with the camera; the way in stays where the page's own controls are and does not chase them.
       // At least 200 px wide (the group wraps to fit).
       const m = 12, bh = this.entryBox.offsetHeight || 48, need = Math.min(this.entryBox.scrollWidth || 240, 200);
-      const band = this.bands(false).filter((b) => b.bottom - b.top >= bh && b.right - b.left >= need)
+      // The footer spans the screen, but the gap beside Settings is usable on short phones.
+      const shortBase = innerWidth >= 641 && innerHeight <= 320 && document.body.dataset.mode === 'baseView';
+      const obstacles = this.obstacles(false, shortBase);
+      const preview = shortBase ? document.querySelector<HTMLElement>('#preview:not([hidden])') : null;
+      if (preview?.getClientRects().length) obstacles.push(preview.getBoundingClientRect());
+      const band = freeBands(obstacles, { width: innerWidth, height: innerHeight })
+        .filter((b) => b.bottom - b.top >= bh && b.right - b.left >= need)
         .sort((a, b) => b.bottom - a.bottom || a.left - b.left)[0];
       const x = band ? band.left : m, y = band ? band.bottom - bh : innerHeight - m - bh;
       const maxW = band ? Math.min(360, band.right - band.left) : 360;

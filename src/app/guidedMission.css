@@ -28,12 +28,92 @@ body.guided-active #mission-overlay.is-landing .landing-heading{font-size:.85rem
 body.guided-active #mission-overlay.is-landing .landing-alignment{font-size:.75rem;margin:5px 0}
 @media(max-width:640px){
   #guided-mission{font-size:12px;gap:4px}
-  body.guided-mode header.hud.top{max-width:calc(100vw - 150px);padding:8px 10px}
+  body.guided-mode{--guided-notice-space:150px}
+  body.guided-mode header.hud.top{max-width:calc(100vw - var(--guided-notice-space));padding:8px 10px}
   body.guided-active #mission-overlay.is-landing .mission-actions{width:auto;max-height:36dvh;overflow-y:auto}
+}
+/* The guided header stays visible in flight. Centre the notice in the strip
+   to its right, allowing for the header's 12px left inset and 8px gaps. */
+@media(max-width:640px) and (min-height:501px){
+  body.guided-mode.mission-active:has(#mission-overlay.is-flight:not([hidden])) #gesture-flash{
+    left:calc(100% - (var(--guided-notice-space) - 12px) / 2);
+    width:max-content;max-width:calc(var(--guided-notice-space) - 28px);
+    padding-inline:10px;overflow-wrap:anywhere;
+  }
 }
 @media(max-height:500px){
   body.guided-mode header.hud.top{max-width:42vw;max-height:65dvh}
   body.guided-mode #mission-hud{top:calc(76px + var(--sat));left:auto;right:12px}
   body.guided-mode.mission-active #mission-hud{top:12px;left:auto;right:12px}
   body.guided-active #mission-overlay.is-landing .mission-actions{top:calc(110px + var(--sat));max-height:calc(100dvh - 130px);overflow-y:auto}
+}
+@media(orientation:landscape) and (max-height:500px){
+  body.guided-active #mission-overlay.is-landing .mission-actions{
+    top:calc(8px + var(--sat, 0px));
+    bottom:auto;
+    left:auto;
+    right:calc(12px + var(--sar, 0px));
+    width:min(250px, 46vw);
+    max-height:calc(100dvh - 16px - var(--sat, 0px) - var(--sab, 0px));
+  }
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud{
+    top:calc(8px + var(--sat, 0px));
+    right:calc(min(250px, 46vw) + 22px + var(--sar, 0px));
+    left:auto;
+  }
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) header.hud.top{
+    max-width:min(42vw, calc(100vw - min(250px, 46vw) - 210px));
+  }
+}
+@media(orientation:landscape) and (max-height:500px) and (max-width:719px){
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud{
+    top:auto;
+    bottom:calc(8px + var(--sab, 0px));
+    left:calc(12px + var(--sal, 0px));
+    right:auto;
+  }
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) header.hud.top{
+    max-width:calc(100vw - min(250px, 46vw) - 36px);
+    max-height:48dvh;
+  }
+}
+/* Landing on desktops and tablets: the card starts below what is above it (this header, the Earth map button, the
+   journey status) and ends inside the window. The journey status also moves the whole overlay down, which would count
+   this header twice: the overlay stays at the top and only the card makes the room. */
+@media(min-width:641px) and (min-height:501px){
+  body.guided-mode.guided-active #mission-overlay.is-landing{top:0}
+  body.guided-mode.guided-active #mission-overlay.is-landing .mission-actions{
+    --guided-above:calc(var(--header-bottom, 0px) + 12px);
+    --guided-card-top:max(calc(24px + var(--sat, 0px)), var(--guided-above), calc(var(--journey-bottom, 0px) + 8px));
+    top:var(--guided-card-top);
+    max-height:calc(100dvh - var(--guided-card-top) - 16px - var(--sab, 0px));
+  }
+  body.guided-mode.guided-active:has(.spaceport-navigation:not([hidden])) #mission-overlay.is-landing .mission-actions{
+    --guided-above:calc(var(--header-bottom, 0px) + 68px);
+  }
+}
+/* The HUD has the bottom left corner here: Earth map stands beside it. The two share the width the landing card leaves
+   (12px margins, 10px to the card, 8px between them). */
+@media(orientation:landscape) and (max-height:500px) and (max-width:719px){
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])):has(.spaceport-navigation:not([hidden])){
+    --guided-left:calc(100vw - min(250px, 46vw) - 34px - var(--sal, 0px) - var(--sar, 0px));
+    --guided-hud:min(150px, calc(var(--guided-left) * .62));
+  }
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])):has(.spaceport-navigation:not([hidden])) #mission-hud{
+    width:var(--guided-hud);
+  }
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) .spaceport-navigation{
+    left:calc(20px + var(--sal, 0px) + var(--guided-hud));
+    width:min(185px, calc(var(--guided-left) - var(--guided-hud) - 8px));
+  }
+}
+/* Very low windows: a full HUD would reach up over the header's instructions. It keeps the place (without its label)
+   and puts the fuel on one line. */
+@media(orientation:landscape) and (max-height:320px) and (max-width:719px){
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud{padding-block:6px}
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud .fuel{margin-bottom:4px}
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud dl{grid-template-columns:auto minmax(0,1fr);gap:0 8px;margin:0}
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud dt:first-child{display:none}
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud dd{margin:0}
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud dd:nth-child(2){grid-column:1/-1}
 }

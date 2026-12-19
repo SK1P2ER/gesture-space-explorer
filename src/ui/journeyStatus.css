@@ -37,6 +37,7 @@
   width: min(420px, calc(100vw - 32px)); padding: 14px 18px 16px; border-radius: 16px; border-color: #8fe0cc61;
   background: linear-gradient(145deg, #14243bf5, #0b1526f5); text-align: start;
   box-shadow: 0 10px 34px #0007; animation: journey-in .35s ease-out;
+  max-height: calc(100dvh - 24px - var(--sat, 0px) - var(--sab, 0px)); overflow-y: auto;
 }
 /* Leads with the place (large), then its world (secondary), then the one action. The ✓ badge stays small. */
 .journey-arrived { margin: 0; color: #a6e5d8; font-size: .74rem; font-weight: 600; }
@@ -44,10 +45,16 @@
 #journey-arrival .journey-planet { margin: 2px 0 12px; color: #b3c6dd; font-size: .9rem; font-weight: 500; overflow-wrap: anywhere; }
 .journey-explore { display: block; width: 100%; color: #102a43; background: #9fe3f5; border: 0; padding: 10px 18px; }
 #journey-arrival .chip:not([hidden]) { margin: 8px 8px 0 0; }
+/* The card's other ways on (Passport, postcard, the way back from the Moon): the panels' quiet chips, a finger high. */
+#journey-arrival .chip {
+  min-height: 44px; padding: 6px 14px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer;
+  color: var(--fg); background: #ffffff06; font: inherit; font-size: .82rem; line-height: 1.4; text-align: start;
+}
+#journey-arrival .chip:is(:hover, :focus-visible) { background: #ffffff10; border-color: #b9cadd55; }
 .journey-explore:hover { background: #c1effb; }
 .journey-explore:focus-visible, .journey-retry:focus-visible { outline: 2px solid #e6f5ff; outline-offset: 3px; }
 /* The arrival card's Explore action opens the same view. */
-body[data-journey='arrived'] #base-panel .horizon { display: none; }
+body[data-journey='arrived'][data-journey-layout] #base-panel .horizon { display: none; }
 /* While the card is the next step, the base overview (description, gravity, local time, sunrise/sunset, sky) stays
    in the panel's Overview tab, quieter: dimmed and smaller, the description cut to two lines. Hover or focus brings it
    back in full. Nothing is removed from the accessibility tree. */
@@ -63,15 +70,78 @@ body[data-journey='arrived'] #base-panel :is(dt, dd) { color: #9aabbe; }
 body[data-journey='arrived'] #base-panel .base-tabs { margin: 12px 0; }
 /* Short landscape: the card takes the right-hand column; the folded panel keeps its title and actions below it. */
 @media (orientation: landscape) and (max-height: 500px) {
+  /* Align the top controls and leave space for the folded panel below Explore. */
+  body[data-journey-layout='land'] #clean-view { top: calc(10px + var(--sat, 0px)); }
+  body[data-journey-layout='land'] #base-panel[data-collapsed='true'] { padding-bottom: 5px; }
+  body[data-journey-layout='land'] #base-panel[data-collapsed='true'] .base-view-actions { row-gap: 3px; }
   /* The card already names the base: the folded panel shows its handle (Overview opens from it) and its actions. */
   body[data-journey='arrived'] #base-panel[data-collapsed='true'] :is(.base-heading, .base-tabs) { display: none; }
   body[data-journey='arrived'] #base-panel[data-collapsed='true'] .base-view-actions { margin-top: 2px; padding-right: 36px; }
   body[data-journey='arrived'] #base-panel[data-collapsed='true'] > .close { top: 18px; }
   /* The ✓ badge moves to the card's top corner, so the card stays short beside the world. */
-  body[data-journey-layout='land'] #journey-arrival { padding: 8px 14px 10px; }
+  body[data-journey-layout='land'] #journey-arrival { padding: 5px 14px 8px; }
   body[data-journey-layout='land'] #journey-arrival .journey-arrived { position: absolute; top: 9px; inset-inline-end: 14px; }
   body[data-journey-layout='land'] #journey-arrival h2 { padding-inline-end: 6.5em; }
   body[data-journey-layout='land'] #journey-arrival:lang(my) { line-height: 1.6; }
+  /* At Tanegashima the card shares the row with the folded panel and is lower than its content: its buttons stand in one
+     row under the title, so all of them show at once, and the trip's summary comes last and scrolls. The two small ones
+     take what they need for one line, Explore the rest; the row wraps if the card is too narrow for them. A label that
+     needs two lines is split near its middle, so no short word stands alone, but Explore's Japanese one stays in one
+     piece. Two lines need the 5px above and below: Burmese marks would touch the button's edge, the upper ones in Safari
+     and the lower ones in Chrome. */
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival:not([hidden]) { display: flex; flex-wrap: wrap; column-gap: 8px; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > :is(h2, .journey-planet, #journey-recap) { flex: 0 0 100%; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-recap { order: 1; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > button { flex: 1 1 auto; width: min-content; margin: 0 0 6px; padding: 5px 11px; font-size: .82rem; line-height: 1.35; white-space: normal; text-wrap: balance; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > .journey-explore { word-break: keep-all; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > .chip:not([hidden]) { flex-grow: 99; max-width: max-content; padding-inline: 8px; text-align: center; }
+}
+/* With browser controls visible, a short phone can have room for just one row.
+   Lead with the actions and let the trip details scroll underneath. */
+@media (orientation: landscape) and (max-height: 270px) {
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > button { order: -1; }
+  /* Break after the actions, then fit badge, place and planet on one line before
+     the scrollable trip recap. Keep the previous wrapping on narrower phones. */
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival::before { content: ''; flex: 0 0 100%; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival .journey-arrived { position: static; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > :is(#journey-arrival-title, #journey-arrival-planet) { flex-basis: auto; }
+  body.local-spaceport-view[data-journey-layout='land'] #journey-arrival h2 { padding-inline-end: 0; }
+}
+/* Upright phones too low for the card above the folded panel (every iPhone in Safari, 360x740): the card already names
+   the base, so the mission HUD steps aside and the folded panel keeps its handle and its actions, as in landscape. */
+@media (max-width: 640px) and (min-height: 501px) and (max-height: 800px) {
+  body[data-journey='arrived'] #mission-hud { display: none; }
+  body[data-journey='arrived'] #base-panel[data-collapsed='true'] :is(.base-heading, .base-tabs) { display: none; }
+  body[data-journey='arrived'] #base-panel[data-collapsed='true'] .base-view-actions { margin-top: 2px; padding-right: 36px; }
+  body[data-journey='arrived'] #base-panel[data-collapsed='true'] > .close { top: 18px; }
+}
+/* A folded panel stays below the arrival buttons. Expanding the sheet hides the card. */
+body[data-journey='arrived'] #base-panel[data-collapsed='true'] { z-index: 6; }
+/* The projected vehicle label can cross the card or sheet when the phone turns. */
+body[data-journey='arrived'] .active-vehicle-label { z-index: 5; }
+/* Folded from the Travel tab the panel has no actions left: it stays high enough for its × (Tanegashima has its own row below). */
+body:not(.local-spaceport-view)[data-journey='arrived'] #base-panel[data-collapsed='true'] { min-height: 66px; }
+/* On phones the card stands where the picker's "Choose a destination" button goes, and its edge stuck out from behind the
+   card. The button comes back as soon as the card steps aside (the panel opens, Explore). */
+body:is([data-journey-layout='phone'], [data-journey-layout='land']) #picker-entry { visibility: hidden; }
+/* Tanegashima's ground controls need a full sheet. Keep the same labelled handle and close
+   button under the card whichever tab was selected before folding. */
+body.local-spaceport-view[data-journey-layout='land'] #mission-hud { display: none; }
+body.local-spaceport-view[data-journey-layout='land'] #base-panel[data-collapsed='true'] {
+  left: auto; width: min(340px, 43vw);
+}
+body.local-spaceport-view[data-journey='arrived'] #base-panel[data-collapsed='true'] {
+  padding: 4px 60px 4px 12px;
+}
+body.local-spaceport-view[data-journey='arrived'] #base-panel[data-collapsed='true'] :is(.base-heading, .base-content) { display: none; }
+body.local-spaceport-view[data-journey='arrived'] #base-panel[data-collapsed='true'] > .close {
+  top: 4px; right: 8px; width: 44px; height: 44px;
+}
+body.local-spaceport-view[data-journey='arrived'] #base-panel[data-collapsed='true'] .base-sheet-handle {
+  height: 44px; color: var(--fg); font: inherit; font-size: .85rem;
+}
+body.local-spaceport-view[data-journey='arrived'] #base-panel[data-collapsed='true'] .base-sheet-handle::after {
+  content: attr(aria-label); display: block; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 /* During destination preparation, match the visual treatment to the native disabled state. */
 #base-panel button[data-journey-held]:disabled { opacity: .55; filter: saturate(.35); cursor: not-allowed; }
@@ -87,6 +157,37 @@ body[data-journey='arrived'][data-journey-layout='phone']:not(.mission-active) #
   top: auto; bottom: calc(var(--journey-above, 40%) + 10px); max-width: calc(100vw - 32px);
 }
 body.journey-on #mission-overlay:not(.horizon) { top: max(16%, calc(var(--journey-bottom, 0px) + 8px)); }
+/* A phone held sideways: the landing card is about as tall as the screen, so below the status its buttons left the
+   screen. It keeps the top, and the status steps aside as in a phone's flight (the live announcement stays). */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.journey-on #mission-overlay.is-landing { top: 0; }
+  body.journey-on:has(#mission-overlay.is-landing:not([hidden])) > #journey-status { display: none; }
+}
+
+/* Use the same bottom flight bar as ordinary trips. Keep the live announcement
+   and show the route again whenever the flight controls are absent. */
+@media (max-width: 640px) {
+  body[data-journey='transit']:has(#mission-overlay.is-flight:not([hidden])) > #journey-status { display: none; }
+  body[data-journey='transit'] #mission-overlay.is-flight { top: auto; }
+  body.mission-active:not(.guided-mode):has(#mission-overlay.is-flight:not([hidden])) {
+    --flight-hud-width: 150px;
+    --flight-left: calc(8px + var(--sal));
+    --flight-right: calc(8px + var(--sar));
+  }
+  body.mission-active:not(.guided-mode):has(#mission-overlay.is-flight:not([hidden])) #mission-hud {
+    top: calc(8px + var(--sat)); left: var(--flight-left); width: var(--flight-hud-width);
+  }
+  body.mission-active:has(#mission-overlay.is-flight:not([hidden])) #gesture-flash {
+    top: calc(8px + var(--sat)); bottom: auto;
+  }
+  /* Centre the launch notice in the free space beside the flight HUD. */
+  body.mission-active:not(.guided-mode):has(#mission-overlay.is-flight:not([hidden])) #gesture-flash {
+    --notice-start: calc(var(--flight-left) + var(--flight-hud-width) + 8px);
+    left: calc((100% + var(--notice-start) - var(--flight-right)) / 2);
+    max-width: calc(100% - var(--notice-start) - var(--flight-right));
+    width: max-content; overflow-wrap: anywhere;
+  }
+}
 
 @media (max-width: 700px) {
   #journey-status { font-size: .82rem; padding: 6px 12px; }
@@ -112,6 +213,21 @@ body.journey-on #mission-overlay:not(.horizon) { top: max(16%, calc(var(--journe
   }
   body[data-journey='arrived']:not(.mission-active):has(#preview.tucked:not([hidden])) #gesture-flash {
     right: calc(58px + var(--sar, 0px)); max-width: calc(50vw - 60px - var(--sar, 0px));
+  }
+}
+/* On short phones the sheet occupies the right side all the way down.
+   Use the gap beside Settings, or above the picker while the sheet is open. */
+@media (min-width: 641px) and (max-height: 320px) {
+  body.local-spaceport-view[data-journey='arrived']:not(.mission-active) #gesture-flash {
+    right: calc(min(340px, 43vw) + 24px + var(--sar));
+    max-width: calc(100vw - min(340px, 43vw) - 170px - var(--sal) - var(--sar));
+    bottom: calc(14px + var(--sab));
+    font-size: .78rem; line-height: 1.6;
+    padding: 2px 10px;
+    border-radius: 12px;
+  }
+  body.local-spaceport-view[data-journey='arrived']:not(.mission-active):has(#base-panel[data-collapsed='false']) #gesture-flash {
+    bottom: calc(76px + var(--sab));
   }
 }
 @keyframes journey-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }

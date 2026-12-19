@@ -1,6 +1,13 @@
 import type {LocalSpaceportScene,GroundPose} from './localSpaceportScene';
+import type {Lang} from '../data/bodies';
 import type {SpaceportVehicle} from '../sim/spaceportView';
 import type {Insets} from './cameraRig';
+
+const CANVAS_LABEL: Record<Lang, string> = {
+  en: 'Tanegashima Spaceport · 3D ground view',
+  my: 'Tanegashima အာကာသဆိပ်ကမ်း · 3D မြေပြင်မြင်ကွင်း',
+  ja: '種子島宇宙港 · 3D地上ビュー',
+};
 
 /** One view lease, independent of the sole Mission simulation. */
 export class LocalSpaceport {
@@ -14,7 +21,14 @@ export class LocalSpaceport {
   private suppressed=false;
   private wasDocking=false;
   private low=true;
+  private lang:Lang='ja';
   constructor(private readonly steer:(x:number,y:number)=>void){this.host.id='local-spaceport';this.host.hidden=true;document.body.append(this.host);}
+  setLanguage(lang:Lang){
+    if(this.lang===lang&&this.scene?.renderer.domElement.getAttribute('aria-label')===CANVAS_LABEL[lang])return;
+    this.lang=lang;
+    this.applyLabel(this.scene??this.loadingScene);
+  }
+  private applyLabel(target:LocalSpaceportScene|null){target?.renderer.domElement.setAttribute('aria-label',CANVAS_LABEL[this.lang]);}
   get active(){return this.requested&&this.status==='ready';}
   get canvas(){return this.active?this.scene?.renderer.domElement??null:null;}
   get camera(){return this.scene?.camera??null;}
@@ -45,6 +59,7 @@ export class LocalSpaceport {
     void import('./localSpaceportScene').then(async({LocalSpaceportScene})=>{
       if(controller.signal.aborted)return;
       const scene=this.loadingScene=new LocalSpaceportScene(this.host,this.low,this.steer);
+      this.applyLabel(scene);
       try {
         await scene.load(controller.signal);
         if(controller.signal.aborted||this.controller!==controller){scene.dispose();return;}

@@ -6,10 +6,15 @@
 #local-spaceport { position:fixed; inset:0; z-index:1; }
 #local-spaceport[hidden] { display:none; }
 #spaceport-ground-canvas { width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
+#spaceport-ground-canvas:focus-visible { outline:2px solid #88ddd7; outline-offset:-2px; }
+/* Keep the camera above the ground renderer (1) and below mission controls (3). */
+body.local-spaceport-view #preview { z-index:2; }
 body.local-spaceport-view .hud,body.local-spaceport-view #base-panel { z-index:3; }
+/* On phones the base panel reaches up to the mission HUD: its title stays readable, as in the orbit view. */
+body.local-spaceport-view #base-panel { z-index:4; }
 body.local-spaceport-view #scene { visibility:hidden; }
 body.local-spaceport-view :is(#labels,#sky-labels,#focus,#loading) { visibility:hidden; }
-.spaceport-navigation { position:fixed; top:calc(var(--header-bottom,90px) + 12px); right:16px; z-index:15; width:min(185px,calc(50vw - 24px)); }
+.spaceport-navigation { position:fixed; top:max(calc(12px + var(--sat,0px)), calc(var(--header-bottom,90px) + 12px)); right:calc(16px + var(--sar,0px)); z-index:15; width:min(185px,calc(50vw - 24px)); }
 .spaceport-navigation button { min-height:44px; width:100%; white-space:normal; }
 body.photo-mode .spaceport-navigation { visibility:hidden; }
 .japan-view-controls button { flex:1 1 120px; min-width:0; min-height:44px; white-space:normal; line-height:1.5; }
@@ -19,7 +24,9 @@ body.clean-view .japan-site-marker,body.photo-mode .japan-site-marker { visibili
 body.clean-view .active-vehicle-label, body.photo-mode .active-vehicle-label, body.photo-mode .mission-resume { visibility:hidden; }
 .mission-resume { position:fixed; left:16px; bottom:100px; z-index:35; width:min(340px,calc(100vw - 64px)); padding:16px; border:1px solid #71cfcb88; border-radius:16px; color:#ecf1f8; background:#101d2cf5; box-shadow:0 8px 30px #0006; }
 .mission-resume p { font-size:.85rem; line-height:1.6; margin:0 0 12px; }
-.mission-resume button { margin:4px; min-height:44px; }
+.mission-resume button { margin:4px; min-height:44px; padding:8px 16px; border:1px solid #a3badb24; border-radius:11px; color:#e7edf6; background:#203048; font:inherit; font-size:.85rem; font-weight:550; cursor:pointer; }
+.mission-resume button:hover { background:#2b3d57; }
+.mission-resume button:focus-visible { outline:2px solid #88ddd7; outline-offset:3px; }
 /* A refused journey action points at the choice: a warmer edge and one short line, no motion. */
 .mission-resume.remind { border-color:#ffd38a; }
 .mission-resume .resume-hint { margin:8px 0 0; font-size:.8rem; color:#ffd38a; }
@@ -60,10 +67,13 @@ body.clean-view .active-vehicle-label, body.photo-mode .active-vehicle-label, bo
   transform: none;
   width: min(320px, calc(100vw - 48px - var(--sal, 0px) - var(--sar, 0px)));
   max-height: calc(100dvh - 48px - var(--sat, 0px) - var(--sab, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px;
   text-align: left;
   pointer-events: none;
 }
+#mission-overlay.is-landing .mission-actions:has(.landing-help[open]) { pointer-events: auto; }
 #mission-overlay.is-landing .landing-heading { min-height: 44px; padding-inline-end: 7rem; margin: 0 0 8px; font-size: .95rem; line-height: 1.5; overflow-wrap: anywhere; }
 #mission-overlay .altitude-label { display: flex; justify-content: space-between; gap: 8px; color: #b4c3d5; font-size: .75rem; margin: 0 0 6px; }
 #mission-overlay .altitude-value { color: #ecf1f8; font-variant-numeric: tabular-nums; }
@@ -75,7 +85,8 @@ body.clean-view .active-vehicle-label, body.photo-mode .active-vehicle-label, bo
 #mission-overlay .altitude .fill { background: #71cfcb; border-radius: inherit; }
 #mission-overlay .buttons { display: grid; grid-template-columns: 1fr; gap: 8px; }
 #mission-overlay.is-landing .buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-#mission-overlay button.chip {
+/* Earth map stands beside the landing card: it shares the look of the card's quiet buttons (Hand steering). */
+#mission-overlay button.chip, .spaceport-navigation button {
   min-height: 44px;
   padding: 11px 16px;
   color: #e7edf6;
@@ -87,12 +98,12 @@ body.clean-view .active-vehicle-label, body.photo-mode .active-vehicle-label, bo
   font-weight: 550;
   cursor: pointer;
 }
-#mission-overlay button.chip:hover { background: #2b3d57; }
-#mission-overlay button.chip:focus-visible { outline: 2px solid #88ddd7; outline-offset: 3px; }
+#mission-overlay button.chip:hover, .spaceport-navigation button:hover { background: #2b3d57; }
+#mission-overlay button.chip:focus-visible, .spaceport-navigation button:focus-visible { outline: 2px solid #88ddd7; outline-offset: 3px; }
 #mission-overlay button.auto-land { color: #161a23; background: var(--action, #f28c57); border-color: var(--action, #f28c57); font-weight: 700; }
 #mission-overlay button.auto-land:hover { background: #ffc58f; }
 #mission-overlay button.auto-land[aria-pressed="true"] { color: #e5fffb; background: #19433f; border-color: #6bbeb052; }
-#mission-overlay.is-landing button.chip { min-width: 0; padding: 8px 10px; border-radius: 24px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
+#mission-overlay.is-landing button.chip, .spaceport-navigation button { min-width: 0; padding: 8px 10px; border-radius: 24px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
 #mission-overlay.is-landing :is(button, summary) { pointer-events: auto; }
 #mission-overlay .landing-help > summary {
   position: absolute;
@@ -152,14 +163,26 @@ body.clean-view .active-vehicle-label, body.photo-mode .active-vehicle-label, bo
   #mission-overlay.is-countdown .count { font-size: 5rem; }
 }
 
-@media (max-height: 500px) and (min-width: 641px) {
+@media (orientation: landscape) and (max-height: 500px) {
   #mission-overlay.is-landing .mission-actions { top: calc(16px + var(--sat, 0px)); bottom: auto; left: auto; right: calc(16px + var(--sar, 0px)); transform: none; width: min(300px, 42vw); max-height: calc(100dvh - 32px - var(--sat, 0px) - var(--sab, 0px)); padding: 12px; }
   #mission-overlay.is-landing .mission-eyebrow { display: none; }
   #mission-overlay.is-landing .mission-title { font-size: 1rem; }
   #mission-overlay.is-landing .buttons { grid-template-columns: 1fr 1fr; }
-  #mission-overlay.is-landing button.chip { min-height: 44px; font-size: .78rem; padding: 8px; }
+  #mission-overlay.is-landing button.chip, .spaceport-navigation button { min-height: 44px; font-size: .78rem; padding: 8px; }
   #mission-overlay.is-landing .hint { font-size: .65rem; margin-top: 8px; }
   #mission-overlay .altitude { margin-bottom: 10px; }
+  /* The card has the right-hand side: Earth map takes the free corner below the mission HUD. */
+  .spaceport-navigation { top: auto; right: auto; bottom: calc(16px + var(--sab, 0px)); left: calc(16px + var(--sal, 0px)); }
+}
+/* A browser's bars can leave 227 px: the tallest card (Burmese) just fits between narrower margins. */
+@media (orientation: landscape) and (max-height: 240px) {
+  #mission-overlay.is-landing .mission-actions { top: calc(8px + var(--sat, 0px)); max-height: calc(100dvh - 16px - var(--sat, 0px) - var(--sab, 0px)); }
+}
+/* Routes without the journey banner (e.g. Europa → Tanegashima): start the right-hand card below the top-right Earth map button. */
+@media (min-width: 641px) and (min-height: 501px) {
+  body:not(.journey-on):has(.spaceport-navigation:not([hidden])) #mission-overlay.is-landing .mission-actions {
+    top: max(calc(68px + var(--sat, 0px)), calc(var(--header-bottom, 0px) + 68px));
+  }
 }
 
 /* Exploring on foot (the horizon view): one slim edge card with the place, a persistent Return to orbit, a brief
@@ -316,6 +339,11 @@ body.horizon:not(.mission-active) #gesture-flash { top: calc(var(--explore-botto
   #mission-overlay.explore .restore-time:not([hidden]) { animation: explore-hint-in .25s ease-out; }
 }
 @keyframes explore-hint-in { from { opacity: 0; } to { opacity: 1; } }
+/* The Moon card's ways on: the shape of the card's other buttons, a finger high. */
+#mission-overlay.explore .landmark-next {
+  min-height: 44px; padding: 6px 12px; border: 1px solid #ffffff33; border-radius: 12px; cursor: pointer;
+  color: var(--fg); background: #ffffff0d; font: inherit; font-size: .86rem; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere;
+}
 #mission-overlay.explore .moon-explore-return { background: #9fe3f5; border-color: #9fe3f5; color: #102a43; font-weight: 700; }
 #mission-overlay.explore .moon-explore-return:hover { background: #c1effb; }
 #mission-overlay.explore .moon-explore-actions { display: grid; gap: 6px; }
