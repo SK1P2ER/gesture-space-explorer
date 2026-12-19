@@ -45,6 +45,7 @@ export class LocalSpaceportScene {
     this.low=low;
     this.renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});
     this.renderer.domElement.id='spaceport-ground-canvas';this.renderer.domElement.tabIndex=0;
+    this.renderer.domElement.dataset.sceneShortcuts='scene';
     this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.AgXToneMapping;
     this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;
     this.sun.shadow.mapSize.set(1024,1024);this.sun.shadow.normalBias=.4;this.sun.shadow.bias=-.0005;

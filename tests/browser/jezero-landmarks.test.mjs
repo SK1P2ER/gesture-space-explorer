@@ -415,8 +415,7 @@ test('(f) keyboard: open the list, pick with Enter, Esc folds the list and keeps
     assert.equal(order.at(-1), 'pad', `Tab reaches the Landing Pad (${order.join(' → ')})`);
     assert.ok(order.indexOf('habitat') < order.indexOf('pad'), `habitat before pad (${order.join(' → ')})`);
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => window.__app.mission.landmark === 'pad');
-    assert.equal(await page.locator('#landmark-pad').getAttribute('aria-pressed'), 'true');
+    await page.waitForFunction(() => window.__app.mission.landmark === 'pad' && document.querySelector('#landmark-pad').getAttribute('aria-pressed') === 'true');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'landmark-pad', 'focus stays on the chosen landmark');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.querySelector('#explore-landmarks').getAttribute('aria-expanded') === 'false');

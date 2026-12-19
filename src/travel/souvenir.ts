@@ -1,10 +1,11 @@
+import type { Lang } from '../data/bodies';
 import { departureById, isAvatar, isCabin, nameError, REF_PATTERN, type AvatarId, type Booking, type CabinId } from './booking';
 
 // The boarding pass's souvenir link (decision 22). The QR code holds a link to this app with the
 // pass after the "#": a fragment never leaves the browser, so nothing reaches a server, and the
 // link opens the pass as a keepsake on any phone. It is not a ticket and authorizes nothing.
 //
-//   …/?flags=astrolife#souvenir=1&ref=AL-9NH92&nick=Ada&av=a3&fl=AL216&cab=suite
+//   …/?flags=astrolife&lang=en#souvenir=1&ref=AL-9NH92&nick=Ada&av=a3&fl=AL216&cab=suite
 //
 // Whatever a link holds is checked field by field; one bad field and the whole souvenir is ignored
 // (the shell opens on its hub instead). The shell shows the fields as text only (textContent).
@@ -24,10 +25,10 @@ const FIELDS = ['souvenir', 'ref', 'nick', 'av', 'fl', 'cab'] as const;
 
 export const souvenirOf = (b: Booking): Souvenir => ({ ref: b.ref, nick: b.traveller.name, avatar: b.traveller.avatar, flight: b.departure, cabin: b.cabin });
 
-/** The link for a souvenir, on this app (origin and path), with AstroLife's flag so it opens the shell. */
-export function souvenirLink(appUrl: string, s: Souvenir): string {
+/** The link for a souvenir, on this app (origin and path), with AstroLife's flag so it opens the shell, in the sharer's language. */
+export function souvenirLink(appUrl: string, s: Souvenir, lang: Lang): string {
   const url = new URL(appUrl);
-  url.search = '?flags=astrolife';
+  url.search = `?flags=astrolife&lang=${lang}`;
   const fragment = new URLSearchParams({ souvenir: '1', ref: s.ref, nick: s.nick, av: s.avatar, fl: s.flight, cab: s.cabin });
   url.hash = fragment.toString();
   return url.toString();

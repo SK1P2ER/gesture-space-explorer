@@ -33,6 +33,8 @@ export class BasePanel {
   constructor(private readonly emit: (intent: Intent) => void) {
     this.compact?.addEventListener('change', () => {
       if (!this.compact!.matches) this.setCollapsed(false);
+      // Keep the arrival card on rotation unless the visitor is working in the panel.
+      else if (document.body.dataset.journey === 'arrived' && !this.root.contains(document.activeElement)) this.collapse();
     });
   }
 
@@ -170,6 +172,8 @@ export class BasePanel {
     if (this.travel) this.travel.hidden = this.travel.inert = tab !== 'travel' || this.collapsed;
     this.handle?.setAttribute('aria-controls', tab === 'overview' ? 'base-details' : 'base-travel');
   }
+
+  get expandedSheet() { return !!this.compact?.matches && !this.root.hidden && !this.collapsed; }
 
   /** Fold the sheet to its title (narrow screens only; its handle opens it again). Used when the 3D picker takes over. */
   collapse() { this.setCollapsed(true); }

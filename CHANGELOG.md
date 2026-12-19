@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## 2.7.0 — 2026-12-16
+## 2.7.0 — 2026-12-20
 
 Journeys from Tanegashima, things to do at each base, a way to turn the camera off, and everything that has landed on `main` since 2.6.0. It includes 2.6.1's privacy fix.
 
@@ -27,7 +27,11 @@ Journeys from Tanegashima, things to do at each base, a way to turn the camera o
 
 ### Changed
 
-- **Japanese is the first language** on a first visit, and the language the visitor picks is remembered on the device. Until now the app always opened in English.
+- **Photo and Passport** now open from Settings. Keyboard focus returns to Settings when you dismiss the Passport.
+- **Hand control waits for a tap** after reload or history navigation. Turning the camera off also persists across same-tab visits to the app.
+- **Short landscape screens** keep planet cards dismissible and give Burmese route labels and Launch Preview controls more space. The webcam stays above the ground scene.
+- **Moving three fingers** during the base countdown no longer selects another destination.
+- **Japanese is the first language** on a first visit, and the language the visitor picks is remembered on the device. Until now the app always opened in English. The address now names the language in English too (`&lang=en`), so a link shared in English opens in English. AstroLife's boarding-pass links name it as well.
 - **Burmese is drawn with a self-hosted Noto Sans Myanmar** (one variable font file), so it lays out the same on every platform; postcards load it before drawing. Fonts are cached for a year: a new version of a font gets a new file name.
 - The ☰ menu is a **Settings** drawer, grouped into scene and display settings and tools and information.
 - The bases' descriptions are rewritten, and Tanegashima is described as the fictional spaceport where journeys start.
@@ -37,6 +41,10 @@ Journeys from Tanegashima, things to do at each base, a way to turn the camera o
 
 - The Moon's terrain around a base no longer shows a black rim, jagged clipping at its edge, or untinted ground patches (#83).
 - The note on Jezero's time presets no longer names Jezero, so it reads correctly wherever the presets appear (#85).
+- **Landing on a phone held sideways, or in a low window:** Auto-land, Hand steering and Help stay on the screen, and opened Help scrolls to its last line.
+- **On the ground on the Moon, Europa and Titan:** the surface no longer fades away when the view is opened from a link, after a reload, with Continue or from the Passport. The Moon's Earth View and its postcard show the Earth there too.
+- **Tanegashima on the ground:** the keyboard shortcuts keep working after the 3D view is clicked or dragged, and the view shows when it has the keyboard focus.
+- The **Earth map** button shown while landing at Tanegashima looks like the app's other buttons, and stays clear of a phone's notch and status bar.
 
 ### Privacy and security
 
@@ -52,7 +60,7 @@ Journeys from Tanegashima, things to do at each base, a way to turn the camera o
 
 - `?flags=planetarium`: the destination picker as a dock beside the globe, with Inspect, a journey plan and a preview camera.
 - `?flags=picker3d`: the 3D destination picker and free mode; with `studio` as well, a studio layout spike.
-- `?flags=astrolife,guided`: a five-minute guided mission for exhibitions, usable without a camera.
+- `?flags=astrolife,guided`: a five-minute guided mission for exhibitions, usable without a camera. While landing, its instructions, mission readout, Earth map button and landing card keep apart in low and sideways windows, and Auto-land stays in the window.
 - How flags combine, and which tests cover each: `docs/flags.md`.
 
 ### Development
@@ -60,6 +68,10 @@ Journeys from Tanegashima, things to do at each base, a way to turn the camera o
 - Biome lints the code in CI. `main.ts` is being split into smaller modules (`docs/decisions.md`, entries 25 and 26).
 - A physics bridge to Jolt Physics compiled to WebAssembly, with its native build and tests. The app doesn't use it yet.
 - CI: the smoke suite runs in shards, the destination-picker and planetarium suites are required checks, a nightly run covers Chromium, Firefox and WebKit, actions are pinned by SHA, and Node and Emscripten versions are pinned in one file each.
+
+### Known issue planned for v2.7.1
+
+- The camera status and Camera Off control are hidden from launch countdown through landing. Switching away from the tab or locking the device stops the camera. Restore access to the Camera Off control during this flow in v2.7.1.
 
 ## 2.6.1 — 2026-12-08
 

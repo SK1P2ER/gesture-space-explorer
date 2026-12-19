@@ -45,6 +45,12 @@ const list = (page) => page.evaluate(() => [...document.querySelectorAll('#passp
 test('the newest stamp (Jezero) leads, marked Latest, named "Jezero Dome · Mars"; earned before unvisited; data unchanged', async () => {
   const { page, context, errors } = await open('en', { width: 1280, height: 800 });
   try {
+    await page.locator('#menu').click();
+    await page.locator('#passport').press('Enter');
+    await page.locator('#passport-panel .close:focus').waitFor({ timeout: 10000 });
+    await page.keyboard.press('Escape');
+    await page.locator('#menu:focus').waitFor({ timeout: 10000 });
+    await page.locator('#menu').click();
     await page.locator('#passport').click();
     await page.locator('#passport-panel').waitFor({ state: 'visible' });
     const stamps = await list(page);
@@ -69,7 +75,18 @@ test('Burmese and Japanese: the Jezero stamp line and a localized date; the pane
   for (const [lang, viewport] of [['my', { width: 390, height: 844 }], ['ja', { width: 390, height: 844 }], ['my', { width: 844, height: 390 }]]) {
     const { page, context, errors } = await open(lang, viewport);
     try {
-      await page.evaluate(() => window.__app.bus.emit({ type: 'togglePassport', open: true }));
+      await page.locator('#menu').click();
+      for (const id of ['photo', 'passport']) {
+        const button = page.locator(`#footer-menu #${id}`);
+        await button.waitFor({ state: 'visible' });
+        assert.ok(await button.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return r.height >= 44 && el.scrollWidth <= el.clientWidth + 1 &&
+            el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }), `${lang} ${viewport.width}: ${id} should be readable and tappable without scrolling`);
+      }
+      await page.locator('#passport').click();
+      await page.locator('#footer-menu').waitFor({ state: 'hidden' });
       await page.locator('#passport-panel').waitFor({ state: 'visible' });
       const [first] = await list(page);
       assert.equal(first.base, 'jezero');
@@ -89,6 +106,44 @@ test('Burmese and Japanese: the Jezero stamp line and a localized date; the pane
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
+});
+
+test('Passport shortcuts return to the scene after pointer dismissal by close or Escape', async () => {
+  const { page, context, errors } = await open('en', { width: 1280, height: 800 });
+  try {
+    for (const action of ['close', 'Escape']) {
+      await page.locator('#menu').click();
+      await page.locator('#passport').click();
+      await page.locator('#passport-panel').waitFor({ state: 'visible' });
+      if (action === 'close') await page.locator('#passport-panel .close').click();
+      else await page.keyboard.press('Escape');
+      await page.locator('#passport-panel').waitFor({ state: 'hidden', timeout: 10000 });
+      assert.equal(await page.locator('#menu:focus').count(), 0, action);
+      await page.keyboard.press('j');
+      await page.locator('#passport-panel').waitFor({ state: 'visible', timeout: 10000 });
+      await page.keyboard.press('j');
+      await page.locator('#passport-panel').waitFor({ state: 'hidden', timeout: 10000 });
+    }
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('opening a Passport landmark gives Explore its keyboard shortcuts', async () => {
+  const { page, context, errors } = await open('en', { width: 1280, height: 800 });
+  try {
+    for (const keyboard of [true, false]) {
+      const activate = (selector) => keyboard ? page.locator(selector).press('Enter') : page.locator(selector).click();
+      await activate('#menu');
+      await activate('#passport');
+      await activate('#passport-jezero-habitat');
+      await page.locator('body.horizon').waitFor();
+      await page.locator('#passport-panel').waitFor({ state: 'hidden' });
+      assert.equal(await page.locator('#menu:focus').count(), 0, 'Explore must own the keys');
+      await page.keyboard.press('o');
+      await page.locator('body.horizon').waitFor({ state: 'detached', timeout: 10000 });
+    }
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
 });
 
 test('no stamps yet: no Latest tag, every base "Not yet visited", nothing reordered', async () => {

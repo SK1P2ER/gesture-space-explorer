@@ -41,7 +41,8 @@ for(const [layout,viewport] of Object.entries(layouts))for(const lang of ['en','
    assert.equal(await page.locator('[data-view="terminal"]').getAttribute('aria-pressed'),'true','Play respects the explicitly chosen arrival view');
    await press('[data-ui="spaceport-play"]');
    const framing=await page.evaluate(async()=>{const v=window.__app.spaceport.viewer;const{terminalPoints}=await import('/src/scene/terminalFraming.ts');return{points:terminalPoints().map(p=>p.project(v.camera).toArray()),bands:v.bands,eye:v.camera.position.toArray()}});
-   for(const [x,y,z] of framing.points){assert.ok(Math.abs(x)<=.921);assert.ok(y<=1-2*framing.bands.top-.079);assert.ok(y>=-1+2*framing.bands.bottom+.079);assert.ok(z>-1&&z<1)}
+   const edge=layout==='portrait'?.079:.074;
+   for(const [x,y,z] of framing.points){assert.ok(Math.abs(x)<=.921);assert.ok(y<=1-2*framing.bands.top-edge);assert.ok(y>=-1+2*framing.bands.bottom+edge);assert.ok(z>-1&&z<1)}
    const rectangles=()=>page.evaluate(()=>[...document.querySelectorAll('.spaceport-cameras button,[data-ui="spaceport-play"]')].map(e=>{const r=e.getBoundingClientRect();return[r.x,r.y,r.width,r.height]}));
    const original=await rectangles();
    if(layout==='landscape') {

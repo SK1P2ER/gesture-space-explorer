@@ -146,3 +146,114 @@ for (const [label, viewport, lang] of [['390x844', { width: 390, height: 844 }, 
     } finally { await context.close(); }
   });
 }
+
+test('ground canvas keeps keyboard shortcuts after click-drag and during Tanegashima landing, while UI controls keep theirs', async () => {
+  const { context, page } = await ground({ width: 1280, height: 800 }, { lang: 'en' });
+  try {
+    const canvas = page.locator('#spaceport-ground-canvas');
+    await canvas.waitFor({ state: 'visible' });
+    // Localized accessible name in en, ja, my and keyboard shortcut survival after clicking & dragging the canvas.
+    const box = await canvas.boundingBox();
+    const cx = box.x + box.width * 0.45, cy = box.y + box.height * 0.5;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + 60, cy - 20, { steps: 5 });
+    await page.mouse.up();
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'spaceport-ground-canvas');
+    const labels = {};
+    labels[await page.locator('html').getAttribute('lang')] = await canvas.getAttribute('aria-label');
+    // L switches language even while the ground canvas has focus, and updates its accessible name.
+    await page.keyboard.press('l');
+    const lang2 = await page.locator('html').getAttribute('lang');
+    assert.notEqual(lang2, 'en', 'L must switch language when ground canvas is focused');
+    labels[lang2] = await canvas.getAttribute('aria-label');
+    await page.keyboard.press('l');
+    const lang3 = await page.locator('html').getAttribute('lang');
+    assert.notEqual(lang3, lang2);
+    labels[lang3] = await canvas.getAttribute('aria-label');
+    await page.keyboard.press('l');
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    for (const code of ['en', 'ja', 'my']) {
+      assert.ok((labels[code] ?? '').trim().length > 0, `ground canvas must have an accessible name in ${code}: ${JSON.stringify(labels)}`);
+    }
+    assert.equal(new Set(Object.values(labels)).size, 3, `ground canvas name must be localized per language: ${JSON.stringify(labels)}`);
+
+    // Destination arrows work while the ground canvas is focused (opens/cycles destination picker or base destination).
+    await page.keyboard.press('ArrowRight');
+    const picker = page.locator('#destination-picker');
+    if (await picker.isVisible({ timeout: 2000 }).catch(() => false)) {
+      const firstSelected = await page.locator('#destination-picker .picker-target[data-state="selected"]').getAttribute('data-base');
+      assert.ok(firstSelected, 'ArrowRight must select a destination in the picker');
+      await page.keyboard.press('ArrowRight');
+      const secondSelected = await page.locator('#destination-picker .picker-target[data-state="selected"]').getAttribute('data-base');
+      assert.notEqual(secondSelected, firstSelected, 'second ArrowRight must step to the next destination');
+      await page.keyboard.press('Escape');
+      await picker.waitFor({ state: 'hidden', timeout: 5000 });
+      // Return focus to the ground canvas after closing the picker.
+      await page.mouse.click(cx, cy);
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'spaceport-ground-canvas');
+    } else {
+      const destAfter = await page.evaluate(() => window.__app.mission.destination?.base.id ?? null);
+      assert.ok(destAfter, 'ArrowRight must choose a destination when ground canvas is focused');
+    }
+
+    // ? toggles keyboard shortcuts help state even while the ground canvas has focus.
+    const helpBefore = await page.evaluate(() => window.__app.state.helpOpen);
+    await page.keyboard.press('?');
+    assert.equal(await page.evaluate(() => window.__app.state.helpOpen), !helpBefore, '? must toggle helpOpen when ground canvas is focused');
+    assert.equal(await page.locator('#help').evaluate((el) => el.hidden), helpBefore);
+    await page.keyboard.press('?');
+    assert.equal(await page.evaluate(() => window.__app.state.helpOpen), helpBefore);
+
+    // Native UI controls (tabs, buttons, inputs) keep their own keys and are never hijacked by scene shortcuts.
+    await page.locator('#base-tab-travel').focus();
+    await page.keyboard.press('l');
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en', 'L must not fire while a tab has focus');
+    await page.locator('#menu').click();
+    await page.locator('#weight').click();
+    const weightInput = page.locator('#weight-panel input');
+    await weightInput.focus();
+    await page.keyboard.press('l');
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en', 'L must not fire while an input has focus');
+    await page.locator('#weight-panel .close').click();
+
+    // Clicking the ground canvas again and pressing Escape exits ground view to Earth map.
+    await page.mouse.click(cx, cy);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'spaceport-ground-canvas');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !window.__app.localSpaceport.active, null, { timeout: 5000 });
+  } finally { await context.close(); }
+
+  // During a Tanegashima landing, clicking the ground canvas must not break arrows, A, or Enter.
+  const landCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  try {
+    await landCtx.addInitScript(() => {
+      localStorage.setItem('gse.quality', 'low');
+      navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('test: no camera', 'NotAllowedError'); };
+    });
+    const page = await landCtx.newPage();
+    page.setDefaultTimeout(60000);
+    await page.goto(`${url}/?lang=en&base=jezero`);
+    await page.waitForFunction(() => window.__app?.modes?.mode === 'baseView' && window.__app?.mission?.base?.base.id === 'jezero');
+    await page.evaluate(() => { window.__app.bus.emit({ type: 'chooseDestination', baseId: 'cape' }); window.__app.bus.emit({ type: 'launch' }); });
+    await page.waitForFunction(() => window.__app.modes.mode === 'travel' && window.__app.mission.trip);
+    await page.evaluate(() => { const t = window.__app.mission.trip; t.elapsed = t.seconds - 0.01; });
+    await page.waitForFunction(() => window.__app.modes.mode === 'docking' && window.__app.mission.dock && window.__app.localSpaceport.active);
+    const fall = await page.evaluate(() => { const d = window.__app.mission.dock, p = d.params; d.params = { descent: 0, gust: 0 }; return p; });
+    const canvas = page.locator('#spaceport-ground-canvas');
+    const box = await canvas.boundingBox();
+    await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.5);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'spaceport-ground-canvas');
+
+    await page.keyboard.press('ArrowLeft');
+    assert.ok(await page.evaluate(() => (window.__app.mission.dock.steer?.x ?? 0) < 0), 'ArrowLeft must steer during landing with ground canvas focused');
+    await page.keyboard.press('a');
+    await page.locator('#mission-overlay .auto-land[aria-pressed="true"]').waitFor({ timeout: 5000 });
+    await page.keyboard.press('a');
+    await page.locator('#mission-overlay .auto-land[aria-pressed="false"]').waitFor({ timeout: 5000 });
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => window.__app.mission.dock.auto), true, 'Enter must engage Auto-land during landing with ground canvas focused');
+    await page.evaluate((p) => { window.__app.mission.dock.params = p; }, fall);
+    await page.waitForFunction(() => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === 'cape');
+  } finally { await landCtx.close(); }
+});

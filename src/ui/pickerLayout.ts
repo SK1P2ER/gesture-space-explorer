@@ -86,7 +86,7 @@ export function dockLayout({ ids, obstacles, footerItems, preview, viewport }: D
   const cardRight = w - pad;
   let cardLeft = narrow ? pad : w - pad - 310;
   if (shortLandscape) {
-    // Footer items reaching in from the left under the card's column (Settings, on a 568px phone on its side) would
+    // Footer items reaching in from the left under the card's column would
     // end the card at the footer: when it can stay 220px wide (its buttons wrap their labels, see data-slim and the
     // short-landscape row in destinationPicker.css), the card starts after them and reaches the bottom.
     const under = items.filter((o) => o.top > h * .5 && o.right > cardLeft && o.left < cardRight);
@@ -118,8 +118,8 @@ export function dockLayout({ ids, obstacles, footerItems, preview, viewport }: D
   }
   const cardTop = Math.max(cardTopLimit, cardBottom - (narrow ? Math.min(420, h * .56) : 390));
   const cardRect = { left: cardLeft, right: cardRight, top: cardTop, bottom: cardBottom };
-  // The narrowest cards take the compact confirm layout (destinationPicker.css, data-slim).
-  const slim = narrow ? w <= 380 : cardRight - cardLeft < 280;
+  // Short or narrow cards take the compact confirm layout (destinationPicker.css, data-slim).
+  const slim = narrow ? w <= 380 : cardRight - cardLeft < 280 || cardBottom - cardTop < 200;
   return { targets, cardRect, row, slim };
 }
 

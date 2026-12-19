@@ -13,6 +13,8 @@
   --sp-text-xs: .75rem; --sp-text-sm: .875rem; --sp-text-md: 1rem; --sp-text-lg: 1.125rem;
   /* spacing, radii, targets */
   --sp-space-1: 4px; --sp-space-2: 8px; --sp-space-3: 12px; --sp-space-4: 16px; --sp-gap: 16px;
+  /* beside the camera housing and the round corners of a phone held sideways */
+  --sp-left: max(var(--sp-gap), env(safe-area-inset-left, 0px)); --sp-right: max(var(--sp-gap), env(safe-area-inset-right, 0px));
   --sp-radius-sm: 10px; --sp-radius: 16px; --sp-radius-lg: 20px; --sp-target: 44px;
   /* surfaces */
   --sp-panel: rgb(11 22 36 / .88); --sp-surface-solid: #0c1726; --sp-scrim: rgb(3 11 21 / .72); --sp-zone-bg: rgb(11 22 36 / .8);
@@ -51,7 +53,7 @@
 #spaceport-view .spaceport-retry { position: absolute; left: 50%; top: calc(min(42%, calc(100% - var(--sp-band-bottom, 0px) - 132px)) + 56px); transform: translateX(-50%); background: var(--sp-panel); }
 
 /* Top column: bar, then the hint, the help panel (right) and the place card (left) below it */
-.spaceport-top { position: absolute; left: var(--sp-gap); right: var(--sp-gap); top: max(var(--sp-gap), env(safe-area-inset-top)); display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-space-3); pointer-events: none; }
+.spaceport-top { position: absolute; left: var(--sp-left); right: var(--sp-right); top: max(var(--sp-gap), env(safe-area-inset-top)); display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-space-3); pointer-events: none; }
 .spaceport-top > * { pointer-events: auto; flex: 0 0 auto; }
 /* The column stops above the dock (--sp-band-bottom, set by the view): a card that doesn't fit scrolls instead of
    sliding under the dock. */
@@ -116,7 +118,7 @@
 #spaceport-view[data-details='open'] .spaceport-zone { display: none !important; }
 
 /* Dock */
-.spaceport-dock { position: absolute; left: 50%; bottom: max(var(--sp-gap), env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(1180px, 100vw - 2 * var(--sp-gap)); box-sizing: border-box; padding: var(--sp-radius-sm) var(--sp-space-4) 14px; border-radius: var(--sp-radius-lg); display: flex; flex-direction: column; gap: var(--sp-space-2); max-height: 60dvh; overflow-y: auto; overscroll-behavior: contain; }
+.spaceport-dock { position: absolute; left: var(--sp-left); right: var(--sp-right); bottom: max(var(--sp-gap), env(safe-area-inset-bottom)); max-width: 1180px; margin-inline: auto; box-sizing: border-box; padding: var(--sp-radius-sm) var(--sp-space-4) 14px; border-radius: var(--sp-radius-lg); display: flex; flex-direction: column; gap: var(--sp-space-2); max-height: 60dvh; overflow-y: auto; overscroll-behavior: contain; }
 .spaceport-transport { display: flex; align-items: flex-start; gap: var(--sp-space-4); }
 .spaceport-track { position: relative; flex: 1 1 auto; min-width: 0; }
 #spaceport-timeline { display: block; width: 100%; height: 28px; margin: 0; accent-color: var(--sp-play); cursor: pointer; }
@@ -178,8 +180,8 @@
 /* Side zones: at the bottom of the band between the top bar and the dock (never under either, and clear of the place
    card above them, which they once covered on desktop and phones). Their position depends only on the bar and dock. */
 #spaceport-view .spaceport-zone { pointer-events: auto; top: calc(var(--sp-band-top, 0px) + 12px); bottom: calc(var(--sp-band-bottom, 0px) + 12px); margin: auto 0 0; width: 150px; height: auto; max-height: min(340px, 42dvh); padding: 0 var(--sp-radius-sm); border-radius: 24px; border: 2px solid rgb(255 255 255 / .38); background: var(--sp-zone-bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; font-weight: 700; }
-.spaceport-zone-prev { left: var(--sp-gap); }
-.spaceport-zone-next { right: var(--sp-gap); }
+.spaceport-zone-prev { left: var(--sp-left); }
+.spaceport-zone-next { right: var(--sp-right); }
 .spaceport-zone-place { font-size: var(--sp-text-xs); font-weight: 400; color: var(--sp-muted); }
 /* Gesture states (cyan), on the target itself (ring-on-target, owner 2026-11-20): dwelling = thin outline and the ring
    filling; armed = a steady 3 px outline and the full ring, unchanged while 👍 is held (the 👍 prompt fills instead);
@@ -239,7 +241,7 @@
   .spaceport-close-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   #spaceport-view[data-purpose='mission'] .spaceport-heading { flex-wrap: wrap; }
   #spaceport-view[data-purpose='mission'] .spaceport-heading h2 { flex-basis: 100%; }
-  .spaceport-dock { left: 0; right: 0; bottom: 0; transform: none; width: auto; border-radius: var(--sp-radius-lg) var(--sp-radius-lg) 0 0; border-width: 1px 0 0; padding: var(--sp-radius-sm) var(--sp-space-3) max(12px, env(safe-area-inset-bottom)); }
+  .spaceport-dock { left: 0; right: 0; bottom: 0; transform: none; width: auto; border-radius: var(--sp-radius-lg) var(--sp-radius-lg) 0 0; border-width: 1px 0 0; padding: var(--sp-radius-sm) var(--sp-right) max(12px, env(safe-area-inset-bottom)) var(--sp-left); }
   .spaceport-phase { display: none; }
   .spaceport-markers { height: auto; margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-space-1); }
   /* Touch: the range input is a 44 px hit area. The 8 px above reach into the dock's padding, so the track (drawn centred)
@@ -265,9 +267,12 @@
   .spaceport-dock { padding-top: 6px; padding-bottom: var(--sp-space-2); gap: var(--sp-space-1); }
   .spaceport-markers { height: 36px; }
 }
+@media (max-height: 500px) and (max-width: 640px) {
+  .spaceport-dock { padding-bottom: max(var(--sp-space-2), env(safe-area-inset-bottom)); }
+}
 /* Short landscape (a phone on its side, e.g. 844×390): a two-row dock. The markers sit in four equal columns, so long
-   labels wrap instead of running into each other, and they carry the phase text as on a phone. Play, the views and
-   one sideways-scrolling row of chips share the second row.
+   labels wrap instead of running into each other, and they carry the phase text as on a phone. Play sits beside the timeline.
+   The cameras and the scrolling place chips share the second row.
    Item 3: the bar becomes one row of a grid with the hint in its middle (the bar's own box steps aside with
    display: contents), so the hint no longer takes a row of its own; the home tip (✋) is left out here for room. The
    place card spans the band between the side zones: name, Details and close on one line, then a one-sentence summary;
@@ -282,8 +287,16 @@
   #spaceport-view:lang(my) .spaceport-marker { line-height: 1.6; }
   #spaceport-view .spaceport-marker::before { left: 8px; }
   #spaceport-view .spaceport-marker:is([data-state='current'], [data-state='scrub'])::before { left: 4px; }
-  .spaceport-dock-row { flex-wrap: nowrap; gap: var(--sp-space-2); }
-  /* The fourth camera uses spare horizontal padding, leaving room for a complete place chip in the scroll row. */
+  /* Play stands beside the timeline, so every view shows in full in the row below: a hand can't swipe a row. */
+  .spaceport-dock { display: grid; grid-template-columns: auto auto minmax(120px, 1fr); align-items: center; gap: var(--sp-space-1) var(--sp-space-2); }
+  .spaceport-transport, .spaceport-dock-row { display: contents; }
+  #spaceport-view .spaceport-play { grid-area: 1 / 1; }
+  .spaceport-track { grid-area: 1 / 2 / auto / -1; }
+  .spaceport-cameras { grid-area: 2 / 1 / auto / 3; min-width: 0; overflow-x: auto; }
+  .spaceport-landmarks { grid-area: 2 / 3; }
+  #spaceport-view:lang(my) .spaceport-cameras { gap: 0; padding: 0; }
+  #spaceport-view:lang(my) .spaceport-cameras button { font-size: var(--sp-text-xs); padding-inline: 2px; }
+  .spaceport-dock { padding-inline: 6px; }
   #spaceport-view .spaceport-cameras button { padding-inline: 6px; }
   #spaceport-view .spaceport-play { min-height: 48px; padding: 0 var(--sp-space-2); }
   .spaceport-landmarks { flex: 1 1 0; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; padding-bottom: 2px; }
@@ -308,11 +321,24 @@
   .spaceport-coach-home { display: none; }
   #spaceport-view .spaceport-top > #spaceport-about { grid-row: 2; grid-column: 1 / -1; justify-self: end; max-height: 100%; }
   #spaceport-view .spaceport-top > #spaceport-inspection { grid-row: 2; grid-column: 1 / -1; justify-self: center; max-height: 100%;
-    width: min(540px, 100vw - 2 * (120px + var(--sp-gap) + var(--sp-space-3)));
+    width: min(540px, 100vw - var(--sp-left) - var(--sp-right) - 2 * (120px + var(--sp-space-3)));
     display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: var(--sp-space-2); align-items: center; padding: 6px 6px 10px var(--sp-space-4); }
   #spaceport-inspection h3 { grid-column: 1; grid-row: 1; margin: 0; font-size: var(--sp-text-md); }
   #spaceport-inspection .spaceport-details-open { display: inline-flex; grid-column: 2; grid-row: 1; align-items: center; border-color: var(--sp-hand); color: var(--sp-hand-text); font-weight: 700; position: relative; }
   #spaceport-view #spaceport-inspection .spaceport-card-close { position: relative; right: auto; top: auto; grid-column: 3; grid-row: 1; }
   #spaceport-inspection .spaceport-place-description { display: none; }
   #spaceport-inspection .spaceport-place-summary { display: block; grid-column: 1 / -1; grid-row: 2; padding-right: var(--sp-space-2); }
+}
+/* Keep the last camera and Boarding in reach at the narrow end of the two-row layout. */
+@media (max-height: 500px) and (min-width: 641px) and (max-width: 740px) {
+  #spaceport-view .spaceport-cameras button { flex-shrink: 0; min-width: var(--sp-target); font-size: var(--sp-text-xs); padding-inline: 3px; }
+  .spaceport-cameras { gap: 0; padding: 0; }
+}
+/* A phone on its side is too narrow for the title beside the hint (the hint ran over the Day button): they share one
+   place, and the title steps aside while a hand shows. */
+@media (max-height: 500px) and (min-width: 641px) and (max-width: 1000px) {
+  .spaceport-heading h2, .spaceport-coach { grid-column: 1 / 3; max-width: 100%; }
+  .spaceport-coach { padding: var(--sp-space-1) var(--sp-space-2); }
+  .spaceport-heading h2 { justify-self: start; }
+  #spaceport-view[data-hand='on'] .spaceport-heading h2 { visibility: hidden; }
 }

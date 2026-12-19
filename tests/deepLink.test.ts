@@ -55,28 +55,37 @@ describe('deep links: what a URL opens', () => {
 describe('deep links: the address for what is on screen', () => {
   const view = { body: 'sun', base: null, horizon: false, lang: 'en' as const };
 
-  it('the overview in English is the bare address', () => {
-    expect(linkSearch('', view, false)).toBe('');
-    expect(linkSearch('?body=mars&lang=ja', view, false)).toBe('');
+  it('the overview names only the language', () => {
+    expect(linkSearch('', view, false)).toBe('?lang=en');
+    expect(linkSearch('?body=mars&lang=ja', view, false)).toBe('?lang=en');
   });
 
-  it('names the body, or the base and its view, and a language other than English', () => {
-    expect(linkSearch('', { ...view, body: 'saturn' }, false)).toBe('?body=saturn');
-    expect(linkSearch('', { ...view, body: 'mars', base: 'jezero' }, false)).toBe('?base=jezero');
+  it('names every language, English too: a visitor with no choice of their own gets Japanese', () => {
+    for (const lang of ['en', 'my', 'ja'] as const) {
+      expect(linkSearch('', { ...view, lang }, false)).toBe(`?lang=${lang}`);
+      expect(linkSearch('?lang=my&lang=ja', { ...view, body: 'saturn', lang }, false)).toBe(`?body=saturn&lang=${lang}`); // said once
+    }
+  });
+
+  it('names the body, or the base and its view, and the language', () => {
+    expect(linkSearch('', { ...view, body: 'saturn' }, false)).toBe('?body=saturn&lang=en');
+    expect(linkSearch('', { ...view, body: 'mars', base: 'jezero' }, false)).toBe('?base=jezero&lang=en');
     expect(linkSearch('', { ...view, body: 'mars', base: 'jezero', horizon: true, lang: 'my' }, false)).toBe('?base=jezero&view=horizon&lang=my');
-    expect(linkSearch('?base=cape&debug', { ...view, body: 'earth', base: 'cape' }, false)).toBe('?debug&base=tanegashima');
+    expect(linkSearch('?base=cape&debug', { ...view, body: 'earth', base: 'cape' }, false)).toBe('?debug&base=tanegashima&lang=en');
   });
 
   it('keeps every other parameter, and the date only while that moment is still shown', () => {
-    expect(linkSearch('?flags=build&debug&body=mars', { ...view, body: 'earth' }, false)).toBe('?flags=build&debug&body=earth'); // as typed
-    expect(linkSearch('?debug', view, false)).toBe('?debug'); // nothing to add: untouched
-    expect(linkSearch('?date=2061-07-28&body=halley', { ...view, body: 'halley' }, true)).toBe('?date=2061-07-28&body=halley');
-    expect(linkSearch('?date=2061-07-28&body=halley', { ...view, body: 'halley' }, false)).toBe('?body=halley');
+    expect(linkSearch('?flags=build&debug&body=mars', { ...view, body: 'earth' }, false)).toBe('?flags=build&debug&body=earth&lang=en'); // as typed
+    expect(linkSearch('?debug', view, false)).toBe('?debug&lang=en');
+    expect(linkSearch('?date=2061-07-28&body=halley', { ...view, body: 'halley' }, true)).toBe('?date=2061-07-28&body=halley&lang=en');
+    expect(linkSearch('?date=2061-07-28&body=halley', { ...view, body: 'halley' }, false)).toBe('?body=halley&lang=en');
   });
 
   it('round-trips: the address for a view opens that view', () => {
     const views = [
+      view,
       { ...view, body: 'jupiter' },
+      { ...view, body: 'moon', base: 'tranquility', horizon: true, lang: 'my' as const },
       { ...view, body: 'mars', base: 'jezero', horizon: true, lang: 'ja' as const },
       { ...view, body: 'moon', base: 'tranquility' },
       { ...view, body: 'earth', base: 'cape' },
@@ -86,7 +95,7 @@ describe('deep links: the address for what is on screen', () => {
       expect(link.body === undefined ? 'sun' : link.body).toBe(v.body);
       expect(link.base ?? null).toBe(v.base);
       expect(link.view === 'horizon').toBe(v.horizon);
-      expect(link.lang ?? 'en').toBe(v.lang);
+      expect(link.lang).toBe(v.lang);
     }
   });
 });

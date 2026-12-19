@@ -86,12 +86,13 @@ function installWatch({ hold, css }) {
 }
 
 /** A browser of its own, driven directly. */
-async function launch({ deny = false } = {}) {
+async function launch({ deny = false, disableBFCache = false } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'camera-lifecycle-'));
   // The hosted Ubuntu runner does not provide a usable sandbox for this direct Chromium launch.
   const sandboxArgs = process.platform === 'linux' && process.env.GITHUB_ACTIONS === 'true' ? ['--no-sandbox'] : [];
   const browser = spawn(chromium.executablePath(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check',
     '--use-fake-device-for-media-stream', deny ? '--use-fake-ui-for-media-stream=deny' : '--use-fake-ui-for-media-stream', '--window-size=1100,760',
+    ...(disableBFCache ? ['--disable-back-forward-cache'] : []),
     ...sandboxArgs, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const url = await new Promise((resolve, reject) => {
     let text = '';
@@ -502,6 +503,98 @@ lifecycle('permission denied: hiding changes nothing, and asking again is safe',
   assert.deepEqual([again.streams, again.live, again.status], [0, 0, 'keyboard']);
 });
 
+for (const readOnly of [false, true]) {
+  lifecycle(`mobile photo Save then same-tab navigation keeps camera off (session storage ${readOnly ? 'read-only' : 'normal'})`, {}, async (b) => {
+    const app = await openApp(b, '/?lang=en', { phone: { width: 392, height: 728 } });
+    await app.tracking();
+    // Model quota exhaustion after startup. Reads still succeed, including on the next page.
+    if (readOnly) {
+      function exhaust() {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (this === sessionStorage && key.startsWith('gse.')) throw new DOMException('Full', 'QuotaExceededError');
+          set.call(this, key, value);
+        };
+      }
+      await app.evaluate(exhaust);
+      await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${exhaust})()` }, app.sid);
+    }
+    const wake = async (sel) => {
+      await app.key('Shift', 'ShiftLeft', 16);
+      await app.until(s => window.__camera.point(s)?.ok, sel, sel);
+    };
+    await wake('#camera-off');
+    await app.touch('#camera-off');
+    await offByUser(app, 1, 'before photo');
+    await b.send('Browser.setDownloadBehavior', { behavior: 'deny' });
+    await app.evaluate(() => {
+      // Force the mobile Save route on desktop Chromium, and intercept the PNG before disk I/O.
+      Object.defineProperty(navigator, 'canShare', { value: () => true });
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.href.startsWith('blob:')) window.__camera.saved = this.download;
+        click.call(this);
+      };
+    });
+    await wake('#menu');
+    await app.touch('#menu');
+    await app.until(() => window.__camera.point('#photo')?.ok, null, 'photo action');
+    await app.touch('#photo');
+    await app.until(() => window.__camera.point('#photo-toast .save')?.ok, null, 'Save photo');
+    await app.touch('#photo-toast .save');
+    await app.until(() => window.__camera.saved?.endsWith('.png'), null, 'photo download');
+    assert.equal((await app.state()).calls, 1);
+    const origin = await app.evaluate(() => performance.timeOrigin);
+    await app.goto('/?base=cape&lang=my');
+    await app.until(old => performance.timeOrigin !== old &&
+      ['tracking', 'keyboard'].includes(document.querySelector('#status')?.dataset.kind), origin, 'new document');
+    const state = await app.state();
+    assert.equal(state.calls, 0, 'no automatic camera request after Save and navigation');
+    off(state, 'same tab');
+    await wake('#hand-control');
+    await app.touch('#hand-control');
+    await restartedOnce(app, 1, 'manual restart');
+  });
+}
+
+// A history traversal can rebuild the page without restoring the old JS heap.
+// Force that path separately from the persisted pageshow test below.
+for (const navigation of ['reload', 'back_forward', 'navigate']) {
+  for (const explicitOff of [true, false]) {
+    if (navigation === 'navigate' && !explicitOff) continue;
+    const label = `fresh document ${navigation} after camera ${explicitOff ? 'off' : 'on'}`;
+    lifecycle(label, { disableBFCache: navigation === 'back_forward' }, async (b) => {
+      const app = await openApp(b, '/?lang=en');
+      await app.tracking();
+      if (explicitOff) {
+        await app.click('#camera-off');
+        await offByUser(app, 1, 'before navigation');
+      }
+      const origin = await app.evaluate(() => performance.timeOrigin);
+      if (navigation === 'reload') {
+        await b.send('Page.reload', {}, app.sid);
+      } else if (navigation === 'navigate') {
+        await app.goto('/?lang=en&base=tanegashima');
+      } else {
+        const history = await b.send('Page.getNavigationHistory', {}, app.sid);
+        await app.goto('/textures/LICENSE.txt');
+        await app.until(() => location.pathname === '/textures/LICENSE.txt', null, 'leaving app');
+        await b.send('Page.navigateToHistoryEntry', { entryId: history.entries[history.currentIndex].id }, app.sid);
+      }
+      await app.until(old => location.pathname === '/' && performance.timeOrigin !== old &&
+        ['tracking', 'keyboard'].includes(document.querySelector('#status')?.dataset.kind), origin, label);
+      assert.equal(await app.evaluate(() => performance.getEntriesByType('navigation')[0].type), navigation);
+      await delay(500);
+      const s = await app.state();
+      assert.equal(s.calls, 0, 'no automatic camera request in a new document');
+      off(s, label);
+      assert.equal(s.status, 'keyboard');
+      await app.click('#hand-control');
+      await restartedOnce(app, 1, label);
+    });
+  }
+}
+
 // The dev server's hot-reload socket keeps a page out of the back-forward cache, so only the built app can prove a real restore.
 lifecycle('pagehide and a real back-forward restore: released, off, and it restarts', { skip: dev ? 'dev server: the hot-reload socket makes the page ineligible for the back-forward cache; runs against the built app' : false }, async (b) => {
   const app = await openApp(b, '/?lang=en');
@@ -656,6 +749,128 @@ lifecycle('a cancelled press, unseen or on the visible control, starts nothing a
   await app.until(() => window.__camera.point('#hand-control')?.ok, null, 'the restart control', 5000);
   await app.touch('#hand-control');
   await restartedOnce(app, 2, 'the deliberate tap after cancelled presses');
+});
+
+// Exercise the same document across rotation. A fresh page per viewport misses
+// stale panel measurements and accidental camera restarts during resize.
+for (const [lang, portrait, landscape] of [
+  ['my', { width: 392, height: 784 }, { width: 856, height: 283 }],
+  ['ja', PORTRAIT_320, { width: 568, height: 320 }],
+  ['en', PORTRAIT_430, { width: 844, height: 390 }],
+]) {
+  lifecycle(`mobile camera layout: ${lang} portrait, landscape and restart`, {}, async (b) => {
+    const phone = { ...portrait, css: portrait.css && `@media (orientation: portrait) { ${portrait.css} }` };
+    const app = await openApp(b, `/?base=tanegashima&lang=${lang}`, { phone });
+    async function check(size, active, phase) {
+      const label = `${lang}-${phase}`;
+      await app.until(([w, h]) => innerWidth === w && innerHeight === h, [size.width, size.height], label);
+      await app.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      const issues = await app.evaluate((on) => {
+        const problems = [];
+        const selectors = [on ? '#camera-off' : '#hand-control', '#menu', '#base-panel'];
+        if (on) selectors.push('#preview');
+        const boxes = [];
+        for (const sel of selectors) {
+          const el = document.querySelector(sel);
+          const r = el?.getBoundingClientRect();
+          if (!r?.width || !r.height || el.hidden) {
+            problems.push(`${sel} missing`);
+            continue;
+          }
+          if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1)
+            problems.push(`${sel} clipped: ${JSON.stringify(r)}`);
+          if (el.matches('button') && !window.__camera.point(sel)?.ok) problems.push(`${sel} not tappable`);
+          for (const [name, box] of boxes) {
+            const x = Math.min(box.right, r.right) - Math.max(box.left, r.left);
+            const y = Math.min(box.bottom, r.bottom) - Math.max(box.top, r.top);
+            if (x > 1 && y > 1) problems.push(`${name} overlaps ${sel} by ${x}x${y}`);
+          }
+          boxes.push([sel, r]);
+        }
+        return problems;
+      }, active);
+      await app.shot(label);
+      assert.deepEqual(issues, [], label);
+    }
+    const rotate = (size) => b.send('Emulation.setDeviceMetricsOverride',
+      { ...size, deviceScaleFactor: 2, mobile: true }, app.sid);
+    await app.tracking();
+    await check(portrait, true, 'portrait');
+    for (const tucked of [true, false]) {
+      await app.touch('#preview .preview-toggle');
+      await app.until(t => document.querySelector('#preview').classList.contains('tucked') === t, tucked, 'preview toggle');
+      await check(portrait, true, tucked ? 'tucked' : 'expanded');
+    }
+    await rotate(landscape);
+    await restartedOnce(app, 1, 'after rotation');
+    await check(landscape, true, 'landscape');
+    if (lang === 'my') {
+      // The Redmi loses another 57px with Chrome's browser bars open.
+      const short = { width: 856, height: 226 };
+      await rotate(short);
+      await check(short, true, 'short');
+      const handle = '#base-panel .base-sheet-handle';
+      if (await app.evaluate(s => document.querySelector(s).getAttribute('aria-expanded') === 'false', handle))
+        await app.touch(handle);
+      await app.until(() => ['#base-tab-overview', '#base-tab-travel', '#base-panel > .close'].every(
+        s => window.__camera.point(s)?.ok), null, 'short landscape base controls');
+      await app.touch('#base-tab-travel');
+      await app.until(() => document.querySelector('#base-tab-travel').getAttribute('aria-selected') === 'true', null, 'Travel opened');
+      await check(short, true, 'short-travel');
+      await rotate(landscape);
+    }
+    await app.hide();
+    await app.show();
+    await app.keyboard();
+    off(await app.state(), 'landscape return');
+    await check(landscape, false, 'restart');
+    await app.touch('#hand-control');
+    await restartedOnce(app, 2, 'landscape tap');
+    await rotate({ width: portrait.width, height: portrait.height });
+    await restartedOnce(app, 2, 'portrait return');
+    await check(portrait, true, 'restored');
+  });
+}
+
+lifecycle('idle tab return: the first visible restart target stays under a single touch', {}, async (b) => {
+  const app = await openApp(b, '/?lang=en', { phone: PORTRAIT_430 });
+  await app.tracking();
+  // Start with the status fully shrunk. On return it used to expand and wrap the
+  // newly visible restart button onto the next line between touch-down and click.
+  await app.until(() => document.body.classList.contains('immersive') &&
+    getComputedStyle(document.querySelector('#status')).fontSize === '0px', null, 'settled idle status', 20000);
+  await app.evaluate(() => {
+    window.__restartEvents = [];
+    for (const type of ['pointerdown', 'pointerup', 'click']) {
+      document.addEventListener(type, (event) => {
+        const point = window.__camera.point('#hand-control');
+        window.__restartEvents.push({
+          type, target: event.target.id, trusted: event.isTrusted,
+          center: point && [Math.round(point.x), Math.round(point.y)],
+        });
+      }, true);
+    }
+  });
+  await app.hide();
+  await app.show();
+  const first = await app.until(() => {
+    const p = window.__camera.point('#hand-control');
+    return p?.ok ? p : null;
+  }, null, 'first actionable restart control', 10000);
+  // Press immediately at that exact point and hold across the 250 ms transition.
+  await app.press(first, 300);
+  await app.until(() => window.__restartEvents.some(e => e.type === 'click'), null, 'restart tap click', 5000);
+  const events = await app.evaluate(() => window.__restartEvents);
+  const center = [Math.round(first.x), Math.round(first.y)];
+  assert.deepEqual(events, ['pointerdown', 'pointerup', 'click'].map(type => ({
+    type, target: 'hand-control', trusted: true, center,
+  })), 'the first visible restart target must stay in place and receive the click');
+  await restartedOnce(app, 2, 'first touch after idle tab return');
+  const s = await app.state();
+  assert.deepEqual([s.calls, s.streams, s.live, s.ended], [2, 2, 1, 1]);
 });
 
 lifecycle('one touch on the restart control is one click, one camera request and one session', {}, async (b) => {

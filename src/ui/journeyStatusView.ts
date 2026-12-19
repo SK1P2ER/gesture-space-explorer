@@ -104,7 +104,7 @@ export class JourneyStatusView {
       this.resize = new ResizeObserver(() => this.measure());
       this.resize.observe(this.pill); this.resize.observe(this.card);
     }
-    addEventListener('resize', this.measure);
+    addEventListener('resize', this.reflow);
   }
 
   /**
@@ -179,13 +179,29 @@ export class JourneyStatusView {
     if (phaseChanged) this.live.textContent = text; // once per phase change; a language change re-labels silently
     // Try again hides itself and leaves focus on the status; a new failure puts it back on Try again.
     if (phaseChanged && phase === 'failed' && focusFree && (document.activeElement === this.pill || document.activeElement === document.body)) this.retry.focus();
-    if (!this.card.hidden && wasHidden && focusFree) {
+    // Refolding the base sheet restores the card without taking keyboard focus from the handle.
+    if (!this.card.hidden && wasHidden && focusFree && (phaseChanged || !document.activeElement?.closest('#base-panel'))) {
       const action = guidedComplete && !this.passport.hidden ? this.passport : this.explore;
       action.focus({ preventScroll: true });
     }
     if (!arrived && document.activeElement === this.explore) (document.activeElement as HTMLElement).blur();
     this.place(now);
+    if (wasHidden && !this.card.hidden) this.card.scrollTop = 0;
   }
+
+  // The browser bars can switch the action row from below the heading to
+  // above it without rotating. Preserve a reader's scroll on other resizes.
+  private actionsFirst = innerWidth > innerHeight && innerHeight <= 270;
+
+  // Reposition immediately on rotation. The old portrait top may be outside the
+  // new viewport, especially while the renderer is suspended or resizing.
+  private readonly reflow = () => {
+    const rotated = !this.card.hidden && document.body.dataset.journeyLayout !== journeyLayout(innerWidth, innerHeight);
+    const actionsFirst = innerWidth > innerHeight && innerHeight <= 270;
+    this.place(performance.now());
+    if (rotated || actionsFirst !== this.actionsFirst) this.card.scrollTop = 0;
+    this.actionsFirst = actionsFirst;
+  };
 
   private placedAt = 0;
   /**
@@ -204,20 +220,20 @@ export class JourneyStatusView {
     if (!el) { this.measure(); return; }
     const visible = (q: string) => [...document.querySelectorAll<HTMLElement>(q)].filter((e) => !e.hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden').map((e) => e.getBoundingClientRect());
     const gap = 10, W = innerWidth, H = innerHeight;
-    const above = visible('header.hud.top, #mission-hud, #clean-view, #timebar').filter((r) => r.top < H / 2);
+    const above = visible('header.hud.top, #mission-hud, #clean-view, #timebar, .spaceport-navigation').filter((r) => r.top < H / 2).sort((a, b) => a.top - b.top);
     /** Puts the element's centre between left and left + width; its box. */
     const across = (left: number, width: number) => {
       el.style.left = `${left + width / 2}px`; el.style.maxWidth = `${width}px`;
       if (el === this.card) el.style.width = `${width}px`;
       return el.getBoundingClientRect();
     };
-    const below = (x0: number, x1: number) => {
+    const below = (x0: number, x1: number, height = 0) => {
       let top = 12;
-      for (const r of above) if (r.left < x1 && x0 < r.right) top = Math.max(top, r.bottom + gap);
+      for (const r of above) if (r.left < x1 && x0 < r.right && (!height || top + height + gap > r.top)) top = Math.max(top, r.bottom + gap);
       return top;
     };
     const done = (top: number) => { el.style.top = `${Math.round(top)}px`; this.measure(); };
-    const inset = (side: 'sal' | 'sar' | 'sat') => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--${side}`)) || 0;
+    const inset = (side: 'sal' | 'sar' | 'sat' | 'sab') => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--${side}`)) || 0;
     if (el === this.pill && this.shown === 'failed' && journeyLayout(W, H) === 'phone') {
       const left = 16 + inset('sal'), width = W - left - 16 - inset('sar');
       const box = across(left, width);
@@ -229,6 +245,23 @@ export class JourneyStatusView {
     }
     if (el === this.card) {
       const layout = journeyLayout(W, H);
+      // A return recap can be much taller than a first arrival. Keep the sheet handle and
+      // footer accessible, scrolling the recap inside the remaining space if necessary.
+      const sheet = layout !== 'desk' && visible('body.local-spaceport-view #base-panel[data-collapsed="true"]')[0];
+      if (sheet) {
+        const left = 16 + inset('sal');
+        const right = layout === 'land' ? sheet.left - gap : W - 16 - inset('sar');
+        const top = Math.max(12 + inset('sat'), below(left, right));
+        let bottom = layout === 'land' ? H - 12 - inset('sab') : sheet.top - gap;
+        // Only the footer's buttons count: its box also holds the body's name, which is invisible on the ground.
+        for (const r of visible('footer.hud .footer-links, #preview')) {
+          if (r.left < right && left < r.right && r.top > top) bottom = Math.min(bottom, r.top - gap);
+        }
+        el.style.maxHeight = `${Math.max(56, bottom - top)}px`;
+        const box = across(left, right - left);
+        return done(layout === 'land' ? top : Math.max(top, bottom - box.height));
+      }
+      el.style.maxHeight = '';
       if (layout === 'land') {
         const right = W - 16 - inset('sar'), width = Math.min(380, W / 2 - 24), left = right - width;
         const box = across(left, width), top = below(left, right);
@@ -244,29 +277,32 @@ export class JourneyStatusView {
         if (top >= below(left, left + width)) return done(top);
       }
     }
-    let right = W - 16;
+    const start = 16 + inset('sal');
+    let right = W - 16 - inset('sar');
     for (const r of visible('#base-panel')) if (r.width < W * 0.9 && r.left > W / 2) right = Math.min(right, r.left - gap);
     /** Centred in [left, right], below every top card it would cross. */
     const fit = (left: number) => {
       const width = Math.min(el === this.card ? 420 : 460, right - left);
       const box = across(left, right - left), center = left + (right - left) / 2;
       el.style.maxWidth = `${width}px`; if (el === this.card) el.style.width = `${width}px`;
-      const w = Math.min(box.width, width), top = below(center - w / 2, center + w / 2);
-      return { top, bottom: top + el.getBoundingClientRect().height };
+      const w = Math.min(box.width, width), h = el.getBoundingClientRect().height, top = below(center - w / 2, center + w / 2, h);
+      return { top, bottom: top + h };
     };
-    let best = fit(16);
+    let best = fit(start);
     // Short screens (landscape phones): beside the left-hand mission HUD rather than under it, when that sits higher.
     const hud = visible('#mission-hud')[0];
-    if (best.bottom > H * 0.75 && hud) {
+    if (hud && (best.bottom > H * 0.75 || (el === this.pill && best.top >= hud.bottom))) {
       const beside = fit(hud.right + gap);
-      if (right - hud.right - gap >= 260 && beside.bottom < best.bottom) best = beside; else best = fit(16);
+      if (right - hud.right - gap >= 260 && beside.bottom < best.bottom) best = beside; else best = fit(start);
     }
-    done(best.top);
+    // Never below the screen: a card taller than its room covers the HUD instead (and scrolls when the screen is lower still).
+    const height = el.getBoundingClientRect().height;
+    done(el === this.card ? Math.max(12 + inset('sat'), Math.min(best.top, H - 12 - inset('sab') - height)) : best.top);
   }
 
   dispose() {
     this.resize?.disconnect();
-    removeEventListener('resize', this.measure);
+    removeEventListener('resize', this.reflow);
     this.pill.remove(); this.card.remove(); this.live.remove();
     document.body.classList.remove('journey-on');
     document.documentElement.style.removeProperty('--journey-bottom');

@@ -685,7 +685,9 @@ test('flag on, screen 1: one launch flow: the Travel tab, keys, the finger count
     assert.deepEqual(await app(page), { mode: 'baseView', destination: null, countdown: false }, why);
     assert.equal(await checkpointDestination(page), null, why);
   };
-  const closeFlow = async () => { await page.locator('#destination-picker .picker-back').click(); await page.waitForFunction(() => window.__app.flow.screen === 'closed'); };
+  // The entry button takes the focus a frame after the flow closes, and a focused button keeps its keys: wait for it, or the
+  // blur below can come first and → then goes to the button.
+  const closeFlow = async () => { await page.locator('#destination-picker .picker-back').click(); await page.waitForFunction(() => window.__app.flow.screen === 'closed' && document.activeElement?.id === 'picker-open'); };
   // The Travel tab: a destination opens screen 2 with it as the preview only.
   await page.locator('#base-panel [role="tab"]', { hasText: 'Travel' }).click();
   await page.locator('#base-panel .destinations button', { hasText: 'Kraken Shore' }).click();

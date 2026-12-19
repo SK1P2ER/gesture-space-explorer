@@ -54,6 +54,11 @@ body footer.hud.bottom #settings-close {
 }
 #footer-menu .settings-label { margin: 0; color: #93a8c1; font-size: .68rem; text-transform: uppercase; letter-spacing: .12em; }
 #footer-menu .settings-options { display: grid; grid-template-columns: 1fr; gap: 8px; }
+#footer-menu .settings-memories {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  padding-bottom: 12px;
+  border-bottom: 1px solid #7791b13b;
+}
 body footer.hud.bottom #footer-menu .settings-options > button,
 body footer.hud.bottom #footer-menu .settings-options > a {
   display: block !important;
@@ -68,6 +73,15 @@ body footer.hud.bottom #footer-menu .settings-options > a {
   font-size: .83rem;
   text-decoration: none;
   line-height: 1.4;
+}
+body footer.hud.bottom #footer-menu .settings-memories > button {
+  min-height: 44px;
+  padding: 8px;
+  background: #19344a;
+  border-color: #61bddd45;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 body footer.hud.bottom #footer-menu .settings-options > [hidden] { display: none !important; }
 body footer.hud.bottom #footer-menu .settings-options > #settings-camera:not([hidden]) {
@@ -92,5 +106,11 @@ body footer.hud.bottom #footer-menu #help:not([hidden]) {
 @media (max-width: 640px), (max-height: 500px) {
   footer.hud.bottom .footer-links { gap: 6px; }
   footer.hud.bottom .footer-links > button { min-height: 44px; padding: 8px 10px; font-size: .75rem; }
-  body footer.hud.bottom #footer-menu { left: calc(12px + var(--sal, 0px)); bottom: calc(104px + var(--sab, 0px)); width: min(340px, calc(100vw - 24px - var(--sal, 0px) - var(--sar, 0px))); }
+  body footer.hud.bottom #footer-menu {
+    --drawer-bottom: max(104px, calc(var(--footer-h, 84px) + 20px));
+    left: calc(12px + var(--sal, 0px));
+    bottom: calc(var(--drawer-bottom) + var(--sab, 0px));
+    max-height: calc(100dvh - var(--drawer-bottom) - 46px - var(--sat, 0px) - var(--sab, 0px));
+    width: min(340px, calc(100vw - 24px - var(--sal, 0px) - var(--sar, 0px)));
+  }
 }

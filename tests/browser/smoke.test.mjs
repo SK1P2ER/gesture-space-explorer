@@ -177,6 +177,46 @@ test('starts in keyboard mode without a camera, with its version and no errors',
   assert.deepEqual(requested.filter((path) => /\/(?:astrodynamicsLab|astro\.worker)[.-]/.test(path)), []);
 });
 
+test('Planetarium starts paused and accepts one camera tap on a short Burmese screen', async () => {
+  await open({ path: '/?flags=planetarium&base=tanegashima&lang=my', phone: true,
+    viewport: { width: 568, height: 320 }, camera: 'fake' });
+  await statusKind('keyboard');
+  const mars = page.locator('#destination-picker .picker-target[data-base="jezero"]');
+  await mars.waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => window.__cameraAsks), 0);
+  await page.locator('#hand-control').tap();
+  await statusKind('tracking');
+  assert.equal(await page.evaluate(() => window.__cameraAsks), 1);
+  await page.locator('#preview').waitFor({ state: 'visible' });
+  await mars.tap();
+  await page.locator('#destination-picker .picker-plan').tap();
+  await page.locator('#destination-picker .picker-confirm').tap();
+  await page.locator('#destination-picker .picker-card[data-screen="confirm"] .picker-confirm').tap({ trial: true });
+});
+
+test('Tanegashima ground keeps the webcam and its toggle above the 3D canvas', async () => {
+  await open({ path: '/?site=ground&base=tanegashima&lang=ja', phone: true, viewport: { width: 390, height: 844 } });
+  await statusKind('keyboard');
+  await page.locator('#spaceport-ground-canvas').waitFor();
+  // Exercise the actual preview geometry without starting a camera or loading a detector.
+  const preview = page.locator('#preview');
+  await preview.evaluate(el => { el.hidden = false; });
+  const toggle = preview.locator('.preview-toggle');
+  for (const [width, height] of [[390, 844], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await page.mouse.move(width / 2, height / 2);
+    await frames(3);
+    assert.ok(await preview.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }), 'preview must receive hits over the ground scene at ' + width);
+    await toggle.tap();
+    await page.locator('#preview.tucked').waitFor();
+    await toggle.tap();
+    await page.locator('#preview:not(.tucked)').waitFor();
+  }
+});
+
 test('the picker stays open through phone rotation and ground download completion until Back', async () => {
   const model = '**/spaceport/tanegashima-m03.glb';
   const download = Promise.withResolvers();
@@ -216,8 +256,12 @@ test('Jezero return: a mobile passenger can rotate, auto-land at Tanegashima, an
   await page.locator('.picker-card[data-screen="confirm"] .picker-confirm').tap();
   await page.locator('.flight-card .skip').tap();
   await page.locator('[data-landing-stage="approach"]').waitFor({ timeout: 90000 });
+  // Chrome on a Redmi leaves 227 px sideways. A finger on the middle of Auto-land: a locator tap would scroll to it first.
+  await page.setViewportSize({ width: 856, height: 227 });
+  const auto = await page.locator('.auto-land').boundingBox();
+  await page.touchscreen.tap(auto.x + auto.width / 2, auto.y + auto.height / 2);
+  await page.locator('.auto-land[aria-pressed="true"]').waitFor({ timeout: 5000 });
   await page.setViewportSize({ width: 944, height: 340 });
-  await page.locator('.auto-land').tap();
   await page.locator('[data-landing-stage="descent"]').waitFor();
   await page.locator('#journey-explore').waitFor({ timeout: 90000 });
   await page.locator('#journey-explore').tap();
@@ -249,14 +293,39 @@ test('Passport reopens Jezero and Moon records from the previous production buil
     ['gse.jezero.trip.' + jezero.id]: JSON.stringify(jezero),
     ['gse.moon.trip.' + moon.id]: JSON.stringify(moon),
   } });
+  await page.locator('#menu').click();
   await page.locator('#passport').click();
+  assert.equal(await page.locator('#footer-menu').isVisible(), false);
   const jezeroEntry = page.locator('#passport-panel details[data-trip-id="saved-jezero"]');
   const moonEntry = page.locator('#passport-panel details[data-trip-id="saved-moon"]');
   await moonEntry.locator('summary').click();
   await moonEntry.getByRole('button', { name: 'Earth View', exact: true }).click();
   await page.locator('#moon-observation-earth[aria-pressed="true"]').waitFor();
+  await page.waitForTimeout(2200);
   await page.locator('#moon-postcard-create').click();
   await page.locator('#moon-postcard-download[href^="blob:"]').waitFor();
+  const earthPostcard = await page.evaluate(async () => {
+    const res = await fetch(document.querySelector('#moon-postcard-download').getAttribute('href'));
+    const bmp = await createImageBitmap(await res.blob());
+    const c = document.createElement('canvas');
+    c.width = bmp.width; c.height = bmp.height;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(bmp, 0, 0);
+    bmp.close();
+    const sceneH = Math.floor(c.height * 0.72);
+    const { data } = ctx.getImageData(0, 0, c.width, sceneH);
+    let lit = 0, colored = 0;
+    const total = c.width * sceneH;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      if (luma > 25) lit++;
+      if (Math.max(r, g, b) - Math.min(r, g, b) > 20 && luma > 25) colored++;
+    }
+    return { width: c.width, height: c.height, litPct: 100 * lit / total, coloredPct: 100 * colored / total };
+  });
+  assert.equal(earthPostcard.width, 1280);
+  assert.ok(earthPostcard.litPct >= 1.5 && earthPostcard.coloredPct >= 0.5, `Moon Earth View postcard must not be blank: ${JSON.stringify(earthPostcard)}`);
   await page.locator('#moon-postcard .postcard-close').click();
   await page.locator('#moon-explore-back-to-passport').click();
   assert.equal(await moonEntry.getAttribute('open'), '');
@@ -336,6 +405,46 @@ test('Turn on hand control retries the camera without a reload', async () => {
   assert.match(await page.locator('#status').getAttribute('title'), /Camera permission denied/);
 });
 
+test('planet card scrolls by touch after rotation and opens Tanegashima', async () => {
+  await open({ path: '/?body=earth&lang=my', phone: true, viewport: { width: 393, height: 710 } });
+  await statusKind('keyboard');
+  await sceneFocus();
+  await page.keyboard.press('Enter');
+  const visit = page.locator('#info .visit-base');
+  await visit.waitFor();
+  await page.setViewportSize({ width: 852, height: 292 });
+  await frames(4);
+  const card = page.locator('#info');
+  const box = await card.boundingBox();
+  const x = box.x + 48, y = box.y + box.height * 0.78;
+  // A locator tap alone scrolls automatically, masking swipes lost to the scene.
+  assert.ok(await card.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), { x, y }));
+  const session = await page.context().newCDPSession(page);
+  const swipe = (type, offset) => session.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: y - offset }],
+  });
+  await swipe('touchStart', 0);
+  for (let dy = 12; dy < y - 8; dy += 12) await swipe('touchMove', dy);
+  await swipe('touchEnd', 0);
+  await page.waitForFunction(() => {
+    const b = document.querySelector('#info .visit-base');
+    const r = b.getBoundingClientRect();
+    return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  }, null, { timeout: 5000 });
+  await visit.tap();
+  await page.locator('#base-panel').waitFor({ state: 'visible', timeout: 15000 });
+});
+
+test('planet card closes by touch in landscape without activating Clean view', async () => {
+  await open({ path: '/?body=mars', phone: true, viewport: { width: 844, height: 390 } });
+  await statusKind('keyboard');
+  await sceneFocus();
+  await page.keyboard.press('Enter');
+  await page.locator('#info .close').tap({ timeout: 10000 });
+  await page.locator('#info').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('body.clean-view').count(), 0);
+});
+
 test('planets: arrows switch the focused body, Enter opens its card, Escape closes it', async () => {
   await open({ path: '/?body=venus' });
   await statusKind('keyboard');
@@ -388,7 +497,7 @@ test('first visit for user tests: ?reset forgets what this app saved, before the
   await open({ path: '/?reset&body=saturn&lang=en', storage: { 'gse.weightKg': '70', 'other.key': 'kept' } });
   await statusKind('keyboard');
   assert.match(await text('#quality'), /Auto/); // not the saved fixed Low
-  assert.equal(new URL(page.url()).search, '?body=saturn'); // a reload keeps the tester's progress
+  assert.equal(new URL(page.url()).search, '?body=saturn&lang=en'); // a reload keeps the tester's progress
   assert.deepEqual(await page.evaluate(() => ['gse.quality', 'gse.passport', 'gse.weightKg', 'other.key'].map((k) => localStorage.getItem(k))),
     [null, null, null, 'kept']);
 });
@@ -769,9 +878,8 @@ test('Astrodynamics Lab loads its Worker and hides in clean, photo, and ground v
     observer.observe(element, { attributeFilter: ['hidden'] });
   });
   const photo = page.waitForEvent('download');
-  // Photo lives in the footer on main and moves into #footer-menu (Settings) in v2.7.0 QA (#102).
-  if (await page.locator('#photo').isHidden()) await page.locator('#menu').click();
-  await page.locator('#photo').click();
+  await page.locator('#menu').click();
+  await page.locator('#footer-menu #photo').click();
   await photo;
   await page.waitForFunction(() => document.querySelector('#astro-lab-panel')?.dataset.hiddenDuringPhoto === 'true');
   await panel.waitFor({ state: 'visible' });
@@ -809,14 +917,68 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
   });
 }
 
-test('photo: the camera button saves a PNG of the scene', async () => {
+test('photo: Settings groups Photo and Passport and closes before saving a PNG', async () => {
   await open();
   await statusKind('keyboard');
+  assert.deepEqual(await page.locator('.footer-links > button').evaluateAll(nodes => nodes.map(n => n.id)), ['menu']);
+  await page.locator('#menu').click();
+  assert.equal(await page.locator('#footer-menu #passport').isVisible(), true);
   const received = page.waitForEvent('download');
-  await page.locator('#photo').click();
+  await page.locator('#footer-menu #photo').click();
+  assert.equal(await page.locator('#footer-menu').isVisible(), false);
   const png = await readFile(await (await received).path());
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   assert.ok(png.readUInt32BE(16) > 0 && png.readUInt32BE(20) > 0);
+});
+
+test('photo: touch still saves a PNG without AudioContext', async () => {
+  await open({
+    phone: true,
+    viewport: { width: 390, height: 664 },
+    setup: p => p.addInitScript(() => {
+      Object.defineProperty(window, 'AudioContext', { value: undefined, configurable: true });
+    }),
+  });
+  await statusKind('keyboard');
+  await page.locator('#menu').tap();
+  const received = page.waitForEvent('download');
+  await page.locator('#footer-menu #photo').tap();
+  const png = await readFile(await (await received).path());
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+});
+
+test('photo: denied Share lets the user save the same PNG without taking another photo', async () => {
+  await open({
+    phone: true,
+    viewport: { width: 390, height: 664 },
+    setup: p => p.addInitScript(() => {
+      Object.defineProperties(navigator, {
+        canShare: { value: () => true },
+        share: { value: async ({ files }) => {
+          window.__deniedPhoto = files[0];
+          throw new DOMException('Sharing denied', 'NotAllowedError');
+        } },
+      });
+    }),
+  });
+  await statusKind('keyboard');
+  const downloads = [];
+  page.on('download', file => downloads.push(file));
+  await page.locator('#menu').tap();
+  await page.locator('#footer-menu #photo').tap();
+  await page.locator('#photo-toast .share').tap();
+  await page.waitForFunction(() => !!window.__deniedPhoto);
+  const save = page.locator('#photo-toast .save');
+  await save.waitFor({ state: 'visible', timeout: 4000 });
+  assert.equal(downloads.length, 0);
+  const received = page.waitForEvent('download');
+  await save.tap();
+  const file = await received;
+  const png = await readFile(await file.path());
+  assert.equal(file.suggestedFilename(), await page.evaluate(() => window.__deniedPhoto.name));
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(png.length, await page.evaluate(() => window.__deniedPhoto.size));
+  assert.equal(downloads.length, 1);
 });
 
 test('phone: the base panel is readable and the footer menu reaches Quality', async () => {
@@ -864,7 +1026,7 @@ test(`debug report: ${debugPath} shows its lines without a camera, and Copy repo
   assert.equal(reportURL.origin, new URL(baseURL).origin);
   assert.equal(reportURL.pathname, '/');
   // URLSearchParams serializes the empty ?debug flag as ?debug= when views update the URL.
-  assert.deepEqual([...reportURL.searchParams.entries()].sort(), [['base', 'jezero'], ['debug', '']]);
+  assert.deepEqual([...reportURL.searchParams.entries()].sort(), [['base', 'jezero'], ['debug', ''], ['lang', 'en']]);
   assert.match(report, /^res\s+/m);
   assert.match(report, /^quality\s+/m);
 });
@@ -932,7 +1094,7 @@ test('AstroLife (?flags=astrolife): the hub opens first, and the camera waits fo
   await page.locator('#to-hub').click();
   await page.locator('#shell h2').waitFor();
   await page.waitForFunction(() => window.__cameraStreams.length > 0 && window.__cameraStreams.every((s) => s.getTracks().every((t) => t.readyState === 'ended')));
-  await page.waitForFunction(() => location.search === '?flags=astrolife');
+  await page.waitForFunction(() => location.search === '?flags=astrolife&lang=en');
   assert.equal(await page.evaluate(() => localStorage.getItem('gse.mission.v1')), checkpoint);
 });
 
@@ -1040,7 +1202,7 @@ test('AstroLife: check in, the pass’s souvenir link opens as a keepsake, and a
   await page.getByRole('button', { name: 'Copy souvenir link' }).click();
   await page.waitForFunction(() => /Copied/.test(document.querySelector('#shell .al-pass .al-actions')?.textContent ?? ''));
   const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
-  assert.equal(link.search, '?flags=astrolife'); // the pass is only after the #, which never reaches a server
+  assert.equal(link.search, '?flags=astrolife&lang=en'); // the pass is only after the #, which never reaches a server
   assert.deepEqual(Object.fromEntries(new URLSearchParams(link.hash.slice(1))), { souvenir: '1', ref: 'AL-9NH92', nick: 'Ada', av: 'a2', fl: 'AL216', cab: 'suite' });
 
   await page.goto(link.href); // only the # changes: the open shell picks it up
@@ -1064,13 +1226,16 @@ test('AstroLife: board, fly Tanegashima → Jezero on the 2127 departure, land, 
     departure: 'AL216', cabin: 'window', status: 'checkedIn', createdAt: Date.UTC(2026, 9, 30), checkedInAt: Date.UTC(2026, 9, 30, 1),
   };
   await open({
-    path: '/?flags=astrolife',
+    // Free roam advances a week per second. Pin it before reading the date so
+    // the clock cannot cross New Year between opening the hub and boarding.
+    path: '/?flags=astrolife&date=2026-06-15T12:00Z',
     storage: { 'gse.astrolife': JSON.stringify({ v: 1, traveller: booking.traveller, bookings: [booking] }), 'gse.autoLand': '1' },
   });
   const year = () => page.evaluate(() => /\b(\d{4})\b/.exec(document.querySelector('#timebar .date').textContent)?.[1]);
   await heading(/Where to next/); // drawn: the time bar has its date
-  const before = await year();
-  assert.match(before, /^20\d\d$/);
+  const before = await text('#timebar .date');
+  assert.equal(await year(), '2026');
+  assert.equal(await text('#timebar .pause'), '▶');
   await page.getByRole('button', { name: 'View booking' }).click();
   await page.getByRole('button', { name: 'Begin journey' }).click();
   // The explorer, at the spaceport, with Jezero chosen and the clock on the departure: fiction, and labelled so.
@@ -1091,7 +1256,8 @@ test('AstroLife: board, fly Tanegashima → Jezero on the 2127 departure, land, 
   await sceneFocus();
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.querySelector('#journey-banner').hidden);
-  assert.equal(await year(), before);
+  assert.equal(await text('#timebar .date'), before);
+  assert.equal(await text('#timebar .pause'), '▶');
   // AstroLife opens on the completed journey; the stamp was earned once.
   await page.locator('#to-hub').click();
   await page.waitForFunction(() => /Journey complete/.test(document.querySelector('#shell .al-stamp')?.textContent ?? ''));

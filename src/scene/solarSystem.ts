@@ -311,8 +311,8 @@ export class SolarSystem {
     const system = focused.parent ?? focused.id;
     // Overview boost (data/boost.ts): smooth in the zoom distance, eased only so the True scale toggle glides.
     const goal = trueScale ? 0 : boostLevel(zoomDistance);
-    // An exclusive Earth map has a fixed scale, independent of its entry route.
-    this.boost=earthMap?0:this.boost+(goal-this.boost)*Math.min(1,dt*8);
+    // An exclusive Earth map or standing on a world (horizon) has unboosted scale at once, independent of prior overview zoom.
+    this.boost=earthMap||this.horizon!==null?0:this.boost+(goal-this.boost)*Math.min(1,dt*8);
     const fade = moonOpacity(this.boost);
     for (const node of this.nodes) {
       node.tilt.scale.setScalar(boostScale(this.boostLimit.get(node.body.id)!, this.boost));
@@ -378,9 +378,10 @@ function makeOrbitLine(radius: number, color: number, opacity: number) {
 /** Fades a moon in or out (opacity 0–1); hidden when gone, opaque again when fully back. */
 export function fadeBody(node: BodyNode, opacity: number) {
   node.anchor.visible = opacity > 0.01;
-  node.tilt.traverse((o) => {
+  // Fade only the body's own layers (mesh, clouds, ring, halo); bases under node.mesh keep their own visibility/opacity.
+  for (const o of node.tilt.children) {
     const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-    if (!m) return;
+    if (!m) continue;
     if (m instanceof THREE.ShaderMaterial) o.visible = opacity > 0.99; // the halo: no opacity of its own
     else {
       // Cache the material's resting transparency before `opacity < 1` can flip it to true.
@@ -388,7 +389,7 @@ export function fadeBody(node: BodyNode, opacity: number) {
       m.transparent = opacity < 1 || baseTransparent;
       m.opacity = opacity;
     }
-  });
+  }
 }
 
 /** A small body's whole (eccentric, tilted) orbit, traced through the scene's distance mapping. */

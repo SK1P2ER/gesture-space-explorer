@@ -27,7 +27,7 @@ import {RuntimeMetrics} from './performance/runtimeMetrics';
 import { cameraEvents } from './performance/cameraEvents';
 import type { DiagnosticsContext } from './performance/diagnostics';
 import { startTracking, type TrackingDeps } from './app/tracking';
-import { HandControl } from './app/handControl';
+import { allowCameraAtBoot, HandControl } from './app/handControl';
 import { attachPageLifecycle } from './app/pageLifecycle';
 import { config } from './config';
 import { BODIES, reachFactor } from './data/bodies';
@@ -376,7 +376,7 @@ function updateJourney(now: number) {
   journeyView.render(phase, state.lang, host, focusFree, now, route ?? undefined, {
     jezero: phase === 'arrived' && route === RETURN_ROUTE ? mission.lastJezeroTrip : null,
     moon: phase === 'arrived' && route === MOON_RETURN_ROUTE ? mission.lastLunarTrip : null,
-    arrivalCovered: pickerFlow.owns(),
+    arrivalCovered: pickerFlow.owns() || basePanel.expandedSheet,
     canPlanMoonReturn: phase === 'arrived' && route === MOON_ROUTE && mission.guidedLunarJourney && canPlanJourney(MOON_RETURN_ROUTE),
   });
 }
@@ -869,7 +869,27 @@ const trackingDeps: TrackingDeps = {
   },
 };
 /** Starts and stops the camera. Once the user turns it off, only 🖐 Turn on hand control turns it on again. */
-const handControl = new HandControl(() => startTracking(trackingDeps));
+const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+// Remember only explicit opt-out for this tab, never permission to start.
+const cameraOffKey = 'gse.cameraOff';
+function cameraOffInTab(): boolean {
+  try {
+    if (sessionStorage.getItem(cameraOffKey) === '1') return true;
+    // A full store can still return null after losing an OFF write. Require a
+    // working write path before auto-start, reserving the byte for a later OFF.
+    sessionStorage.setItem(cameraOffKey, '0');
+    return false;
+  }
+  catch { return true; }
+}
+const autoCamera = !cameraOffInTab() && allowCameraAtBoot(navigation?.type, 'wasDiscarded' in document && document.wasDiscarded === true);
+const handControl = new HandControl(() => startTracking(trackingDeps), autoCamera);
+// TrackingSession handles teardown. Keep automatic resumes gated even while the shell owns the screen.
+window.addEventListener('pagehide', () => handControl.requireActivation());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) handControl.requireActivation();
+});
+if (!autoCamera) state.status = { kind: 'keyboard', reason: 'handControlPaused' };
 // Dev only (tests): the engine, the tracking callbacks, and one tracking frame's layered gestures emitted as tracking.ts does.
 if (import.meta.env.DEV) Object.assign((window as unknown as { __app: object }).__app, {
   gestures, trackingDeps,
@@ -880,11 +900,17 @@ bus.on((intent) => {
   if (intent.type !== 'restartTracking') return;
   const accepted = !shell?.isOpen && !['loading', 'tracking'].includes(state.status.kind);
   cameraEvents.emit({ type: 'restart-requested', accepted }); // for the debug diagnostics only
-  if (accepted) handControl.turnOn();
+  if (accepted) {
+    try { sessionStorage.setItem(cameraOffKey, '0'); } catch { /* manual activation still works */ }
+    handControl.turnOn();
+  }
 });
 // Turn off camera: the same stop as a hidden page (every track ended), and it stays off until the user turns it on again.
 bus.on((intent) => {
-  if (intent.type === 'stopTracking' && (state.status.kind === 'loading' || state.status.kind === 'tracking')) handControl.turnOff();
+  if (intent.type === 'stopTracking' && (state.status.kind === 'loading' || state.status.kind === 'tracking')) {
+    try { sessionStorage.setItem(cameraOffKey, '1'); } catch { /* storage blocked */ }
+    handControl.turnOff();
+  }
 });
 
 // ----------------------------------------------------------------- loop ----
@@ -931,7 +957,9 @@ if(checkpointPending&&savedMission) {
     if(resume){
       pendingLink=false;
       if(savedMission.phase==='docking') journeyTracker.restoreApproach(savedMission.dock?.fromId,savedMission.baseId);
+      const lang = state.lang; // the link's, or chosen since: over the one the journey was saved in
       mission.resume(savedMission);
+      state.lang = lang;
       localSpaceport.restore(savedMission.view??'globe');
       if (mission.horizon && (savedMission.outpostExplore || savedMission.lunarExplore)) {
         resumedSurfaceFocus = savedMission.moonObservation ? 'moon-observation-' + savedMission.moonObservation : 'return-orbit';
@@ -1026,7 +1054,7 @@ function followAddress() {
   addressKey = key;
   const query=new URLSearchParams(linkSearch(location.search, view, keepDate));
   if(ground)query.set('site','ground');else query.delete('site');
-  const search=query.size?`?${query}`:'';
+  const search=`?${query}`; // never empty: it names the language
   if (search !== location.search) history.replaceState(history.state, '', `${location.pathname}${search}${location.hash}`);
 }
 
@@ -1038,7 +1066,7 @@ const shell = shellCode ? new shellCode.Shell({
   cover(open) {
     document.body.classList.toggle('shell-open', open);
     if (!open) {
-      handControl.resume(); // not after the user's own Turn off camera: that holds until they turn it on
+      handControl.resume(); // respects both explicit camera-off and a returning page
       return;
     }
     handControl.pause('handControlPaused');
@@ -1178,7 +1206,7 @@ renderer.setAnimationLoop((now) => {
   if(canvas.dataset.siteDetail!==localSpaceport.status)canvas.dataset.siteDetail=localSpaceport.status;
   document.body.classList.toggle('local-spaceport-view',localSpaceport.active);
   document.body.classList.toggle('horizon', mission.horizon !== null);
-  system.updateView(rig.camera, previewCamera?.active && pickerFlow.selected() ? BODIES.findIndex((b) => b.id === baseById(pickerFlow.selected()!).body) : state.focus, { height: innerHeight, pixelRatio: fullPixelRatio() }, dt, previewCamera?.active ? previewCamera.zoomDistance : rig.zoomDistance, state.trueScale,atJapan && !previewCamera?.active);
+  system.updateView(rig.camera, previewCamera?.active && pickerFlow.selected() ? BODIES.findIndex((b) => b.id === baseById(pickerFlow.selected()!).body) : state.focus, { height: innerHeight, pixelRatio: fullPixelRatio() }, dt, mission.horizon ? 0 : previewCamera?.active ? previewCamera.zoomDistance : rig.zoomDistance, state.trueScale,atJapan && !previewCamera?.active);
   astroLab?.update(modes.mode, cleanView.active, document.body.classList.contains('photo-mode'), !!state.selected);
   showcases.syncMaps(); // updateView can finish a fade and close the previously borrowed image.
   // A photo gets every pixel the tier allows; auto-quality measures afresh afterwards.
@@ -1290,6 +1318,7 @@ renderer.setAnimationLoop((now) => {
   const cinematicAvailable = FLAGS.has('cinematic') && modes.mode === 'baseView' && mission.base?.base.id === 'jezero';
   const spaceportAvailable = modes.mode === 'baseView' && mission.base?.base.id === 'cape';
   spaceport.render(state.lang, state.quality === 'low', reducedMotion.matches,spaceportAvailable);
+  localSpaceport.setLanguage(state.lang);
   japanViewControls.render(state.lang,localSpaceport.active,localSpaceport.requested,localSpaceport.status,atJapan&&modes.mode==='docking');
   // The base sheet steps aside while the 3D picker is a selection view of its own: Guided's destination step (the
   // sheet's travel buttons do nothing there: Guided owns that choice), or the picker opened from the ground view (the

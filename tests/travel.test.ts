@@ -107,6 +107,20 @@ describe('solid-body flight clearance', () => {
     expect(dist(positions[0], positions[2])).toBeLessThan(0.001);
   });
 
+  it('keeps the bypass of the frame before while the bodies creep on, and looks for another when it is blocked', () => {
+    const around = (center: V3): FlightBody => ({ center, radius: 2 });
+    const fly = (body: FlightBody, keep?: V3) => arcBetween([-6, 0, 0], [1, 0, 0], [6, 0, 0], [-1, 0, 0], [body], undefined, keep);
+    const first = fly(around([0, 0, 0])), side = norm(first.lift!);
+    const toward = (way: number) => around(side.map(v => v * way) as V3);
+    // Further than anything moves during a flight, straight into the bypass: no new search (too slow for every frame).
+    const next = fly(toward(0.01), first.lift);
+    expect(next.lift).toBe(first.lift);
+    assertClear(next, [toward(0.01)]);
+    const blocked = fly(toward(0.5), first.lift);
+    expect(blocked.lift).not.toEqual(first.lift);
+    assertClear(blocked, [toward(0.5)]);
+  });
+
   it('replans an Earth–Moon transfer when its previous bypass no longer clears the bodies', () => {
     const earth: FlightBody = { center: [13.1108461, 0, -34.91815027], radius: 3.78139735 };
     const moon: FlightBody = { center: [8.32475242, -0.1942264, -35.71826692], radius: 0.85772213 };
