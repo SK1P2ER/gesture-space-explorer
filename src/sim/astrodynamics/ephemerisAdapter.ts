@@ -3,7 +3,7 @@
 // Pure float64 SI math — zero Three.js or DOM imports so it runs cleanly inside Web Workers and Node.
 
 import { AU_M, BODY_GRAVITY, DAY_S, EARTH_SSO_RAAN_RATE_RAD_S, norm3, sub3, type Vec3 } from './constants';
-import { coeToRv, orbitalInvariants, secularJ2Rates, sunSynchronousInclination } from './elements';
+import { coeToRv, orbitalInvariants, rvToCoe, secularJ2Rates, sunSynchronousInclination } from './elements';
 import {
   EARTH_STANDARD_LAYERS,
   einsteinPerihelionRateRadPerOrbit,
@@ -14,6 +14,7 @@ import {
 import { COMPILED_EGM2008_EARTH_4X4, jacobiIntegral } from './gravityHarmonics';
 import { planInterplanetaryTransfer } from './jplState';
 import { computePorkchopGrid, type PorkchopGrid, solveNBodyTransfer } from './missionPlanner';
+import { simulateSolarSystemNBody } from './nbody';
 import { type PropagationResult, propagateOrbit } from './propagator';
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -42,6 +43,7 @@ export {
 export type ExperimentId =
   | 'earth-mars-lambert'
   | 'nbody-mission'
+  | 'solar-nbody'
   | 'sso-j2'
   | 'leo-drag'
   | 'rk4-vs-symplectic'
@@ -1134,13 +1136,144 @@ function runMercury1PN(): ExperimentReport {
   };
 }
 
-/** Run one of the seven built-in astrodynamics verification experiments synchronously. */
+function runSolarNBody(epochMs: number): ExperimentReport {
+  const t0 = nowMs();
+  const durationDays = 730.5; // 2 Julian years — ~8.3 Mercury orbits & >1 full Mars orbit
+  const result = simulateSolarSystemNBody({
+    epochMs,
+    durationDays,
+    integrator: 'yoshida6',
+    stepS: 0.5 * DAY_S,
+    targetSamples: 160,
+    outputFrame: 'heliocentric',
+  });
+  const computeMs = nowMs() - t0;
+  const sim = result.simulation;
+  const sunMu = BODY_GRAVITY.sun.mu;
+
+  const trackDefs: readonly { readonly id: string; readonly label: string; readonly colorHex: number; readonly cssColor: string }[] = [
+    { id: 'mercury', label: 'Mercury (N-body)', colorHex: 0xb7c4d8, cssColor: '#b7c4d8' },
+    { id: 'venus', label: 'Venus (N-body)', colorHex: 0xf4c97a, cssColor: '#f4c97a' },
+    { id: 'earth', label: 'Earth–Moon (N-body)', colorHex: 0x56d4ff, cssColor: '#56d4ff' },
+    { id: 'mars', label: 'Mars (N-body)', colorHex: 0xff7b5c, cssColor: '#ff7b5c' },
+    { id: 'jupiter', label: 'Jupiter (N-body)', colorHex: 0xffb86c, cssColor: '#ffb86c' },
+  ];
+
+  const tracks: TrajectoryTrack[] = trackDefs.map((def) => {
+    const bodyIdx = sim.initial.bodies.findIndex((b) => b.id === def.id);
+    return {
+      id: `solar-nbody-${def.id}`,
+      label: def.label,
+      colorHex: def.colorHex,
+      cssColor: def.cssColor,
+      positionsM: sim.samples.map((snap) => snap.bodies[bodyIdx].r),
+    };
+  });
+
+  const earthIdx = sim.initial.bodies.findIndex((b) => b.id === 'earth');
+  const marsIdx = sim.initial.bodies.findIndex((b) => b.id === 'mars');
+  const durationS = durationDays * DAY_S;
+  const playbackSamples: PlaybackSample[] = sim.samples.map((snap, idx) => {
+    const earth = snap.bodies[earthIdx];
+    const coe = rvToCoe(earth.r, earth.v, sunMu);
+    const tNorm = durationS > 0 ? Math.min(1, Math.max(0, snap.t / durationS)) : idx / Math.max(1, sim.samples.length - 1);
+    return {
+      tNorm,
+      elapsedS: snap.t,
+      positionM: earth.r,
+      speedKms: norm3(earth.v) / 1000,
+      radialValue: norm3(earth.r) / AU_M,
+      radialUnit: 'AU',
+      semiMajorAxisValue: coe.semiMajorAxisM / AU_M,
+      semiMajorAxisUnit: 'AU',
+      eccentricity: coe.eccentricity,
+      inclinationDeg: coe.inclinationRad * RAD_TO_DEG,
+    };
+  });
+
+  const energySeries: [number, number][] = sim.samples.map((snap, idx) => [
+    idx / Math.max(1, sim.samples.length - 1),
+    snap.invariants.relativeEnergyDrift,
+  ]);
+  const angMomSeries: [number, number][] = sim.samples.map((snap, idx) => [
+    idx / Math.max(1, sim.samples.length - 1),
+    snap.invariants.relativeAngularMomentumDrift,
+  ]);
+
+  const wobbleKm = sim.maxCentralReflexOffsetM / 1000;
+  const earthDivKm = result.planetDivergenceKm.earth ?? 0;
+  const marsDivKm = result.planetDivergenceKm.mars ?? 0;
+
+  const anomalies: ExperimentAnomaly[] = [
+    {
+      severity: result.maxSunWobbleSolarRadii > 1 ? 'warn' : 'info',
+      code: 'BARYCENTER_WOBBLE',
+      message: `Peak Sun–SSB offset ${(wobbleKm / 1000).toFixed(1)}k km (${result.maxSunWobbleSolarRadii.toFixed(2)} R☉) driven primarily by Jupiter and Saturn.`,
+    },
+    {
+      severity: sim.maxRelativeEnergyDrift < 1e-10 && sim.maxRelativeAngularMomentumDrift < 1e-12 ? 'info' : 'warn',
+      code: 'SYMPLECTIC_CONSERVATION',
+      message: `Yoshida-6 preserved 9-body |ΔE/E₀| ≤ ${formatSci(sim.maxRelativeEnergyDrift)}, |ΔL/L₀| ≤ ${formatSci(sim.maxRelativeAngularMomentumDrift)}, SSB drift ${formatSci(sim.maxBarycenterDriftM)} m.`,
+    },
+  ];
+
+  return {
+    id: 'solar-nbody',
+    title: 'Coupled 9-Body Solar System (Yoshida-6)',
+    subtitle: `2-year mutual gravity (Sun + 8 planets) from ${formatUtcDate(epochMs)} in barycentric frame`,
+    frame: 'heliocentric',
+    hostBodyId: 'sun',
+    hostRadiusM: BODY_GRAVITY.sun.radiusEq,
+    integratorLabel: 'Yoshida-6 Symplectic (9-body)',
+    computeMs,
+    steps: sim.steps,
+    evaluations: sim.forceEvaluations,
+    maxRelativeEnergyDrift: sim.maxRelativeEnergyDrift,
+    metrics: [
+      {
+        label: 'Sun–SSB Wobble',
+        value: `${result.maxSunWobbleSolarRadii.toFixed(2)} R☉`,
+        detail: `${(wobbleKm / 1000).toFixed(1)}k km from barycenter`,
+      },
+      {
+        label: 'Max |ΔE / E₀|',
+        value: formatSci(sim.maxRelativeEnergyDrift),
+        detail: 'Yoshida-6 0.5d step, 0 secular drift',
+      },
+      {
+        label: 'Max |ΔL / L₀|',
+        value: formatSci(sim.maxRelativeAngularMomentumDrift),
+        detail: `SSB drift ${formatSci(sim.maxBarycenterDriftM)} m`,
+      },
+      {
+        label: 'vs 2-Body Kepler',
+        value: `Mars ${(marsDivKm / 1000).toFixed(1)}k km`,
+        detail: `Earth ${(earthDivKm / 1000).toFixed(1)}k km over 2 yr`,
+      },
+    ],
+    anomalies,
+    tracks,
+    markers: [
+      { label: 'Earth Start', colorHex: 0x56d4ff, positionM: sim.initial.bodies[earthIdx].r },
+      { label: 'Mars End', colorHex: 0xff7b5c, positionM: sim.final.bodies[marsIdx].r },
+    ],
+    driftSeries: [
+      { label: 'Yoshida-6 |ΔE/E₀|', color: '#4de89a', points: energySeries },
+      { label: 'Total |ΔL/L₀|', color: '#56d4ff', points: angMomSeries },
+    ],
+    playback: { durationS, samples: playbackSamples },
+  };
+}
+
+/** Run one of the eight built-in astrodynamics verification experiments synchronously. */
 export function runAstrodynamicsExperiment(request: ExperimentRequest): ExperimentReport {
   switch (request.id) {
     case 'earth-mars-lambert':
       return runEarthMarsLambert(request.epochMs, request.tofDays);
     case 'nbody-mission':
       return runNBodyMission(request.epochMs, request.tofDays, request.porkchopWindowStartMs);
+    case 'solar-nbody':
+      return runSolarNBody(request.epochMs);
     case 'sso-j2':
       return runSsoJ2();
     case 'leo-drag':

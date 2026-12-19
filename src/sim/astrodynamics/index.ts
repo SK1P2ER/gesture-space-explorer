@@ -8,4 +8,5 @@ export * from './integrators';
 export * from './jplState';
 export * from './lambert';
 export * from './missionPlanner';
+export * from './nbody';
 export * from './propagator';

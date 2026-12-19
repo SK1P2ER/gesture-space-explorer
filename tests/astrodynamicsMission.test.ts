@@ -73,10 +73,11 @@ describe('nbody-mission experiment & universal playback telemetry', () => {
     expect(report.anomalies.some((a) => a.code === 'PORKCHOP_OPTIMAL_WINDOW')).toBe(true);
   });
 
-  it('populates valid monotonic playback samples across all 7 built-in experiments', () => {
+  it('populates valid monotonic playback samples across all 8 built-in experiments', () => {
     const ids: readonly ExperimentId[] = [
       'earth-mars-lambert',
       'nbody-mission',
+      'solar-nbody',
       'sso-j2',
       'leo-drag',
       'rk4-vs-symplectic',

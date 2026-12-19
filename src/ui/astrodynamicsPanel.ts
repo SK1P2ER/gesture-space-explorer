@@ -21,6 +21,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const EXPERIMENTS: readonly { readonly id: ExperimentId; readonly label: string }[] = [
   { id: 'earth-mars-lambert', label: 'Earth → Mars' },
   { id: 'nbody-mission', label: 'N-Body Mission' },
+  { id: 'solar-nbody', label: 'Solar N-Body' },
   { id: 'sso-j2', label: 'SSO J₂' },
   { id: 'leo-drag', label: 'LEO Drag' },
   { id: 'rk4-vs-symplectic', label: 'RK4 / Y4 / Y6' },
