@@ -3,8 +3,11 @@ import {
   type AccelFn,
   integrateDopri5,
   integrateRK4,
+  integrateRk78,
+  integrateRk78Fixed,
   integrateVelocityVerlet,
   integrateYoshida4,
+  integrateYoshida6,
 } from '../src/sim/astrodynamics/integrators';
 
 const gravity: AccelFn = (_, r) => {
@@ -12,8 +15,8 @@ const gravity: AccelFn = (_, r) => {
   return [factor * r[0], factor * r[1], factor * r[2]];
 };
 
-// Adaptive integrators (stacked high-order branches such as RK7(8) plug into this array).
-for (const integrate of [integrateDopri5]) {
+// Adaptive integrators share the same elapsed-time stepping and dense/uniform sample contract.
+for (const integrate of [integrateDopri5, integrateRk78]) {
   describe(integrate.name, () => {
     it.each([0, 8e8, 1.8e9])('integrates sub-millisecond endpoints at epoch %s', (start) => {
       for (const dt of [0.0005, -0.0005]) {
@@ -50,7 +53,13 @@ for (const integrate of [integrateDopri5]) {
 }
 
 // Fixed-step integrators obey the same elapsed-time substage contract at large epochs.
-for (const integrate of [integrateRK4, integrateVelocityVerlet, integrateYoshida4]) {
+for (const integrate of [
+  integrateRK4,
+  integrateVelocityVerlet,
+  integrateYoshida4,
+  integrateYoshida6,
+  integrateRk78Fixed,
+]) {
   describe(integrate.name, () => {
     it.each([0, 8e8, 1.8e9])('integrates sub-millisecond endpoints at epoch %s', (start) => {
       for (const dt of [0.0005, -0.0005]) {

@@ -10,6 +10,9 @@ export const AU_M = 149_597_870_700;
 /** Seconds per Julian day. */
 export const DAY_S = 86_400;
 
+/** Speed of light in vacuum (exact SI definition), m/s. */
+export const SPEED_OF_LIGHT_M_S = 299_792_458;
+
 /** Solar radiation pressure at 1 AU (L_sun / (4*pi*AU^2*c)), N/m^2. */
 export const SOLAR_PRESSURE_1AU = 4.56e-6;
 
