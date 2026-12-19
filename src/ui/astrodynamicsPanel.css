@@ -4,6 +4,7 @@
   top: 64px;
   right: 16px;
   z-index: 30;
+  pointer-events: auto;
   width: min(372px, calc(100vw - 32px));
   max-height: calc(100dvh - 64px - max(46px, var(--camera-clearance, 0px)));
   overflow-y: auto;
@@ -149,6 +150,7 @@ body:has(#preview:not([hidden])) #astro-lab-panel {
 .astro-range-label input[type='range'] {
   width: 100%;
   accent-color: #ffa64d;
+  touch-action: pan-x;
 }
 
 .astro-legend {
@@ -301,6 +303,7 @@ body:has(#preview:not([hidden])) #astro-lab-panel {
   .astro-body {
     overflow-y: auto;
     overscroll-behavior: contain;
+    touch-action: pan-y;
     overflow-wrap: anywhere;
     padding: 6px;
     margin: 4px -6px -6px;

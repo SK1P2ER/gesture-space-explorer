@@ -769,6 +769,8 @@ test('Astrodynamics Lab loads its Worker and hides in clean, photo, and ground v
     observer.observe(element, { attributeFilter: ['hidden'] });
   });
   const photo = page.waitForEvent('download');
+  // Photo lives in the footer on main and moves into #footer-menu (Settings) in v2.7.0 QA (#102).
+  if (await page.locator('#photo').isHidden()) await page.locator('#menu').click();
   await page.locator('#photo').click();
   await photo;
   await page.waitForFunction(() => document.querySelector('#astro-lab-panel')?.dataset.hiddenDuringPhoto === 'true');
