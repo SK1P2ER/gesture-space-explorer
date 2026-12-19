@@ -224,7 +224,7 @@ describe('Route C lab presets & publication benchmark report', () => {
     expect(merc.anomalies.some((a) => a.code === 'EINSTEIN_1PN_VERIFIED')).toBe(true);
   });
 
-  it('produces a verified Markdown precision benchmark report synchronously and via async fallback', async () => {
+  it('produces a verified Markdown precision benchmark report and refuses main-thread sync fallback without a Worker', async () => {
     const report = runPrecisionBenchmarkSuite();
     expect(report.convergence).toHaveLength(5);
     expect(report.conservation50Orbits).toHaveLength(3);
@@ -239,7 +239,9 @@ describe('Route C lab presets & publication benchmark report', () => {
     expect(md).toContain('42.98');
 
     const asyncRes = await runBenchmarkAsync();
-    expect(asyncRes.backend).toBe('sync');
-    expect(asyncRes.markdown).toContain('Astrodynamics Precision & Calculus Benchmark Report');
+    expect(asyncRes.ok).toBe(false);
+    if (!asyncRes.ok) {
+      expect(asyncRes.error).toBe('unavailable');
+    }
   });
 });

@@ -17,9 +17,11 @@ const scope = globalThis as unknown as {
 
 scope.onmessage = ({ data }) => {
   try {
-    if ('kind' in data && data.kind === 'benchmark') {
-      const benchmark = runPrecisionBenchmarkSuite();
-      scope.postMessage({ ok: true, benchmark, markdown: formatBenchmarkMarkdown(benchmark) });
+    if ('kind' in data) {
+      if (data.kind === 'benchmark') {
+        const benchmark = runPrecisionBenchmarkSuite();
+        scope.postMessage({ ok: true, benchmark, markdown: formatBenchmarkMarkdown(benchmark) });
+      }
       return;
     }
     const report = runAstrodynamicsExperiment(data);
