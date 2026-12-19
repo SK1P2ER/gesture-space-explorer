@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## 2.7.0 — 2026-12-16
+## 2.7.0 — 2026-12-20
 
 Journeys from Tanegashima, things to do at each base, a way to turn the camera off, and everything that has landed on `main` since 2.6.0. It includes 2.6.1's privacy fix.
 
@@ -68,6 +68,10 @@ Journeys from Tanegashima, things to do at each base, a way to turn the camera o
 - Biome lints the code in CI. `main.ts` is being split into smaller modules (`docs/decisions.md`, entries 25 and 26).
 - A physics bridge to Jolt Physics compiled to WebAssembly, with its native build and tests. The app doesn't use it yet.
 - CI: the smoke suite runs in shards, the destination-picker and planetarium suites are required checks, a nightly run covers Chromium, Firefox and WebKit, actions are pinned by SHA, and Node and Emscripten versions are pinned in one file each.
+
+### Known issue planned for v2.7.1
+
+- The camera status and Camera Off control are hidden from launch countdown through landing. Switching away from the tab or locking the device stops the camera. Restore access to the Camera Off control during this flow in v2.7.1.
 
 ## 2.6.1 — 2026-12-08
 
