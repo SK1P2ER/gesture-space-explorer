@@ -47,7 +47,7 @@ body.guided-active #mission-overlay.is-landing .landing-alignment{font-size:.75r
   body.guided-mode.mission-active #mission-hud{top:12px;left:auto;right:12px}
   body.guided-active #mission-overlay.is-landing .mission-actions{top:calc(110px + var(--sat));max-height:calc(100dvh - 130px);overflow-y:auto}
 }
-@media(orientation:landscape) and (max-height:320px){
+@media(orientation:landscape) and (max-height:500px){
   body.guided-active #mission-overlay.is-landing .mission-actions{
     top:calc(8px + var(--sat, 0px));
     bottom:auto;
@@ -65,7 +65,7 @@ body.guided-active #mission-overlay.is-landing .landing-alignment{font-size:.75r
     max-width:min(42vw, calc(100vw - min(250px, 46vw) - 210px));
   }
 }
-@media(orientation:landscape) and (max-height:320px) and (max-width:719px){
+@media(orientation:landscape) and (max-height:500px) and (max-width:719px){
   body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud{
     top:auto;
     bottom:calc(8px + var(--sab, 0px));
@@ -76,4 +76,44 @@ body.guided-active #mission-overlay.is-landing .landing-alignment{font-size:.75r
     max-width:calc(100vw - min(250px, 46vw) - 36px);
     max-height:48dvh;
   }
+}
+/* Landing on desktops and tablets: the card starts below what is above it (this header, the Earth map button, the
+   journey status) and ends inside the window. The journey status also moves the whole overlay down, which would count
+   this header twice: the overlay stays at the top and only the card makes the room. */
+@media(min-width:641px) and (min-height:501px){
+  body.guided-mode.guided-active #mission-overlay.is-landing{top:0}
+  body.guided-mode.guided-active #mission-overlay.is-landing .mission-actions{
+    --guided-above:calc(var(--header-bottom, 0px) + 12px);
+    --guided-card-top:max(calc(24px + var(--sat, 0px)), var(--guided-above), calc(var(--journey-bottom, 0px) + 8px));
+    top:var(--guided-card-top);
+    max-height:calc(100dvh - var(--guided-card-top) - 16px - var(--sab, 0px));
+  }
+  body.guided-mode.guided-active:has(.spaceport-navigation:not([hidden])) #mission-overlay.is-landing .mission-actions{
+    --guided-above:calc(var(--header-bottom, 0px) + 68px);
+  }
+}
+/* The HUD has the bottom left corner here: Earth map stands beside it. The two share the width the landing card leaves
+   (12px margins, 10px to the card, 8px between them). */
+@media(orientation:landscape) and (max-height:500px) and (max-width:719px){
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])):has(.spaceport-navigation:not([hidden])){
+    --guided-left:calc(100vw - min(250px, 46vw) - 34px - var(--sal, 0px) - var(--sar, 0px));
+    --guided-hud:min(150px, calc(var(--guided-left) * .62));
+  }
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])):has(.spaceport-navigation:not([hidden])) #mission-hud{
+    width:var(--guided-hud);
+  }
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) .spaceport-navigation{
+    left:calc(20px + var(--sal, 0px) + var(--guided-hud));
+    width:min(185px, calc(var(--guided-left) - var(--guided-hud) - 8px));
+  }
+}
+/* Very low windows: a full HUD would reach up over the header's instructions. It keeps the place (without its label)
+   and puts the fuel on one line. */
+@media(orientation:landscape) and (max-height:320px) and (max-width:719px){
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud{padding-block:6px}
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud .fuel{margin-bottom:4px}
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud dl{grid-template-columns:auto minmax(0,1fr);gap:0 8px;margin:0}
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud dt:first-child{display:none}
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud dd{margin:0}
+  body.guided-active.mission-active:has(#mission-overlay.is-landing:not([hidden])) #mission-hud dd:nth-child(2){grid-column:1/-1}
 }

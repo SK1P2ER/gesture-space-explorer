@@ -248,6 +248,88 @@ test('guided short-landscape landing keeps Auto-land and Help reachable without 
  await context.close();
 });
 
+// Guided landing at Tanegashima in Burmese, the tallest text: the layout is measured with the simulation frozen.
+async function burmeseReturnLanding(viewport) {
+ const opened = await open('?flags=astrolife,guided&base=jezero&lang=my', viewport), { page } = opened;
+ await page.waitForFunction(() => window.__app.modes.mode === 'baseView');
+ const action = page.locator('#guided-mission>button');
+ await action.click(); await action.click();
+ await page.waitForFunction(() => window.__app.guided.session.stage === 'destination');
+ assert.equal(await page.evaluate(() => window.__app.guided.chooseDestination('cape')), true);
+ await action.click();
+ await page.waitForFunction(() => window.__app.modes.mode === 'travel');
+ await page.evaluate(() => { const a = window.__app; a.mission.trip.elapsed = a.mission.trip.seconds - .01; });
+ await page.waitForFunction(() => window.__app.modes.mode === 'docking');
+ await page.evaluate(() => { window.__app.mission.update = () => null; });
+ await page.locator('#spaceport-view-toggle').waitFor();
+ return opened;
+}
+// Is all of a box inside the window and every scrolling parent, and is it on top at its centre and corners? For the last
+// line of a text (lastLine), the same question about that line: a box inside the window can still be scrolled away.
+const reach = (page, selector, lastLine = false) => page.evaluate(([selector, lastLine]) => {
+ const el = document.querySelector(selector);
+ let r = el.getBoundingClientRect();
+ if (lastLine) { const range = document.createRange(); range.selectNodeContents(el); r = [...range.getClientRects()].filter(x => x.height).at(-1); }
+ let top = 0, bottom = innerHeight;
+ for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(p).overflowY)) {
+   const q = p.getBoundingClientRect(); top = Math.max(top, q.top); bottom = Math.min(bottom, q.bottom);
+ }
+ const ix = Math.min(8, r.width / 4), iy = Math.min(8, r.height / 4);
+ const points = [[(r.left + r.right) / 2, (r.top + r.bottom) / 2], [r.left + ix, r.top + iy], [r.right - ix, r.top + iy], [r.left + ix, r.bottom - iy], [r.right - ix, r.bottom - iy]];
+ const onTop = points.slice(0, lastLine ? 1 : 5).every(([x, y]) => { const hit = document.elementFromPoint(x, y); return !!hit && (el === hit || el.contains(hit)); });
+ return { ok: r.height > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= top - 1 && r.bottom <= bottom + 1 && onTop, onTop, line: [Math.round(r.top), Math.round(r.bottom)], clip: [Math.round(top), Math.round(bottom)] };
+}, [selector, lastLine]);
+
+// The HUD ignores the pointer, so a tap test looks straight through it: the boxes are compared.
+test('guided short-landscape landing keeps the mission HUD, the instructions, Earth map and the card apart in Burmese', async () => {
+ const { page, context, errors } = await burmeseReturnLanding({ width: 568, height: 232 });
+ const problems = [];
+ for (const [width, height] of [[480, 232], [568, 232], [640, 304], [667, 304], [719, 320], [720, 320], [667, 375], [740, 360], [844, 390], [856, 226]]) {
+   await page.setViewportSize({ width, height });
+   await page.waitForTimeout(180);
+   const boxes = await page.evaluate(() => {
+     const box = (s) => document.querySelector(s).getBoundingClientRect();
+     const overlap = (a, b) => Math.round(Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left))) * Math.round(Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)));
+     const map = box('.spaceport-navigation'), hud = box('#mission-hud'), card = box('#mission-overlay .mission-actions'), header = box('header.hud.top');
+     return { mapHud: overlap(map, hud), mapCard: overlap(map, card), mapHeader: overlap(map, header), hudCard: overlap(hud, card), hudHeader: overlap(hud, header), hudInside: hud.left >= 0 && hud.bottom <= innerHeight };
+   });
+   const map = await reach(page, '#spaceport-view-toggle');
+   const size = await page.locator('#spaceport-view-toggle').boundingBox();
+   if (boxes.mapHud || boxes.mapCard || boxes.mapHeader || boxes.hudCard || boxes.hudHeader || !boxes.hudInside || !map.ok || size.height < 44 || size.width < 44) problems.push(`${width}x${height} ${JSON.stringify({ ...boxes, map, size })}`);
+   await page.screenshot({ path: `${artifacts}/my-return-${width}x${height}.png` });
+ }
+ assert.deepEqual(problems, []);
+ assert.deepEqual(errors, []);
+ await context.close();
+});
+
+test('guided landing keeps Auto-land in the window and opened Help readable to its last line in Burmese', async () => {
+ const { page, context, errors } = await burmeseReturnLanding({ width: 641, height: 501 });
+ const auto = '#mission-overlay .auto-land', summary = '#mission-overlay .landing-help > summary', text = '#mission-overlay .landing-help-content';
+ const problems = [];
+ for (const [width, height] of [[641, 501], [1024, 600], [1280, 560]]) {
+   await page.setViewportSize({ width, height });
+   await page.waitForTimeout(180);
+   const closed = await reach(page, auto);
+   if (!closed.ok) problems.push(`${width}x${height} Auto-land ${JSON.stringify(closed)}`);
+   await page.locator(summary).click();
+   // As a person would: the card by its heading, then the text by the text.
+   const heading = await page.locator('#mission-overlay .landing-heading').boundingBox();
+   await page.mouse.move(heading.x + 20, heading.y + 20);
+   for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 400); await page.waitForTimeout(50); }
+   const inner = await page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.left + r.width / 2, y: (r.top + Math.min(r.bottom, innerHeight)) / 2 }; }, text);
+   await page.mouse.move(inner.x, inner.y);
+   for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 400); await page.waitForTimeout(50); }
+   const last = await reach(page, `${text} > :last-child`, true);
+   if (!last.ok) problems.push(`${width}x${height} last line of Help ${JSON.stringify(last)}`);
+   await page.screenshot({ path: `${artifacts}/my-return-${width}x${height}-help.png` });
+   await page.evaluate((s) => { const c = document.querySelector(s); c.scrollTop = 0; c.closest('.mission-actions').scrollTop = 0; c.closest('details').open = false; }, text);
+ }
+ assert.deepEqual(problems, []);
+ assert.deepEqual(errors, []);
+ await context.close();
+});
+
 // Regressions (audit 2026-11-11). Simulated observations are not real-camera evidence.
 // Reopened during a guided countdown or flight with no destination in the address, then "Start fresh": the
 // native mission is gone, so the guided panel must offer a way on (Start, which goes to Earth), not a flight
