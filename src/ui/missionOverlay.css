@@ -14,7 +14,7 @@ body.local-spaceport-view .hud,body.local-spaceport-view #base-panel { z-index:3
 body.local-spaceport-view #base-panel { z-index:4; }
 body.local-spaceport-view #scene { visibility:hidden; }
 body.local-spaceport-view :is(#labels,#sky-labels,#focus,#loading) { visibility:hidden; }
-.spaceport-navigation { position:fixed; top:calc(var(--header-bottom,90px) + 12px); right:16px; z-index:15; width:min(185px,calc(50vw - 24px)); }
+.spaceport-navigation { position:fixed; top:max(calc(12px + var(--sat,0px)), calc(var(--header-bottom,90px) + 12px)); right:calc(16px + var(--sar,0px)); z-index:15; width:min(185px,calc(50vw - 24px)); }
 .spaceport-navigation button { min-height:44px; width:100%; white-space:normal; }
 body.photo-mode .spaceport-navigation { visibility:hidden; }
 .japan-view-controls button { flex:1 1 120px; min-width:0; min-height:44px; white-space:normal; line-height:1.5; }
@@ -85,7 +85,8 @@ body.clean-view .active-vehicle-label, body.photo-mode .active-vehicle-label, bo
 #mission-overlay .altitude .fill { background: #71cfcb; border-radius: inherit; }
 #mission-overlay .buttons { display: grid; grid-template-columns: 1fr; gap: 8px; }
 #mission-overlay.is-landing .buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-#mission-overlay button.chip {
+/* Earth map stands beside the landing card: it shares the look of the card's quiet buttons (Hand steering). */
+#mission-overlay button.chip, .spaceport-navigation button {
   min-height: 44px;
   padding: 11px 16px;
   color: #e7edf6;
@@ -97,12 +98,12 @@ body.clean-view .active-vehicle-label, body.photo-mode .active-vehicle-label, bo
   font-weight: 550;
   cursor: pointer;
 }
-#mission-overlay button.chip:hover { background: #2b3d57; }
-#mission-overlay button.chip:focus-visible { outline: 2px solid #88ddd7; outline-offset: 3px; }
+#mission-overlay button.chip:hover, .spaceport-navigation button:hover { background: #2b3d57; }
+#mission-overlay button.chip:focus-visible, .spaceport-navigation button:focus-visible { outline: 2px solid #88ddd7; outline-offset: 3px; }
 #mission-overlay button.auto-land { color: #161a23; background: var(--action, #f28c57); border-color: var(--action, #f28c57); font-weight: 700; }
 #mission-overlay button.auto-land:hover { background: #ffc58f; }
 #mission-overlay button.auto-land[aria-pressed="true"] { color: #e5fffb; background: #19433f; border-color: #6bbeb052; }
-#mission-overlay.is-landing button.chip { min-width: 0; padding: 8px 10px; border-radius: 24px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
+#mission-overlay.is-landing button.chip, .spaceport-navigation button { min-width: 0; padding: 8px 10px; border-radius: 24px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
 #mission-overlay.is-landing :is(button, summary) { pointer-events: auto; }
 #mission-overlay .landing-help > summary {
   position: absolute;
@@ -167,7 +168,7 @@ body.clean-view .active-vehicle-label, body.photo-mode .active-vehicle-label, bo
   #mission-overlay.is-landing .mission-eyebrow { display: none; }
   #mission-overlay.is-landing .mission-title { font-size: 1rem; }
   #mission-overlay.is-landing .buttons { grid-template-columns: 1fr 1fr; }
-  #mission-overlay.is-landing button.chip { min-height: 44px; font-size: .78rem; padding: 8px; }
+  #mission-overlay.is-landing button.chip, .spaceport-navigation button { min-height: 44px; font-size: .78rem; padding: 8px; }
   #mission-overlay.is-landing .hint { font-size: .65rem; margin-top: 8px; }
   #mission-overlay .altitude { margin-bottom: 10px; }
   /* The card has the right-hand side: Earth map takes the free corner below the mission HUD. */

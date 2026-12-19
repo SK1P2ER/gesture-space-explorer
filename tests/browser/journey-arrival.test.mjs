@@ -525,6 +525,72 @@ test('Europa → Tanegashima (no journey banner): Earth map clears Landing Help 
   } finally { await context.close(); }
 });
 
+/** The landing's Earth map button beside the card's Hand steering button: look, size, text contrast, what it covers. */
+const mapButtonLook = (page) => page.evaluate(() => {
+  const map = document.querySelector('.spaceport-navigation:not([hidden]) button'), steering = document.querySelector('#mission-overlay.is-landing .steering');
+  const look = (e) => { const c = getComputedStyle(e); return Object.fromEntries(['color', 'backgroundColor', 'borderTopWidth', 'borderTopStyle', 'borderTopColor', 'borderRadius', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'padding', 'cursor'].map((p) => [p, c[p]])); };
+  const light = (color) => { const [r, g, b] = color.match(/[\d.]+/g).slice(0, 3).map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+  const { color, backgroundColor } = getComputedStyle(map), [dark, bright] = [light(color), light(backgroundColor)].sort((a, b) => a - b);
+  const box = map.getBoundingClientRect();
+  const covers = ['#mission-overlay .mission-actions', '#mission-overlay .landing-help > summary', '#mission-overlay .auto-land', '#mission-overlay .steering', '#mission-hud', '#journey-status', '#hand-control', '#menu'].filter((selector) => {
+    const r = document.querySelector(selector)?.getBoundingClientRect();
+    return r?.width && r.height && r.left < box.right && box.left < r.right && r.top < box.bottom && box.top < r.bottom;
+  });
+  return { text: map.textContent, map: look(map), steering: look(steering), contrast: (bright + .05) / (dark + .05), width: box.width, height: box.height, covers };
+});
+
+for (const [lang, from] of [['en', 'jezero'], ['ja', 'jezero'], ['my', 'conamara']]) {
+  test(`landing ${lang}, ${from} → Tanegashima: Earth map looks like the landing card's Hand steering button, shows keyboard focus, covers nothing`, async () => {
+    const { page, context, errors } = await open(`lang=${lang}&base=${from}`);
+    try {
+      await page.waitForFunction((from) => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === from, from);
+      await page.evaluate(() => { window.__app.bus.emit({ type: 'chooseDestination', baseId: 'cape' }); window.__app.bus.emit({ type: 'launch' }); });
+      await page.waitForFunction(() => window.__app.modes.mode === 'travel' && window.__app.mission.trip);
+      await page.evaluate(() => { const t = window.__app.mission.trip; t.elapsed = t.seconds - 0.01; });
+      await page.waitForFunction(() => window.__app.modes.mode === 'docking' && window.__app.mission.dock && window.__app.localSpaceport.active);
+      await page.evaluate(() => { window.__app.mission.dock.params = { descent: 0, gust: 0 }; });
+      // A notch or status bar (insets simulated): the button stays clear of it, and nothing moves under it.
+      for (const [width, height, inset] of [[390, 844, { sat: 59, sab: 34 }], [1024, 600, { sar: 59 }]]) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate((inset) => { for (const side in inset) document.documentElement.style.setProperty(`--${side}`, `${inset[side]}px`); }, inset);
+        await page.waitForTimeout(350);
+        const at = await page.evaluate(() => { const r = document.querySelector('.spaceport-navigation button').getBoundingClientRect(); return { top: r.top, right: innerWidth - r.right }; });
+        assert.ok(at.top >= (inset.sat ?? 0) && at.right >= (inset.sar ?? 0), `${width}x${height} ${JSON.stringify(inset)}: ${JSON.stringify(at)}`);
+        assert.deepEqual((await mapButtonLook(page)).covers, [], `${width}x${height} with insets`);
+        await page.evaluate((inset) => { for (const side in inset) document.documentElement.style.removeProperty(`--${side}`); }, inset);
+      }
+      const texts = new Set();
+      // Both of its texts: Earth map, then Enter spaceport once the map is open.
+      for (const view of ['ground', 'map']) {
+        for (const [width, height] of [[1024, 600], [641, 501], [667, 375], [856, 227], [390, 664]]) {
+          await page.setViewportSize({ width, height });
+          await page.waitForTimeout(350);
+          const at = `${view} ${width}x${height}`, seen = await mapButtonLook(page);
+          texts.add(seen.text);
+          assert.deepEqual(seen.map, seen.steering, at);
+          assert.ok(seen.contrast >= 4.5, `${at}: text contrast ${seen.contrast}`);
+          assert.ok(seen.width >= 44 && seen.height >= 44, `${at}: ${seen.width}x${seen.height}`);
+          assert.deepEqual(seen.covers, [], at);
+        }
+        // Tab goes on from Hand steering; the two share one focus ring.
+        const ring = () => page.evaluate(() => { const c = getComputedStyle(document.activeElement); return [document.activeElement.matches(':focus-visible'), c.outlineStyle, c.outlineWidth, c.outlineColor, c.outlineOffset]; });
+        await page.locator('#mission-overlay .auto-land').focus();
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(() => document.activeElement.classList.contains('steering')), true);
+        const steeringRing = await ring();
+        for (let i = 0; i < 4 && await page.evaluate(() => document.activeElement.id !== 'spaceport-view-toggle'); i++) await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'spaceport-view-toggle', 'Tab reaches it');
+        assert.deepEqual(steeringRing, [true, 'solid', '2px', 'rgb(136, 221, 215)', '3px']);
+        assert.deepEqual(await ring(), steeringRing, view);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction((open) => window.__app.localSpaceport.active === open, view === 'map');
+      }
+      assert.equal(texts.size, 2, [...texts].join(' / '));
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+}
+
 test('Tanegashima return: opening the phone sheet hides the arrival card until folded', async () => {
   const { page, context, errors } = await open('lang=en&base=jezero&date=2026-12-21T12:30Z', { viewport: { width: 390, height: 664 }, hasTouch: true });
   try {
