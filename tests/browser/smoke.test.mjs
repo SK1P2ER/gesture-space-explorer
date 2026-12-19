@@ -21,6 +21,7 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODUL
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const version = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 const vercelConfig = readVercelConfig(root);
+const productionPreview = process.env.SMOKE_PREVIEW === '1' || Boolean(process.env.SMOKE_URL);
 let server, baseURL, browser, page, problems;
 
 // SMOKE_SHARD=k/n runs the k-th of n shards (CI runs them as parallel jobs); unset, every case runs. Cases are dealt
@@ -171,6 +172,9 @@ test('starts in keyboard mode without a camera, with its version and no errors',
   // Without ?flags=astrolife the AstroLife shell is neither on the page nor downloaded.
   assert.equal(await page.locator('#shell, #to-hub').count(), 0);
   assert.deepEqual(requested.filter((path) => /\/shell[.-]/.test(path)), []);
+  // Without ?flags=astrodynamics the Astrodynamics Lab is neither on the page nor downloaded.
+  assert.equal(await page.locator('#astro-lab-panel').count(), 0);
+  assert.deepEqual(requested.filter((path) => /\/(?:astrodynamicsLab|astro\.worker)[.-]/.test(path)), []);
 });
 
 test('Planetarium starts paused and accepts one camera tap on a short Burmese screen', async () => {
@@ -760,6 +764,158 @@ test('controls keep their keys: Space on Quality changes quality, not the scene'
   assert.equal(await page.evaluate(() => localStorage.getItem('gse.quality')), 'high');
   assert.equal(await page.locator('#info').isHidden(), true);
 });
+
+test('Astrodynamics Lab leaves room for the webcam and yields to planet info', async () => {
+  await open({ path: '/?flags=astrodynamics&body=venus&lang=en', viewport: { width: 1536, height: 680 } });
+  const lab = page.locator('#astro-lab-panel');
+  await lab.locator('.astro-badge[data-state="worker"]').waitFor();
+  // Exercise the real #preview layout without opening a camera.
+  await page.locator('#preview').evaluate((el) => {
+    el.hidden = false;
+  });
+  for (const [width, height] of [
+    [1536, 680],
+    [390, 844],
+    [844, 390],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const toggle = lab.locator('[aria-controls="astro-lab-body"]');
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+    await lab.locator('.astro-body').waitFor();
+    await page.waitForFunction(() => {
+      const preview = document.querySelector('#preview').getBoundingClientRect();
+      const panel = document.querySelector('#astro-lab-panel').getBoundingClientRect();
+      return preview.height > 0 && panel.height > 0 && panel.bottom + 10 <= preview.top;
+    });
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.locator('#scene').evaluate((canvas) => {
+    canvas.tabIndex = -1;
+    canvas.focus();
+  });
+  await page.keyboard.press('Enter');
+  const info = page.locator('#info');
+  await info.waitFor();
+  await lab.waitFor({ state: 'hidden' });
+  for (const selector of ['.close', '.chip']) {
+    await info.locator(selector).first().click({ trial: true });
+  }
+  await info.locator('.close').click();
+  await lab.waitFor();
+});
+
+test('Astrodynamics Lab clears a previous result on Worker timeout and restores only the retried report', async () => {
+  await open({ path: '/?flags=astrodynamics&lang=en' });
+  const lab = page.locator('#astro-lab-panel');
+  const ready = lab.locator('.astro-badge[data-state="worker"]');
+  await ready.waitFor();
+  await lab.getByText('Focus Sun', { exact: true }).waitFor();
+  // Drop only the next SSO request so the real timeout and replacement Worker stay exercised.
+  await page.evaluate(() => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (...args) {
+      if (args[0]?.id !== 'sso-j2') return send.apply(this, args);
+      Worker.prototype.postMessage = send;
+    };
+  });
+  await lab.getByRole('button', { name: 'SSO J₂' }).click();
+  const assertCleared = async () => {
+    assert.equal(await lab.locator('.astro-metric, .astro-legend-item, .astro-chart-svg').count(), 0);
+    assert.equal(await lab.locator('.astro-subtitle').textContent(), '');
+    assert.equal(await lab.locator('.astro-footer').textContent(), '');
+    assert.equal(await lab.getByRole('button', { name: /^Focus / }).count(), 0);
+  };
+  await lab.locator('.astro-badge[data-state="running"]').waitFor();
+  await assertCleared();
+  await lab.locator('.astro-badge[data-state="error"]').waitFor();
+  await assertCleared();
+  await lab.getByRole('button', { name: 'Retry' }).click();
+  await ready.waitFor();
+  await lab.getByText('Focus Earth', { exact: true }).waitFor();
+  assert.match(await lab.locator('.astro-subtitle').innerText(), /J₂/);
+  assert.ok((await lab.locator('.astro-metric').count()) > 0);
+});
+
+test('Astrodynamics Lab loads its Worker and hides in clean, photo, and ground views', async () => {
+  const requested = new Map();
+  await open({
+    path: '/?flags=astrodynamics&date=2026-11-15&lang=en',
+    setup: (p) => {
+      const origin = new URL(baseURL).origin;
+      p.on('request', (request) => {
+        const url = new URL(request.url());
+        if (url.origin === origin && !requested.has(url.pathname)) requested.set(url.pathname, request);
+      });
+    },
+  });
+  const panel = page.locator('#astro-lab-panel');
+  await panel.locator('.astro-badge[data-state="worker"]').waitFor();
+  if (productionPreview) {
+    for (const chunk of ['astrodynamicsLab', 'astro.worker']) {
+      const prefix = `/assets/${chunk}-`;
+      const matches = [...requested].filter(([path]) => path.startsWith(prefix) && path.endsWith('.js'));
+      assert.ok(matches.length > 0, `astrodynamics startup must request ${chunk}`);
+      for (const [path, request] of matches) {
+        const response = await request.response();
+        assert.ok(response?.ok(), `Startup chunk ${path} must load successfully`);
+        assert.match(response.headers()['content-type'] ?? '', /javascript/i, path);
+      }
+    }
+  }
+
+  await page.locator('#clean-view').click();
+  await panel.waitFor({ state: 'hidden' });
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'visible' });
+
+  await panel.evaluate((element) => {
+    const observer = new MutationObserver(() => {
+      if (element.hidden && document.body.classList.contains('photo-mode')) {
+        element.dataset.hiddenDuringPhoto = 'true';
+        observer.disconnect();
+      }
+    });
+    observer.observe(element, { attributeFilter: ['hidden'] });
+  });
+  const photo = page.waitForEvent('download');
+  await page.locator('#menu').click();
+  await page.locator('#footer-menu #photo').click();
+  await photo;
+  await page.waitForFunction(() => document.querySelector('#astro-lab-panel')?.dataset.hiddenDuringPhoto === 'true');
+  await panel.waitFor({ state: 'visible' });
+
+  await page.goto(`${baseURL}/?flags=astrodynamics&site=ground&base=tanegashima&lang=en`);
+  await page.locator('#scene[data-site-view="ground"][data-site-detail="ready"]').waitFor({ state: 'attached' });
+  await panel.waitFor({ state: 'attached' });
+  await panel.waitFor({ state: 'hidden' });
+});
+
+for (const [width, height] of [[390, 844], [844, 390]]) {
+  test(`Astrodynamics Lab stays usable on a ${width}×${height} touch screen`, async () => {
+    await open({ path: '/?flags=astrodynamics&lang=en', phone: true, viewport: { width, height } });
+    const panel = page.locator('#astro-lab-panel');
+    const toggle = panel.locator('.astro-header button[aria-expanded]');
+    const body = panel.locator('.astro-body');
+    await toggle.waitFor();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.ok(await body.isHidden());
+    await toggle.tap();
+    await panel.locator('.astro-badge[data-state="worker"]').waitFor();
+    const rect = await panel.boundingBox();
+    const hud = await page.locator('header.hud').boundingBox();
+    assert.ok(rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= width && rect.y + rect.height <= height);
+    assert.ok(!hud || rect.y >= hud.y + hud.height || rect.x >= hud.x + hud.width, 'clear the HUD');
+    assert.ok(await body.evaluate((el) => el.scrollWidth <= el.clientWidth), 'no horizontal clipping');
+    const footer = panel.locator('.astro-footer');
+    await footer.scrollIntoViewIfNeeded();
+    assert.ok(await footer.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 2));
+    }), 'last result is reachable');
+    await toggle.tap();
+    assert.ok(await body.isHidden());
+  });
+}
 
 test('photo: Settings groups Photo and Passport and closes before saving a PNG', async () => {
   await open();
