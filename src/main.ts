@@ -678,7 +678,9 @@ const cleanView = new CleanView(bus.emit, (active) => {
 });
 const header = document.querySelector<HTMLElement>('header.hud')!;
 const updateHeaderSize = () => document.documentElement.style.setProperty('--header-bottom', `${Math.ceil(header.getBoundingClientRect().bottom)}px`);
-new ResizeObserver(updateHeaderSize).observe(header);
+// Updating the inset resizes panels watched by the picker. Write it after
+// this observer delivery so those panels cannot invalidate the same batch.
+new ResizeObserver(() => requestAnimationFrame(updateHeaderSize)).observe(header);
 addEventListener('resize', updateHeaderSize);
 bus.on(() => chrome.input()); // any intent (a gesture too) wakes the UI
 // Near-sunset preview (sunsetPreview.ts): the clock just before a near-sunset action, read again after it is handled.

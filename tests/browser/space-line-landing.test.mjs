@@ -26,6 +26,11 @@ test('SL-226 keeps Auto-land reachable through rotation and clears guidance at J
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
+      // Chromium can report a resize loop on window without a Playwright pageerror.
+      window.resizeErrors = [];
+      window.addEventListener('error', event => {
+        if (event.message?.includes('ResizeObserver loop')) window.resizeErrors.push(event.message);
+      });
       localStorage.setItem('gse.quality', 'low');
       navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('test: no camera', 'NotAllowedError'); };
     });
@@ -85,6 +90,7 @@ test('SL-226 keeps Auto-land reachable through rotation and clears guidance at J
       });
       assert.deepEqual(blocked, [], `${width}x${height}: blocked controls ${blocked}`);
     }
+    assert.deepEqual(await page.evaluate(() => window.resizeErrors), []);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
