@@ -66,12 +66,12 @@ body.atlas-open #preview:not(.debug):not(.tucked) { width: min(14vw,125px); }
   .sl-atlas-title::before {font-size:10px;}
 }
 @media (orientation:portrait),(max-width:640px) and (min-height:501px) {
-  .sl-selector:not([hidden]) {grid-template-columns:1fr auto;grid-template-rows:86px 52px minmax(274px,1fr) auto auto;--pad:14px;gap:6px;}
+  .sl-selector:not([hidden]) {grid-template-columns:1fr auto;grid-template-rows:86px 52px minmax(274px,1fr) 184px 56px;--pad:14px;gap:6px;}
   .sl-atlas-title {grid-area:2/1;font-size:19px;align-self:center;}
   .sl-atlas-title::before {font-size:9px;margin:0;content:"SPACE LINE   /   09";}
   .sl-exit {grid-area:2/2;padding:4px 10px;}
   .sl-atlas {grid-area:3/1/4/3;}
-  .sl-data {grid-area:4/1/5/3;display:grid;grid-template-columns:auto 1fr; gap:5px 14px;align-items:center;padding:12px;}
+  .sl-data {grid-area:4/1/5/3;display:grid;align-self:stretch;grid-template-columns:auto 1fr; gap:5px 14px;align-items:center;padding:12px;}
   .sl-preview,.sl-tag {display:none}
   .sl-name {font-size:20px;}
   .sl-fact {font-size:12px;min-height:0}

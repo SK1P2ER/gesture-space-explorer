@@ -747,6 +747,7 @@ export class PickerFlowController {
     return picker.logic.observe(input, picker.view.currentTargets, this.h.viewport(), {
       active: true,
       selected: picker.view.atlas?.preview ?? this.selected(),
+      atlas: picker.view.atlas?.root.hidden === false,
       terminal: this.guidedStep() || this.h.planetarium ? undefined : this._flow?.screen === 'confirm' ? 'confirm' : 'select',
       confirmByGesture:
         !picker.view.atlas?.preview && !this.guidedStep() && (!this.h.planetarium || this._journeyOpen || this._flow?.screen === 'confirm'),

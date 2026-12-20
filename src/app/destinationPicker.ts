@@ -5,6 +5,7 @@
 // Mapping inside the picker: 👆 (the engine's stable 'point' pose and its pointer) focuses a destination, and a
 // briefly stable focus selects it. Terminal uses ✊ to lock a scan, then 👍 to launch or a palm sweep to go back.
 // The dock retains 👍 confirmation, and Guided confirms itself.
+import { followGain } from '../tracking/steadyHand';
 import { BASES } from '../data/bases';
 import type { Pose, Vec2 } from '../gestures/perception';
 import type { Intent } from '../intents';
@@ -68,6 +69,7 @@ export interface PickerContext {
   /** The destination the mission (or Guided) currently has selected: the source of truth, never kept here. */
   selected: string | null;
   terminal?: 'select' | 'confirm';
+  atlas?: boolean;
   /** Guided handles its own confirmation. */
   confirmByGesture: boolean;
 }
@@ -271,10 +273,10 @@ export class DestinationPicker {
    */
   private selectionChanged() { this.hold.interrupt(); if (this.lastHandThumb) this.hold.requireObservedRelease(); }
 
-  private observePointer(i: PickerInput): Vec2 | null {
+  private observePointer(i: PickerInput, atlas = false): Vec2 | null {
     const previous = this.pointerSample;
     const recent = previous && i.t >= previous.t && i.t - previous.t <= PICKER.pointerGraceMs;
-    if (!i.hand) {
+    if (!i.hand || (atlas && i.pose === 'point' && !i.pointer)) {
       if (!recent) this.pointerSample = null;
       return null;
     }
@@ -289,7 +291,9 @@ export class DestinationPicker {
       const dx = raw.x - previous.position.x;
       const dy = raw.y - previous.position.y;
       const distance = Math.hypot(dx, dy);
-      const blend = Math.max(0, Math.min(1, (distance - PICKER.pointerDeadZonePx) / (PICKER.pointerDirectPx - PICKER.pointerDeadZonePx)));
+      const blend = atlas
+        ? followGain(Math.hypot(dx / this.viewportWidth, dy / this.viewportHeight), i.t - previous.t)
+        : Math.max(0, Math.min(1, (distance - PICKER.pointerDeadZonePx) / (PICKER.pointerDirectPx - PICKER.pointerDeadZonePx)));
       position = { x: previous.position.x + dx * blend, y: previous.position.y + dy * blend };
     }
     this.pointerSample = { position, t: i.t };
@@ -319,11 +323,14 @@ export class DestinationPicker {
     }
 
     // Focus: 👆 only. Any other pose, or no pointer, is "no usable pointer" (✋ never focuses or selects).
-    const px = this.observePointer(i);
+    const px = this.observePointer(i, ctx.atlas);
     if (px && ctx.terminal !== 'confirm') {
       const dist = (t: PickerTarget) => Math.hypot(px.x - t.x, px.y - t.y);
       const current = this.hover ? targets.find((t) => t.baseId === this.hover) : undefined;
-      if (!current || dist(current) > PICKER.stickyPx(current.r)) {
+      // Large gas giants can otherwise retain focus even over a nearby smaller world.
+      const overNeighbour = ctx.atlas && current && targets.some(t =>
+        t !== current && dist(t) <= t.r && dist(t) + 6 < dist(current));
+      if (!current || overNeighbour || dist(current) > PICKER.stickyPx(current.r)) {
         let best: PickerTarget | null = null;
         for (const t of targets) if (dist(t) <= PICKER.hitPx(t.r) && (!best || dist(t) < dist(best))) best = t;
         if (best) {

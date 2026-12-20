@@ -79,6 +79,7 @@ async function gestureRoundTrip(page) {
         app.gestures.ui = { pose, action: null, pointer: pose === 'point' ? center : null, hoverId: null, progress: 0 };
         app.gestures.lastObs = {
           pose, center, thumbsUp: false,
+          indexTip: { x: .15 + .7 * center.x, y: .15 + .7 * center.y },
           fingers: { thumb: false, index: pose !== 'fist', middle: pose === 'palm', ring: pose === 'palm', pinky: pose === 'palm' },
         };
         time += 50;
@@ -87,6 +88,16 @@ async function gestureRoundTrip(page) {
     }, { pose, centers, time });
     time += centers.length * 50;
   }
+  // A stale smoothed engine cursor must not delay a fresh observed fingertip.
+  await page.evaluate(({ pointer, time }) => {
+    const app = window.__app;
+    app.gestures.ui = {pose:'point',action:null,pointer:{x:.9,y:.1},hoverId:null,progress:0};
+    app.gestures.lastObs = {pose:'point',center:pointer,thumbsUp:false,
+      indexTip:{x:.15+.7*pointer.x,y:.15+.7*pointer.y},
+      fingers:{thumb:false,index:true,middle:false,ring:false,pinky:false}};
+    app.trackingFrame(time);
+  }, { pointer, time });
+  assert.equal(await page.evaluate(() => window.__app.picker.logic.hover), 'tranquility');
   await feed('point', Array(13).fill(pointer));
   await page.locator('.sl-world[data-world="moon"][aria-pressed="true"]').waitFor();
   await feed('fist', Array(9).fill(pointer));

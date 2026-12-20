@@ -1,3 +1,4 @@
+import { steadySkeleton } from '../tracking/steadyHand';
 import type { Config } from '../config';
 import type { HandFrame } from '../tracking/types';
 import type { Recorder } from './recorder';
@@ -125,6 +126,7 @@ export class DebugOverlay {
   hide() {
     this.cameraShown = false;
     this.lastFrame = null;
+    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     this.syncVisibility();
   }
 
@@ -137,7 +139,7 @@ export class DebugOverlay {
   }
 
   onFrame(frame: HandFrame, detectMs: number) {
-    this.lastFrame = frame;
+    this.lastFrame = steadySkeleton(frame, this.lastFrame);
     this.detectMs = detectMs;
     pushTime(this.detectTimes, frame.t);
     this.draw();
@@ -162,8 +164,11 @@ export class DebugOverlay {
 
   private draw() {
     const { canvas, ctx } = this;
-    const w = (canvas.width = canvas.clientWidth * devicePixelRatio);
-    const h = (canvas.height = canvas.clientHeight * devicePixelRatio);
+    const w = Math.round(canvas.clientWidth * devicePixelRatio);
+    const h = Math.round(canvas.clientHeight * devicePixelRatio);
+    if (!w || !h) return;
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
     ctx.clearRect(0, 0, w, h);
     for (const hand of this.lastFrame?.hands ?? []) {
       const pts = hand.landmarks.map(([x, y]) => [x * w, y * h] as const);

@@ -503,7 +503,15 @@ const practiceOwns = () => practiceAvailable() && practice.visible;
 /** One detection while the picker owns input: 👆 focus and selection, 👍 confirmation (Guided confirms itself). */
 function pickerObserve(t: number) {
   const o = gestures.lastObs;
-  return pickerFlow.observe({ t, pose: gestures.ui.pose, pointer: gestures.ui.pointer, palmX: o?.center?.x, thumbsUp: !!o?.thumbsUp, hand: !!o });
+  let pointer = gestures.ui.pointer;
+  // The atlas filters the mirrored fingertip once, independently of camera motion.
+  // Ignore the curling fingertip while a pose change is still being debounced.
+  if (pointer && o?.indexTip && pickerFlow.picker?.view.atlas.root.hidden === false) {
+    const margin = config.gestures.pointerMargin;
+    const axis = (x: number) => Math.max(0, Math.min(1, (x - margin) / (1 - 2 * margin)));
+    pointer = o.pose === 'point' ? { x: axis(o.indexTip.x), y: axis(o.indexTip.y) } : null;
+  }
+  return pickerFlow.observe({ t, pose: gestures.ui.pose, pointer, palmX: o?.center?.x, thumbsUp: !!o?.thumbsUp, hand: !!o });
 }
 type Director = Pick<MarsCinematicDirector, 'active' | 'animating' | 'selected' | 'eye' | 'validate' | 'start' | 'update' | 'cancel' | 'dispose'>;
 /** Never started, so never active: what the real director is without ?flags=cinematic. */
@@ -1267,7 +1275,10 @@ renderer.setAnimationLoop((now) => {
   if (studioOn) studioStage!.render(renderer, config.render.exposure, innerWidth / innerHeight);
   else if(localSpaceport.active&&atJapan) {
     localSpaceport.render({phase:modes.mode as 'baseView'|'launch'|'docking',stacked:mission.vehicleStacked,docking:mission.dock?.state??null},holdLanding?0:dt,state.quality==='low',japanNight,rig.viewInsets,reducedMotion.matches,governor.scale);
-  }else pipeline.render();
+  } else if (picker?.view.atlas.root.hidden !== false || photo.pending || sceneCopy) {
+    // The opaque full-screen map covers the scene. Keep simulation and inputs live.
+    pipeline.render();
+  }
   // With the picker flag, the vehicle marker yields to the picker's way in (the button never moves to dodge it).
   activeVehicle.update(localSpaceport.vehicleObject,localSpaceport.camera??rig.camera,localSpaceport.active&&!spaceport.active,state.lang,picker?.view.entryZone()??null);
   const earthMapVisible=atJapan||(modes.mode==='focus'&&BODIES[state.focus].id==='earth');
