@@ -58,5 +58,9 @@ export function skyOver(node: BaseNode, ms: number): SkyReport {
   const sol = { ...sunPath(frame, sun), dust: body.id === 'mars' ? dustFactor(solarLongitude(body, ms)) : 1 };
   const planet = body.parent ? BODIES.find((b) => b.id === body.parent)! : body;
   const rAU = Math.hypot(...heliocentric(planet.orbit!, ms));
-  return { local: { sun: toBase(sun), sunElevation: day.elevation, night: nightness(day.elevation), objects, rAU, dust: sol.dust }, day, up, sol };
+  // `local` lights the drawn base, so its elevation comes from the drawn frame: fast time caps the
+  // globe's shown spin, and the real rotation (`day`, for the panel) can then be hours away from it.
+  const localSun = toBase(sun);
+  const sunElevation = THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(localSun.y, -1, 1)));
+  return { local: { sun: localSun, sunElevation, night: nightness(sunElevation), objects, rAU, dust: sol.dust }, day, up, sol };
 }
