@@ -225,7 +225,7 @@ test('the picker stays open through phone rotation and ground download completio
     });
     await page.locator('#scene[data-site-detail="loading"]').waitFor({ state: 'attached' });
     await page.locator('#picker-open').click();
-    const select = page.locator('#destination-picker .picker-card[data-screen="select"]');
+    const select = page.locator('#destination-picker .sl-selector');
     await select.waitFor();
     await page.setViewportSize({ width: 844, height: 390 });
     await page.waitForFunction(() => matchMedia('(orientation: landscape)').matches);
@@ -233,7 +233,7 @@ test('the picker stays open through phone rotation and ground download completio
     await page.locator('#scene[data-site-detail="ready"]').waitFor({ state: 'attached' });
     assert.equal(await select.isVisible(), true, 'finishing the ground download must leave the open picker visible');
     assert.equal(await page.locator('#mission-overlay').isVisible(), false, 'rotation and download completion must not launch');
-    await select.locator('.picker-back').tap();
+    await select.locator('.sl-exit').tap();
     await page.locator('#spaceport-ground-canvas').waitFor();
     assert.equal(await select.isVisible(), false);
   } finally {
@@ -248,7 +248,7 @@ test('Jezero return: a mobile passenger can rotate, auto-land at Tanegashima, an
   const plan = page.locator('#plan-tanegashima-return');
   if (!await plan.isVisible()) await page.locator('.base-sheet-handle').tap();
   await plan.tap();
-  await page.locator('.picker-card[data-screen="select"] .picker-confirm').tap();
+  await page.locator('.sl-book').tap();
   await page.locator('.picker-card[data-screen="confirm"] .picker-confirm').tap();
   await page.locator('.flight-card .skip').tap();
   await page.locator('[data-landing-stage="approach"]').waitFor({ timeout: 90000 });
@@ -532,7 +532,7 @@ test('Tanegashima → Tranquility: Picker, flight resume, landing and Back to ba
   await page.locator('#spaceport-ground-canvas').waitFor({ state: 'visible' });
   await page.getByRole('button', { name: /Choose a destination/ }).click();
   const picker = page.locator('#destination-picker');
-  await picker.locator('.picker-target[data-base="tranquility"]').click();
+  await picker.locator('.sl-world[data-world="moon"]').click();
   await picker.getByRole('button', { name: /Confirm destination/ }).click();
   const launch = picker.getByRole('button', { name: /Launch/ });
   await launch.waitFor({ state: 'visible' });

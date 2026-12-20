@@ -21,6 +21,7 @@ import { DOCK_WORDS, MAP_ALT, mapKind, myDigits, PORT_WORDS, THUMB_CAPTION, WORD
 import { dockLayout, freeBands, phoneLayout, studioRegions } from './pickerLayout';
 import './destinationPicker.css';
 import './terminalCard.css';
+import { PlanetAtlas } from './planetAtlas';
 import { TerminalGuide } from './terminalGuide';
 
 export { mapKind };
@@ -33,6 +34,7 @@ export interface PickerFrame {
   camera: THREE.PerspectiveCamera;
   lang: Lang;
   currentBase: string | null;
+  passport?: Readonly<Record<string, number>>;
   selected: string | null;
   hover: string | null;
   focusProgress: number;
@@ -243,11 +245,18 @@ export class DestinationPickerView {
     this.root.dataset.pageHidden = String(document.hidden);
   };
   /** Where focus goes once the ground view ↔ picker swap has happened. */
+  readonly atlas: PlanetAtlas;
+  private readonly classic = new URLSearchParams(location.search).get('selector') === 'classic';
   private pendingFocus: 'card' | 'entry' | null = null;
   private readonly coarse = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null;
 
   constructor(private readonly scene: THREE.Scene, private readonly nodes: BodyNode[], private readonly actions: PickerActions) {
     this.root.id = 'destination-picker';
+    this.atlas = new PlanetAtlas({...actions, back: () => {
+      this.pendingFocus = 'entry';
+      actions.back();
+    }});
+    this.root.append(this.atlas.root);
     this.root.setAttribute('aria-label', 'Destinations');
     this.root.hidden = true;
     this.card.className = 'picker-card';
@@ -423,6 +432,7 @@ export class DestinationPickerView {
   get object3d(): THREE.Object3D { return this.group; }
   /** The on-screen targets the input logic picks from (CSS px); none while the text list is open. */
   get currentTargets(): readonly PickerTarget[] {
+    if (!this.atlas.root.hidden) return this.atlas.targets;
     if (this.root.hidden || !this.list.hidden || this.hitOff || this.measuredViewport !== `${innerWidth}x${innerHeight}`) return [];
     const targets = this.markerHit ? [...this.targets, this.markerHit] : [...this.targets];
     if (!this.plan.hidden && this.plan.dataset.open === 'false') {
@@ -580,12 +590,25 @@ export class DestinationPickerView {
     const show = f.active && f.currentBase !== null;
     // While the picker owns the screen the planet labels step aside (removing the class restores whatever they were).
     if (document.body.classList.contains('picker-active') !== show) document.body.classList.toggle('picker-active', show);
+    const useAtlas = show && !this.classic && f.screen === 'select' && !f.dock && !f.studio;
+    if (!useAtlas) this.atlas.hide();
     if (!show) {
       if (!this.root.hidden) { this.closeList(false); this.closeDetails(false); this.root.hidden = true; }
       this.group.visible = false;
       return;
     }
     this.root.dataset.dock = String(!!f.dock);
+    if (useAtlas) {
+      if (this.atlas.root.hidden) {
+        this.screenChange(f);
+        this.pendingFocus = null;
+        this.root.hidden = false;
+        this.layoutDirty = true;
+        this.group.visible = false;
+      }
+      this.atlas.update(f);
+      return;
+    }
     const w = WORDS[f.lang];
     const dockWords = DOCK_WORDS[f.lang];
     const all = pickerDestinations(f.currentBase).map((d) => d.baseId);
@@ -1203,6 +1226,7 @@ export class DestinationPickerView {
   }
 
   dispose() {
+    this.atlas.hide();
     document.removeEventListener('visibilitychange', this.chargeVisibility);
     document.fonts?.removeEventListener('loadingdone', this.fontsLoaded);
     this.resizeObserver?.disconnect();

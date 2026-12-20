@@ -88,14 +88,14 @@ test('flight board opens a selection, requires confirmation, and credits the des
     await page.locator('a[href*="SL-226"]').waitFor();
     await capture('departures');
     await page.locator('a[href*="SL-226"]').click();
-    const confirm = page.locator('#destination-picker .picker-confirm');
+    const confirm = page.locator('#destination-picker .sl-book');
     await confirm.waitFor({ timeout: 25000 });
-    assert.equal(await page.locator('.picker-card').getAttribute('data-screen'), 'select');
+    assert.equal(await page.locator('.sl-world[data-world="mars"]').getAttribute('aria-pressed'), 'true');
     await confirm.click();
     await page.locator('.picker-flight').waitFor();
     assert.equal(await page.locator('.picker-flight').textContent(), 'SL-226');
     await capture('ticket');
-    await confirm.click();
+    await page.locator('.picker-card[data-screen="confirm"] .picker-confirm').click();
     await flyAndLand(page);
     await page.locator('#journey-arrival').waitFor();
     assert.match(await page.locator('.journey-debrief').textContent(), /SL-226.*✓/);
@@ -708,9 +708,9 @@ test('Tanegashima return after the picker was used: its button does not stick ou
     await page.waitForFunction(() => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === 'jezero');
     // Every visitor plans a trip with the picker, which then stays loaded. (The other tests fly without it.)
     await page.locator('#plan-tanegashima-return').evaluate((button) => button.click());
-    await page.locator('.picker-card[data-screen="select"]').waitFor({ state: 'visible' });
-    await page.locator('#destination-picker .picker-back').click();
-    await page.locator('.picker-card[data-screen="select"]').waitFor({ state: 'hidden' });
+    await page.locator('.sl-selector').waitFor({ state: 'visible' });
+    await page.locator('#destination-picker .sl-exit').click();
+    await page.locator('.sl-selector').waitFor({ state: 'hidden' });
     await returnToTanegashima(page);
     const choose = page.locator('#picker-open'), card = page.locator('#journey-arrival'), handle = page.locator('#base-panel .base-sheet-handle');
     for (const size of [{ width: 390, height: 664 }, { width: 750, height: 340 }]) {
@@ -785,9 +785,9 @@ test('Redmi return: Burmese arrival survives rotation and Travel stays tappable 
   const { page, context, errors } = await open('lang=my&base=jezero&date=2026-12-21T12:30Z', { viewport: portrait, hasTouch: true });
   try {
     await page.locator('#plan-tanegashima-return').evaluate((button) => button.click());
-    await page.locator('.picker-card[data-screen="select"]').waitFor();
-    await page.locator('#destination-picker .picker-back').tap();
-    await page.locator('.picker-card[data-screen="select"]').waitFor({ state: 'hidden' });
+    await page.locator('.sl-selector').waitFor();
+    await page.locator('#destination-picker .sl-exit').tap();
+    await page.locator('.sl-selector').waitFor({ state: 'hidden' });
     await returnToTanegashima(page);
     const handle = page.locator('#base-panel .base-sheet-handle');
     const card = page.locator('#journey-arrival');

@@ -39,7 +39,7 @@ export interface PickerFlowHost {
   /** The picker and the flow exist at all (the flags, or the Tanegashima ground link). */
   pickerEnabled: boolean;
   guided: GuidedMission | null;
-  state: Pick<AppState, 'menuOpen' | 'passportOpen' | 'weightOpen' | 'lang'>;
+  state: Pick<AppState, 'menuOpen' | 'passportOpen' | 'weightOpen' | 'lang'> & Partial<Pick<AppState, 'passport'>>;
   modes: Pick<ModeMachine, 'mode'>;
   mission: Pick<
     Mission,
@@ -349,6 +349,11 @@ export class PickerFlowController {
   choose(baseId: string) {
     if (!this.owns() || this.inputBlocked()) return;
     const flow = this._flow;
+    const atlas = this._picker?.view.atlas;
+    if (atlas && !atlas.root.hidden) {
+      atlas.preview = baseId.startsWith('@atlas-') ? baseId : null;
+      if (atlas.preview) return;
+    }
     if (this.guidedStep()) this.h.guided!.chooseDestination(baseId);
     else if (baseId === '@journey') {
       if (!this._journeyOpen) this.togglePlan();
@@ -377,6 +382,7 @@ export class PickerFlowController {
       return;
     }
     if (flow!.screen === 'select') {
+      if (this._picker?.view.atlas?.preview) return;
       if (this.h.planetarium && !this._journeyOpen) return;
       const id = flow!.confirmRequest();
       if (!id) return;
@@ -740,10 +746,10 @@ export class PickerFlowController {
     const picker = this._picker!;
     return picker.logic.observe(input, picker.view.currentTargets, this.h.viewport(), {
       active: true,
-      selected: this.selected(),
+      selected: picker.view.atlas?.preview ?? this.selected(),
       terminal: this.guidedStep() || this.h.planetarium ? undefined : this._flow?.screen === 'confirm' ? 'confirm' : 'select',
       confirmByGesture:
-        !this.guidedStep() && (!this.h.planetarium || this._journeyOpen || this._flow?.screen === 'confirm'),
+        !picker.view.atlas?.preview && !this.guidedStep() && (!this.h.planetarium || this._journeyOpen || this._flow?.screen === 'confirm'),
     });
   }
 
@@ -806,6 +812,7 @@ export class PickerFlowController {
       lang: state.lang,
       marker: f.marker,
       currentBase: mission.base?.base.id ?? null,
+      passport: state.passport,
       selected: this.selected(),
       hover: picker.logic.hover,
       scanned: picker.logic.scanned,

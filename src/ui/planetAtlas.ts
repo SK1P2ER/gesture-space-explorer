@@ -1,0 +1,160 @@
+import type { PickerActions, PickerFrame } from './destinationPickerView';
+import { WORDS } from './destinationPickerCopy';
+import { baseById } from '../data/bases';
+import { flightNumber } from '../app/flightLink';
+import { worlds } from './atlasWorlds';
+import { atlasOrbit } from './atlasOrbit';
+import './planetAtlas.css';
+import './atlasGlobes.css';
+import './atlasShell.css';
+
+const copy = {
+  en: ['Choose a destination', 'Back', 'You are here', 'Preview only', 'Confirm destination', 'Diameter', 'Sun distance', 'Point to scan', 'Hold fist to lock', 'Thumb up to launch', 'Current location', 'Choose another world', 'No flight available'],
+  ja: ['行き先を選択', '戻る', '現在地', 'プレビュー', '行き先を確定', '直径', '太陽からの距離', '指さしでスキャン', '握って確定', '親指を立てて出発', '現在地', '他の星を選択', '運航便はありません'],
+  my: ['ခရီးဆုံးရွေးပါ', 'ပြန်ရန်', 'လက်ရှိနေရာ', 'ကြည့်ရန်သာ', 'အတည်ပြုရန်', 'အချင်း', 'နေနှင့်အကွာ', 'ညွှန်ပြပါ', 'လက်သီးဆုပ်ပါ', 'လက်မထောင်ပါ', 'လက်ရှိနေရာ', 'အခြားဂြိုဟ်ရွေးပါ', 'ခရီးစဉ် မရှိသေးပါ'],
+};
+
+function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: HTMLElement) {
+  const el = document.createElement(tag);
+  el.className = cls;
+  parent.append(el);
+  return el;
+}
+
+export class PlanetAtlas {
+  readonly root = document.createElement('section');
+  private title = make('h2', 'sl-atlas-title', this.root);
+  private back = make('button', 'sl-exit', this.root);
+  private field = make('div', 'sl-atlas', this.root);
+  private panel = make('div', 'sl-data', this.root);
+  private tag = make('div', 'sl-tag', this.panel);
+  private image = make('div', 'sl-preview', this.panel);
+  private name = make('h3', 'sl-name', this.panel);
+  private fact = make('p', 'sl-fact', this.panel);
+  private stats = make('dl', 'sl-stats', this.panel);
+  private port = make('div', 'sl-port', this.panel);
+  private book = make('button', 'sl-book', this.panel);
+  private steps = make('div', 'sl-steps', this.root);
+  private buttons: HTMLButtonElement[] = [];
+  private key = '';
+  private base = '';
+  private selection = '';
+  private progress = -1;
+  private hover: HTMLButtonElement | undefined;
+  preview: string | null = null;
+
+  constructor(actions: PickerActions) {
+    this.root.className = 'sl-selector';
+    this.root.hidden = true;
+    this.field.append(atlasOrbit());
+    this.back.onclick = () => actions.back();
+    this.image.setAttribute('aria-hidden', 'true');
+    make('span', 'sl-globe', this.image);
+    this.name.setAttribute('aria-live','polite');
+    this.book.onclick = () => {
+      if (!this.selection || this.preview) return;
+      actions.choose(this.selection);
+      actions.confirm('select');
+    };
+    this.buttons = worlds.map(w => {
+      const b = make('button','sl-world',this.field);
+      b.dataset.world = w.id;
+      if (w.base) b.dataset.base = w.base;
+      make('span','sl-globe',b);
+      make('span','sl-world-name',b);
+      make('span','sl-home',b);
+      b.onclick = () => actions.choose(this.id(w));
+      return b;
+    });
+    this.root.addEventListener('keydown', e => {
+      if (!['ArrowLeft','ArrowRight','ArrowDown','ArrowUp'].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const i = worlds.findIndex(w => this.id(w) === this.selection);
+      const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+      const next = this.buttons[(i + delta + worlds.length) % worlds.length];
+      next.click();
+      next.focus({preventScroll:true});
+    });
+  }
+
+  private id(w: typeof worlds[number]) {
+    return w.base && w.base !== this.base ? w.base : '@atlas-' + w.id;
+  }
+
+  get targets() {
+    return this.buttons.map((b,i) => {
+      const r = b.firstElementChild!.getBoundingClientRect();
+      return {baseId:this.id(worlds[i]), x:r.x+r.width/2, y:r.y+r.height/2, r:Math.max(17,r.width/2)};
+    });
+  }
+
+  hide() {
+    if (this.root.hidden) return;
+    this.root.hidden = true;
+    this.preview = null;
+    this.key = '';
+    document.body.classList.remove('atlas-open');
+  }
+
+  update(f: PickerFrame) {
+    const entering = this.root.hidden;
+    if (entering) {
+      this.root.hidden = false;
+      document.body.classList.add('atlas-open');
+    }
+    this.base = f.currentBase!;
+    const lang = f.lang;
+    const words = copy[lang];
+    const selected = this.preview ?? f.selected ?? (this.base === 'jezero' ? 'cape' : 'jezero');
+    const idx = worlds.findIndex(w => this.id(w) === selected);
+    const w = worlds[idx] ?? worlds[0];
+    this.selection = this.id(w);
+    const current = w.base === this.base;
+    const next = this.buttons[worlds.findIndex(x => this.id(x) === f.hover)];
+    if (next !== this.hover) {
+      this.hover?.classList.remove('is-hover');
+      this.hover = next;
+      next?.classList.add('is-hover');
+    }
+    if (next) next.style.setProperty('--scan',String(f.focusProgress));
+    if (this.progress !== f.confirmProgress) {
+      this.progress = f.confirmProgress;
+      this.book.style.setProperty('--lock', this.progress * 100 + '%');
+    }
+    const key = [selected,lang,this.base,f.scanned,f.handControl,f.refused].join('/');
+    if (this.key === key) return;
+    this.key = key;
+    this.title.textContent = words[0];
+    this.back.textContent = '←  ' + words[1];
+    this.buttons.forEach((b,i) => {
+      const planet = worlds[i];
+      const visited = planet.base && f.passport?.[planet.base] !== undefined;
+      b.children[1].textContent = (visited ? '✓ ' : '') + planet.name[lang];
+      b.children[2].toggleAttribute('hidden',planet.base !== this.base);
+      b.setAttribute('aria-label',planet.name[lang] + (planet.base === this.base ? ' · ' + words[2] : ''));
+      b.setAttribute('aria-pressed',String(i === idx));
+    });
+    this.image.dataset.world = w.id;
+    this.name.textContent = w.name[lang];
+    this.fact.textContent = w.description[lang];
+    this.tag.textContent = 'SYS  /  ' + String(idx + 1).padStart(2,'0') + '    •    ' + w.id.toUpperCase();
+    this.stats.replaceChildren();
+    for (const [label,value] of [[words[5],w.diameter+' km'],[words[6],w.au+' AU']]) {
+      make('dt','',this.stats).textContent = label;
+      make('dd','',this.stats).textContent = value;
+    }
+    const flight = w.base && flightNumber(this.base,w.base);
+    this.port.textContent = f.refused ? WORDS[lang].refused : w.base ? (flight ? flight+'  /  ' : '') + baseById(w.base).name[lang] : words[3];
+    this.book.disabled = current || !w.base;
+    this.book.textContent = current ? words[10] : !w.base ? words[12] : '✊  ' + words[4];
+    this.steps.replaceChildren();
+    for (const [i,icon] of ['☝','✊','👍'].entries()) {
+      const step = make('span', 'sl-step', this.steps);
+      step.classList.toggle('active', i === (f.scanned && !this.book.disabled ? 1 : 0));
+      make('b','',step).textContent = '0'+(i+1);
+      step.append(icon + '  ' + words[7+i]);
+    }
+    if (entering) this.buttons[idx]?.focus({preventScroll:true});
+  }
+}

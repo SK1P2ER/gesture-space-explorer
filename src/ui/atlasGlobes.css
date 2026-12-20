@@ -1,0 +1,102 @@
+/* Local equirectangular maps. The layout owns the hit box and diameter. */
+:is(.sl-world, .sl-preview) > .sl-globe {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  flex: none;
+  border-radius: 50%;
+  pointer-events: none;
+  overflow: visible;
+  isolation: isolate;
+  box-shadow: 0 0 14px -3px var(--air), 3px 5px 10px #0009;
+}
+
+.sl-globe::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at 30% 26%, #fff3, transparent 32%, #060a1820 45%, #030a1bbb 67%, #020611fa 80%),
+    radial-gradient(ellipse 50% 50%, transparent 78%, #00051966 99%),
+    var(--surface) var(--longitude, 50%) 50% / auto 100% repeat-x,
+    var(--air);
+  box-shadow: inset 1px 1px 2px #fff8, inset -1px -1px 2px var(--air);
+}
+[data-world="mercury"] > .sl-globe {
+  --surface: url('/textures/1k/mercury.jpg');
+  --air: #bc9881;
+  --longitude: 40%;
+}
+[data-world="mercury"] > .sl-globe::before { filter: sepia(.35) brightness(.95); }
+[data-world="venus"] > .sl-globe {
+  --surface: url('/textures/1k/venus.jpg');
+  --air: #ffbd62;
+}
+[data-world="earth"] > .sl-globe {
+  --surface: url('/textures/1k/earth_day.jpg');
+  --air: #5bbaff;
+  --longitude: 84%;
+}
+[data-world="earth"] > .sl-globe::before { filter: saturate(1.55); }
+[data-world="earth"] > .sl-globe::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: url('/textures/1k/earth_clouds.jpg') 84% center / auto 100%;
+  mix-blend-mode: screen;
+  opacity: .8;
+  mask-image: radial-gradient(circle at 30% 26%, black 20%, transparent 70%);
+}
+[data-world="moon"] > .sl-globe {
+  --surface: url('/textures/1k/moon.jpg');
+  --air: #c2d3df;
+}
+[data-world="mars"] > .sl-globe {
+  --surface: url('/textures/1k/mars.jpg');
+  --air: #ff7d51;
+  --longitude: 74%;
+}
+[data-world="jupiter"] > .sl-globe {
+  --surface: url('/textures/1k/jupiter.jpg');
+  --air: #f9cb90;
+}
+[data-world="jupiter"] > .sl-globe::before { transform: rotate(9deg); filter: saturate(1.55) brightness(1.12); }
+[data-world="saturn"] > .sl-globe {
+  --surface: url('/textures/1k/saturn.jpg');
+  --air: #edd49a;
+  --tilt: -19deg;
+}
+[data-world="saturn"] > .sl-globe::before { transform: rotate(var(--tilt)); }
+[data-world="saturn"] > .sl-globe::after {
+  content: '';
+  position: absolute;
+  inset: 29% -42.5%;
+  transform: rotate(var(--tilt));
+  /* Occlude the far arc at the limb, keeping the near arc over the globe. */
+  clip-path: polygon(0 0, 24% 0, 23% 50%, 77% 50%, 76% 0, 100% 0, 100% 100%, 0 100%);
+  background:
+    radial-gradient(ellipse 50% 50%, transparent 61%, #f3d49a55 63%, #d4bd98de 71%,
+      #fae8bc 80%, transparent 82% 84%, #e1cca4ce 86% 96%, #fff0d9 98%, transparent 100%);
+}
+[data-world="uranus"] > .sl-globe {
+  --surface: url('/textures/1k/uranus.jpg');
+  --air: #81f2f0;
+}
+[data-world="neptune"] > .sl-globe {
+  --surface: url('/textures/1k/neptune.jpg');
+  --air: #548aff;
+}
+[data-world="neptune"] > .sl-globe::before { filter: brightness(1.4); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sl-preview > .sl-globe::before {
+    animation: sl-globe-turn 75s linear infinite;
+  }
+  /* Maps are 2:1, so a 200% change is one complete turn. */
+  @keyframes sl-globe-turn {
+    from { background-position: center, center, var(--longitude, 50%) center; }
+    to { background-position: center, center, calc(var(--longitude, 50%) + 200%) center; }
+  }
+}

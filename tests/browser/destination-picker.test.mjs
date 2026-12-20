@@ -56,7 +56,10 @@ async function open(path, viewport = { width: 1280, height: 800 }, reducedMotion
   page.setDefaultTimeout(60000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(url + path);
+  // This suite exercises the classic four-base UI. planet-atlas.test.mjs covers the default selector.
+  const classic = new URL(url + path);
+  classic.searchParams.set('selector', 'classic');
+  await page.goto(classic.href);
   await page.waitForFunction(() => window.__app?.mission && window.__app.trackingFrame && document.querySelector('#status')?.dataset.kind === 'keyboard');
   return { context, page, errors };
 }
@@ -1135,7 +1138,7 @@ test('flag on: after a reload a saved destination is only "saved"; Start fresh l
   await page.locator('#destination-picker .picker-confirm').click();
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('gse.mission.v1') || 'null')?.destinationId === 'kraken');
   // Reload, continue the saved mission: the destination is back, but not as confirmed.
-  await page.goto(url + '/?base=jezero&lang=en&flags=picker3d');
+  await page.goto(url + '/?selector=classic&base=jezero&lang=en&flags=picker3d');
   await page.waitForFunction(() => window.__app?.trackingFrame && document.querySelector('#resume-mission'));
   assert.equal(await page.evaluate(() => document.querySelector('#picker-entry')?.hidden ?? true), true, 'the way in showed beside the offer');
   await page.locator('#resume-mission-continue').click();
@@ -1146,7 +1149,7 @@ test('flag on: after a reload a saved destination is only "saved"; Start fresh l
   await shown(page);
   assert.deepEqual(await flowState(page), { screen: 'select', preview: 'kraken', confirmed: null });
   // Reload again and choose Start fresh: no destination, nothing saved, no shortcut.
-  await page.goto(url + '/?base=jezero&lang=en&flags=picker3d');
+  await page.goto(url + '/?selector=classic&base=jezero&lang=en&flags=picker3d');
   await page.waitForFunction(() => window.__app?.trackingFrame && document.querySelector('#resume-mission'));
   await page.locator('#resume-mission-discard').click();
   await page.waitForFunction(() => !document.querySelector('#picker-entry').hidden);
@@ -1198,7 +1201,7 @@ test('flag on, pending saved-mission offer: the picker steps aside and nothing c
   await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
   await page.waitForFunction(() => { const s = JSON.parse(localStorage.getItem('gse.mission.v1') || 'null'); return s?.baseId === 'cape' && s.destinationId === 'kraken'; });
   const savedBefore = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('gse.mission.v1')); return { phase: s.phase, baseId: s.baseId, destinationId: s.destinationId }; });
-  await page.goto(url + '/?base=cape&lang=en&flags=picker3d');
+  await page.goto(url + '/?selector=classic&base=cape&lang=en&flags=picker3d');
   await page.waitForFunction(() => window.__app?.trackingFrame && document.querySelector('#resume-mission'));
   await page.waitForTimeout(1500);
   assert.equal(await page.evaluate(() => document.querySelector('#destination-picker')?.hidden ?? true), true);

@@ -1,0 +1,99 @@
+// node --test tests/browser/planet-atlas.test.mjs
+// Free flight from Tanegashima. Hand samples use the same dev-only input path as destination-picker.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { chromium } from 'playwright-core';
+import { createServer } from 'vite';
+import { fileURLToPath } from 'node:url';
+import { warmUp } from './helpers/warmup.mjs';
+
+let browser, server, url;
+before(async () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  server = await createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 0 } });
+  await server.listen();
+  url = server.resolvedUrls.local[0];
+  await warmUp(chromium, url);
+  browser = await chromium.launch({ args: process.platform === 'win32' ? ['--use-gl=angle', '--use-angle=d3d11'] : [] });
+});
+after(async () => { await browser?.close(); await server?.close(); });
+
+const destinations = {
+  mercury: null, venus: null, earth: null, moon: 'tranquility', jupiter: 'conamara',
+  saturn: 'kraken', uranus: null, neptune: null, mars: 'jezero',
+};
+
+for (const [width, height, lang] of [[1366, 768, 'en'], [390, 844, 'my'], [844, 390, 'my']]) {
+  test(`Atlas ${width}×${height} ${lang}: nine choices, safe previews and a reversible Mars booking`, async () => {
+    const hasTouch = width < 1000;
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch, isMobile: hasTouch, reducedMotion: 'reduce' });
+    try {
+      await context.addInitScript(() => {
+        localStorage.setItem('gse.quality', 'low');
+        navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('test: no camera', 'NotAllowedError'); };
+      });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', e => errors.push(e.message));
+      page.setDefaultTimeout(45000);
+      const activate = locator => hasTouch ? locator.tap() : locator.click();
+      await page.goto(url + '?site=ground&base=tanegashima&lang=' + lang);
+      await page.waitForFunction(() => window.__app?.localSpaceport.active && document.querySelector('#status')?.dataset.kind === 'keyboard');
+      await activate(page.locator('#picker-open'));
+      const worlds = page.locator('button.sl-world');
+      const book = page.locator('.sl-book');
+      await worlds.first().waitFor();
+      assert.equal(await worlds.count(), 9);
+      for (const [id, base] of Object.entries(destinations)) {
+        const button = page.locator(`button.sl-world[data-world="${id}"]`);
+        await activate(button);
+        await page.locator(`button.sl-world[data-world="${id}"][aria-pressed="true"]`).waitFor();
+        assert.equal(await worlds.evaluateAll(nodes => nodes.filter(n => n.getAttribute('aria-pressed') === 'true').length), 1);
+        assert.equal(await book.isEnabled(), !!base, id);
+        if (base) assert.equal(await page.evaluate(() => window.__app.flow.preview), base);
+        assert.equal(await page.evaluate(() => window.__app.flow.screen), 'select');
+      }
+      await activate(book);
+      const card = page.locator('.picker-card[data-screen="confirm"]');
+      await card.waitFor();
+      assert.equal(await page.evaluate(() => window.__app.flow.confirmed), 'jezero');
+      await activate(card.locator('.picker-back'));
+      await worlds.first().waitFor();
+      if (!hasTouch) await gestureRoundTrip(page);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+}
+
+async function gestureRoundTrip(page) {
+  // Pick a different destination to prove the hand moved selection after returning from Mars.
+  const pointer = await page.evaluate(() => {
+    const target = window.__app.picker.view.currentTargets.find(t => t.baseId === 'tranquility');
+    return { x: target.x / innerWidth, y: target.y / innerHeight };
+  });
+  let time = 100000;
+  async function feed(pose, centers) {
+    await page.evaluate(({ pose, centers, time }) => {
+      const app = window.__app;
+      for (const center of centers) {
+        app.gestures.ui = { pose, action: null, pointer: pose === 'point' ? center : null, hoverId: null, progress: 0 };
+        app.gestures.lastObs = {
+          pose, center, thumbsUp: false,
+          fingers: { thumb: false, index: pose !== 'fist', middle: pose === 'palm', ring: pose === 'palm', pinky: pose === 'palm' },
+        };
+        time += 50;
+        app.trackingFrame(time);
+      }
+    }, { pose, centers, time });
+    time += centers.length * 50;
+  }
+  await feed('point', Array(13).fill(pointer));
+  await page.locator('.sl-world[data-world="moon"][aria-pressed="true"]').waitFor();
+  await feed('fist', Array(9).fill(pointer));
+  await page.locator('.picker-card[data-screen="confirm"]').waitFor();
+  assert.equal(await page.evaluate(() => window.__app.flow.confirmed), 'tranquility');
+  await feed('palm', [0.2, 0.3, 0.4, 0.53, 0.64].map(x => ({ x, y: 0.5 })));
+  await page.locator('button.sl-world').first().waitFor();
+  assert.equal(await page.evaluate(() => window.__app.flow.screen), 'select');
+  assert.equal(await page.evaluate(() => !!window.__app.mission.countdown), false);
+}
