@@ -6,9 +6,15 @@ type BoardingFrame = Pick<PickerFrame,
 >;
 
 const copy = {
-  en: { nav: 'Navigation', route: 'Route', lock: 'Locked', ready: 'Ready', hold: 'Check route', release: 'Release thumb' },
-  ja: { nav: '航法', route: '航路', lock: '目的地', ready: '出発準備完了', hold: '航路を確認', release: '親指を戻す' },
-  my: { nav: 'လမ်းညွှန်', route: 'လမ်းကြောင်း', lock: 'ခရီးဆုံး', ready: 'အသင့်', hold: 'ခရီးစဉ်စစ်ပါ', release: 'လက်မပြန်ချပါ' },
+  en: { nav: 'Navigation', route: 'Route', lock: 'Locked', ready: 'Ready', hold: 'Check route', release: '✋ Show palm' },
+  ja: { nav: '航法', route: '航路', lock: '目的地', ready: '出発準備完了', hold: '航路を確認', release: '✋ 手を開く' },
+  my: { nav: 'လမ်းညွှန်', route: 'လမ်းကြောင်း', lock: 'ခရီးဆုံး', ready: 'အသင့်', hold: 'ခရီးစဉ်စစ်ပါ', release: '✋ လက်ဖြန့်ပါ' },
+};
+
+export const boardingGestures = {
+  en: { release: '✋ Hold your open palm still', hint: '👍 Hold 0.8 s to launch · ✋ Wave to go back' },
+  ja: { release: '✋ 手を開いて少し静止してください', hint: '👍 0.8秒キープで出発 · ✋ 振って戻る' },
+  my: { release: '✋ လက်ဖဝါးကို ခဏငြိမ်ငြိမ်ပြပါ', hint: '👍 ၀.၈ စက္ကန့် ထောင်ပါ · ✋ ဝှေ့ပြီး ပြန်ရွေးပါ' },
 };
 
 /** Display only. The mission remains the authority for launching. */

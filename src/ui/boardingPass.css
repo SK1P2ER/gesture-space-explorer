@@ -69,6 +69,24 @@
   & .sl-preflight[data-ready="false"] strong { color: #ffce82; }
   & .picker-state { order: 1; min-height: 2.8em; text-align: center; }
   & .picker-confirm { order: 2; flex: none; border-radius: 3px; }
+  /* Replace button starlight with a live hold meter. No easing on release or dropouts. */
+  & .picker-confirm[data-hand-launch]::before { display: none; }
+  & .picker-confirm[data-hand-launch]::after {
+    content: "";
+    display: block;
+    position: absolute;
+    inset: 50% 4% auto auto;
+    z-index: 0;
+    width: min(26px, 10%);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    animation: none;
+    opacity: 1;
+    transform: translateY(-50%);
+    background: conic-gradient(#98ffe2 calc(var(--charge, 0) * 100%), #ffffff40 0);
+    mask: radial-gradient(closest-side, transparent 68%, black 73%);
+    pointer-events: none;
+  }
   & .picker-hint { order: 3; text-align: center; }
 }
 

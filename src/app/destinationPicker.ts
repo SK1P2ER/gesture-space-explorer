@@ -8,6 +8,7 @@
 import { BASES } from '../data/bases';
 import type { Pose, Vec2 } from '../gestures/perception';
 import type { Intent } from '../intents';
+import { BoardingLaunch } from './boardingLaunch';
 import { AtlasMotion } from './atlasMotion';
 import { HoldConfirm } from './guidedSession';
 
@@ -77,6 +78,7 @@ export interface PickerInput {
   /** The engine's pointer, normalized to the screen (set only for 👆). */
   pointer: { x: number; y: number } | null;
   thumbsUp: boolean;
+  boardingThumb?: boolean;
   /** Atlas visual feedback before a pointing pose is confirmed. Never a hit by itself. */
   previewPoint?: Vec2;
   /** Normalized palm center, independent of the index pointer. */
@@ -91,6 +93,7 @@ export interface PickerContext {
   selected: string | null;
   terminal?: 'select' | 'confirm';
   atlas?: boolean;
+  boarding?: boolean;
   /** Guided handles its own confirmation. */
   confirmByGesture: boolean;
 }
@@ -222,6 +225,9 @@ export class DestinationPicker {
   private viewportWidth = 0;
   private viewportHeight = 0;
   private pointerSample: { position: Vec2; raw: Vec2; t: number } | null = null;
+  readonly boarding = new BoardingLaunch();
+  boardingActive = false;
+  private resetBoarding() { this.boarding.reset(); this.boardingActive = false; }
   private readonly hold = new HoldConfirm();
   private scannedId: string | null = null;
   private readonly motion = new AtlasMotion();
@@ -248,9 +254,9 @@ export class DestinationPicker {
   private lastHandThumb = false;
 
   get focusProgress() { return this.hover ? Math.min(1, this.focusMs / PICKER.selectMs) : 0; }
-  get confirmProgress() { return this.fistMs ? this.fistMs / PICKER.fistMs : this.hold.waitingRelease ? 0 : this.hold.progress; }
+  get confirmProgress() { return this.boardingActive ? this.boarding.progress : this.fistMs ? this.fistMs / PICKER.fistMs : this.hold.waitingRelease ? 0 : this.hold.progress; }
   /** A 👍 is up and owes a release (a hold that already confirmed, or one carried over a screen change). */
-  get waitingRelease() { return this.hold.waitingRelease && this.thumbSeen; }
+  get waitingRelease() { return this.boardingActive ? this.boarding.waiting : this.hold.waitingRelease && this.thumbSeen; }
 
   /** A completed scan pins only the HUD. Hit testing still sees deliberate movement. */
   cursorAt(now: number, width: number, height: number): Vec2 | null {
@@ -291,6 +297,7 @@ export class DestinationPicker {
    * can complete the next screen's action. Not tied to any animation or timer: a tap or reduced motion change nothing.
    */
   screenChanged(observedRelease = false) {
+    this.resetBoarding();
     this.motion.reset();
     this.clearTerminal();
     this.clearFocus();
@@ -301,12 +308,12 @@ export class DestinationPicker {
   }
 
   /** Forget everything, including a 👍 still owed a release (a new page state that owes nothing). */
-  reset() { this.motion.reset(); this.clearTerminal(); this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.reset(); this.lastSelected = undefined; this.lastHandThumb = false; }
+  reset() { this.resetBoarding(); this.motion.reset(); this.clearTerminal(); this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.reset(); this.lastSelected = undefined; this.lastHandThumb = false; }
   /**
    * Not the picker's turn now (a launch it confirmed, another mode, a pending offer): no focus, no progress. A 👍 that
    * already confirmed stays owed a release, so coming back while it is still held confirms nothing.
    */
-  standDown() { this.motion.reset(); this.clearTerminal(); this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.interrupt(); this.thumbSeen = false; }
+  standDown() { this.resetBoarding(); this.motion.reset(); this.clearTerminal(); this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.interrupt(); this.thumbSeen = false; }
   /** The camera stopped or the hand was lost for good: progress is cancelled; a 👍 still owed a release stays owed. */
   trackingLost() { this.standDown(); }
 
@@ -326,7 +333,7 @@ export class DestinationPicker {
    * Another destination is selected. If the last hand seen showed 👍, that 👍 may still be up and was for the previous
    * one: it owes a release that must be seen (the hand without 👍; no hand seen is not one), then a full hold.
    */
-  private selectionChanged() { this.hold.interrupt(); if (this.lastHandThumb) this.hold.requireObservedRelease(); }
+  private selectionChanged() { this.resetBoarding(); this.hold.interrupt(); if (this.lastHandThumb) this.hold.requireObservedRelease(); }
 
   private advancingSteps = 0;
 
@@ -381,6 +388,7 @@ export class DestinationPicker {
     // since the last detection, by whatever route, is never completed by the 👍 held for the previous destination.
     // The same destination chosen again is no change.
     if (this.lastSelected !== undefined && ctx.selected !== this.lastSelected) this.selectionChanged();
+    if (this.boardingActive && !ctx.boarding) this.resetBoarding();
     this.lastSelected = ctx.selected;
     this.thumbSeen = i.hand && i.thumbsUp;
     if (i.hand) this.lastHandThumb = i.thumbsUp;
@@ -488,11 +496,18 @@ export class DestinationPicker {
         if (Math.max(...xs) - Math.min(...xs) > 0.24) {
           this.clearTerminal();
           this.hold.interrupt();
+          this.resetBoarding();
           return { cancel: true };
         }
       }
     } else this.wave.length = 0;
 
+    if (ctx.boarding && ctx.terminal === 'confirm') {
+      this.boardingActive = true;
+      if (!ctx.confirmByGesture || !ctx.selected) this.boarding.reset();
+      else if (this.boarding.observe(i)) out.confirm = true;
+      return out;
+    }
     // Confirmation: a 👍 hold with a destination selected, outside Guided only.
     const present = ctx.confirmByGesture && ctx.selected !== null && i.hand && i.thumbsUp;
     if (this.hold.update(i.t, present, i.hand && !i.thumbsUp)) {

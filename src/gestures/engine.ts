@@ -2,6 +2,7 @@ import type { Config } from '../config';
 import type { Intent } from '../intents';
 import { OneEuroFilter } from '../tracking/oneEuro';
 import type { Hand } from '../tracking/types';
+import { isBoardingThumb } from './boardingThumb';
 import { fingerCount } from './countdown';
 import { observeHand, type HandObs, type Pose, type Vec2 } from './perception';
 
@@ -130,6 +131,7 @@ export class GestureEngine {
     // Re-observe the controlling hand with pinch hysteresis.
     const primary = observeHand(observed[primaryIdx].hand, aspect, this.cfg, prevPinch);
     this.controller = { center: primary.center, lastSeen: t, rawPose: primary.pose };
+    primary.boardingThumb = primary.pose === 'fist' && isBoardingThumb(observed[primaryIdx].hand, aspect);
     this.lastObs = primary;
 
     // A second hand counts only if it looks like the same person's other hand.

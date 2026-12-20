@@ -17,6 +17,7 @@ import { createState } from './app/state';
 import { KEYS, readJezeroCompletedAt, readJezeroVisits, resetIfAsked, storage, writeLanguage } from './app/settings';
 import {readCheckpoint,writeCheckpoint} from './app/checkpoint';
 import {ResumeMission} from './ui/resumeMission';
+import { updateBoardingDebug } from './ui/boardingDebug';
 import { StudioStage } from './scene/studioStage';
 import {JapanDetail} from './scene/japanDetail';
 import {LocalSpaceport} from './scene/localSpaceport';
@@ -512,7 +513,13 @@ function pickerObserve(t: number) {
     previewPoint = { x: axis(o.indexTip.x), y: axis(o.indexTip.y) };
     pointer = pointer && o.pose === 'point' ? previewPoint : null;
   }
-  return pickerFlow.observe({ t, pose: gestures.ui.pose, rawPose: o?.pose, pointer, previewPoint, palmX: o?.center?.x, thumbsUp: !!o?.thumbsUp, hand: !!o });
+  const action = pickerFlow.observe({ t, boardingThumb: o?.boardingThumb, pose: gestures.ui.pose, rawPose: o?.pose, pointer, previewPoint, palmX: o?.center?.x, thumbsUp: !!o?.thumbsUp, hand: !!o });
+  const logic = pickerFlow.picker?.logic;
+  if (logic?.boardingActive) updateBoardingDebug({
+    pose: o?.pose ?? 'none', hand: !!o, raw: !!o?.thumbsUp, strict: !!o?.boardingThumb,
+    waiting: logic.boarding.waiting, progress: logic.boarding.progress,
+  });
+  return action;
 }
 type Director = Pick<MarsCinematicDirector, 'active' | 'animating' | 'selected' | 'eye' | 'validate' | 'start' | 'update' | 'cancel' | 'dispose'>;
 /** Never started, so never active: what the real director is without ?flags=cinematic. */
@@ -1252,6 +1259,7 @@ renderer.setAnimationLoop((now) => {
   document.body.classList.toggle('planetarium', dock);
   if (owning && !pickerFlow.wasOwning) basePanel.collapse();
   pickerFlow.settle(owning);
+  if (!owning || !picker?.logic.boardingActive) updateBoardingDebug(null);
   basePanel.holdFolded = owning;
   // Its orbs are drawn in the base pass too, so the base model never paints over them.
   // SPIKE: the studio shows exactly when free mode's screen 2 or 3 is shown (never Guided's step, never photo mode).

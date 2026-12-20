@@ -22,6 +22,7 @@ import { dockLayout, freeBands, phoneLayout, studioRegions } from './pickerLayou
 import './destinationPicker.css';
 import './terminalCard.css';
 import { BoardingPass } from './boardingPass';
+import { boardingGestures } from './boardingChecks';
 import { PlanetAtlas } from './planetAtlas';
 import { TerminalGuide } from './terminalGuide';
 
@@ -248,6 +249,7 @@ export class DestinationPickerView {
   };
   /** Where focus goes once the ground view ↔ picker swap has happened. */
   readonly atlas: PlanetAtlas;
+  get usesAtlas() { return !this.classic && !this.studioOn; }
   private readonly classic = new URLSearchParams(location.search).get('selector') === 'classic';
   private pendingFocus: 'card' | 'entry' | null = null;
   private readonly coarse = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null;
@@ -655,7 +657,9 @@ export class DestinationPickerView {
     const name = sel ? label(sel.id) : w.none;
     const showGestureStatus = sel && (!f.dock || f.handControl);
     const freeSelect = s === 'select' && !f.dock;
-    const releaseHint = freeSelect ? w.fistRelease : confirmScreen ? w.release3 : w.release;
+    const boardingHand = boarding && (f.handControl || f.waitingRelease || f.confirmProgress > 0);
+    const releaseHint = boardingHand ? boardingGestures[f.lang].release :
+      freeSelect ? w.fistRelease : confirmScreen ? w.release3 : w.release;
     const holdHint = freeSelect ? w.fistHold : w.holding;
     const gestureStatus = f.waitingRelease ? releaseHint : f.confirmProgress > 0 ? holdHint : '';
     const stateText = s === 'select' && f.refused ? w.refused : showGestureStatus ? gestureStatus : '';
@@ -680,7 +684,8 @@ export class DestinationPickerView {
     const keyboard = !f.handControl && this.coarse && !this.coarse.matches;
     const tap = { en: 'Tap to choose', ja: 'タップして選択', my: 'ဂြိုဟ်ကို နှိပ်ရွေးပါ' };
     const selectionHint = freeSelect ? w.scanHint : w.gesture;
-    const hint = confirmScreen ? (keyboard ? w.keyboard3 : f.handControl ? w.departHint : '')
+    const hint = boardingHand ? boardingGestures[f.lang].hint :
+      confirmScreen ? (keyboard ? w.keyboard3 : f.handControl ? w.departHint : '')
       : keyboard ? w.keyboard : f.handControl ? selectionHint : tap[f.lang];
     this.setText(this.cardName, confirmScreen ? '' : name);
     // Screen 2 shows the info block instead (reserved before a choice too, so choosing never resizes the card).
@@ -693,7 +698,8 @@ export class DestinationPickerView {
     }
     this.setText(this.cardState, stateText);
     this.card.style.setProperty('--hold', String(Math.round((sel ? f.confirmProgress : 0) * 100)));
-    // Visual only: no new timer, no carried-over charge, no change to the 500 ms hold.
+    // The ring and the fill use the same sampled progress. Neither runs its own clock.
+    this.confirm.toggleAttribute('data-hand-launch', boardingHand);
     const charge = sel && !f.waitingRelease && this.sheet.hidden ? Math.min(1, Math.max(0, f.confirmProgress)) : 0;
     this.card.style.setProperty('--charge', String(charge));
     this.card.dataset.charging = String(charge > 0);

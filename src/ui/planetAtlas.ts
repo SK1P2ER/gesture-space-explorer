@@ -14,9 +14,9 @@ import './atlasShell.css';
 import './atlasBoarding.css';
 
 const copy = {
-  en: ['Choose a destination', 'Back', 'You are here', 'Preview only', 'Confirm destination', 'Diameter', 'Sun distance', 'Point to scan', 'Hold fist to lock', 'Thumb up to launch', 'Current location', 'Choose another world', 'No flight available'],
-  ja: ['行き先を選択', '戻る', '現在地', 'プレビュー', '行き先を確定', '直径', '太陽からの距離', '指さしでスキャン', '握って確定', '親指を立てて出発', '現在地', '他の星を選択', '運航便はありません'],
-  my: ['ခရီးဆုံးရွေးပါ', 'ပြန်ရန်', 'လက်ရှိနေရာ', 'ကြည့်ရန်သာ', 'အတည်ပြုရန်', 'အချင်း', 'နေနှင့်အကွာ', 'ညွှန်ပြပါ', 'လက်သီးဆုပ်ပါ', 'လက်မထောင်ပါ', 'လက်ရှိနေရာ', 'အခြားဂြိုဟ်ရွေးပါ', 'ခရီးစဉ် မရှိသေးပါ'],
+  en: ['Choose a destination', 'Back', 'You are here', 'Preview only', 'Confirm destination', 'Diameter', 'Sun distance', 'Point to scan', 'Hold fist to lock', 'Launch', 'Current location', 'Choose another world', 'No flight available'],
+  ja: ['行き先を選択', '戻る', '現在地', 'プレビュー', '行き先を確定', '直径', '太陽からの距離', '指さしでスキャン', '握って確定', '出発', '現在地', '他の星を選択', '運航便はありません'],
+  my: ['ခရီးဆုံးရွေးပါ', 'ပြန်ရန်', 'လက်ရှိနေရာ', 'ကြည့်ရန်သာ', 'အတည်ပြုရန်', 'အချင်း', 'နေနှင့်အကွာ', 'ညွှန်ပြပါ', 'လက်သီးဆုပ်ပါ', 'ထွက်ရန်', 'လက်ရှိနေရာ', 'အခြားဂြိုဟ်ရွေးပါ', 'ခရီးစဉ် မရှိသေးပါ'],
 };
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: HTMLElement) {
@@ -247,7 +247,7 @@ export class PlanetAtlas {
     this.book.disabled = current || !w.base;
     this.book.textContent = current ? words[10] : !w.base ? words[12] : '✊  ' + words[4];
     this.steps.replaceChildren();
-    for (const [i,icon] of ['☝','✊','👍'].entries()) {
+    for (const [i,icon] of ['☝','✊','✋ → 👍'].entries()) {
       const step = make('span', 'sl-step', this.steps);
       step.classList.toggle('active', i === (f.scanned && !this.book.disabled ? 1 : 0));
       make('b','',step).textContent = '0'+(i+1);

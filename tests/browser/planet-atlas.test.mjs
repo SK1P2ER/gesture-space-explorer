@@ -71,7 +71,7 @@ for (const [width, height, lang] of [[1366, 768, 'en'], [390, 844, 'my'], [844, 
       page.on('pageerror', e => errors.push(e.message));
       page.setDefaultTimeout(45000);
       const activate = locator => hasTouch ? locator.tap() : locator.click();
-      await page.goto(url + '?site=ground&base=tanegashima&lang=' + lang);
+      await page.goto(url + '?site=ground&base=tanegashima&lang=' + lang + (hasTouch ? '&boardingDebug=1' : ''));
       await page.waitForFunction(() => window.__app?.localSpaceport.active && document.querySelector('#status')?.dataset.kind === 'keyboard');
       await activate(page.locator('#picker-open'));
       const worlds = page.locator('button.sl-world');
@@ -151,6 +151,19 @@ for (const [width, height, lang] of [[1366, 768, 'en'], [390, 844, 'my'], [844, 
       assert.match(statsText[1], /km$/);
       assert.match(statsText[2], /m\/s²$/);
       await checkBoardingControls(card);
+      if (hasTouch) {
+        await page.evaluate(() => {
+          const a = window.__app;
+          a.state.status = { kind: 'tracking', delegate: 'GPU' };
+          a.gestures.ui = {pose:'fist', action:null, pointer:null, hoverId:null, progress:0};
+          a.gestures.lastObs = {pose:'fist', thumbsUp:true, boardingThumb:false, center:{x:.5,y:.5}};
+          a.trackingFrame(100000);
+        });
+        await card.locator('.sl-preflight[data-ready="false"]').waitFor();
+        assert.match(await page.locator('#boarding-debug').textContent(), /R1 S0 WAIT/);
+        assert.match(await card.locator('.sl-preflight strong').textContent(), /✋/);
+        await checkBoardingControls(card);
+      }
       if (width === 844) {
         for (const [w, h] of [[856, 226], [667, 304], [390, 664], [844, 390]]) {
           await page.setViewportSize({ width: w, height: h });
@@ -161,6 +174,7 @@ for (const [width, height, lang] of [[1366, 768, 'en'], [390, 844, 'my'], [844, 
       }
       await activate(card.locator('.picker-back'));
       await worlds.first().waitFor();
+      await page.locator('#boarding-debug').waitFor({state:'detached'});
       if (!hasTouch) await gestureRoundTrip(page);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
@@ -211,20 +225,20 @@ async function gestureRoundTrip(page) {
     return { x: target.x / innerWidth, y: target.y / innerHeight };
   });
   let time = 100000;
-  async function feed(pose, centers) {
-    await page.evaluate(({ pose, centers, time }) => {
+  async function feed(pose, centers, strict = false, raw = false) {
+    await page.evaluate(({ pose, centers, time, strict, raw }) => {
       const app = window.__app;
       for (const center of centers) {
         app.gestures.ui = { pose, action: null, pointer: pose === 'point' ? center : null, hoverId: null, progress: 0 };
         app.gestures.lastObs = {
-          pose, center, thumbsUp: false,
+          pose, center, thumbsUp: raw, boardingThumb: strict,
           indexTip: { x: .15 + .7 * center.x, y: .15 + .7 * center.y },
           fingers: { thumb: false, index: pose !== 'fist', middle: pose === 'palm', ring: pose === 'palm', pinky: pose === 'palm' },
         };
         time += 50;
         app.trackingFrame(time);
       }
-    }, { pose, centers, time });
+    }, { pose, centers, time, strict, raw });
     time += centers.length * 50;
   }
   // A hand gets immediate visual feedback even without a confirmed point.
@@ -297,6 +311,31 @@ async function gestureRoundTrip(page) {
   await page.locator('.picker-card[data-screen="confirm"]').waitFor();
   assert.equal(await page.evaluate(() => window.__app.flow.confirmed), 'tranquility');
   assert.deepEqual(await page.evaluate(() => window.departures), [{ target: 'moon', worlds: 9, route: true, inert: true }]);
+  // Stationary palm arms the pass. A wave must still cancel during a partial hold.
+  await page.evaluate(() => { window.__app.state.status = {kind:'tracking', delegate:'GPU'}; });
+  const repeats = n => Array(n).fill(other);
+  await feed('fist', repeats(25), true, true);
+  const ring = page.locator('.picker-confirm[data-hand-launch]');
+  await ring.waitFor();
+  await page.locator('.sl-preflight[data-ready="false"]').waitFor();
+  assert.equal(await page.locator('#boarding-debug').count(), 0);
+  await feed('palm', repeats(5));
+  await page.locator('.sl-preflight[data-ready="true"]').waitFor();
+  await feed('fist', repeats(25), false, true);
+  assert.equal(await page.evaluate(() => window.__app.picker.logic.confirmProgress), 0);
+  await feed('fist', repeats(9), true);
+  await page.waitForFunction(() => document.querySelector('.picker-card').style.getPropertyValue('--charge') === '0.5');
+  const meter = await ring.evaluate(el => {
+    const style = getComputedStyle(el,'::after');
+    return [style.backgroundImage, style.animationName, style.display];
+  });
+  assert.match(meter[0], /conic-gradient/);
+  assert.equal(meter[1], 'none');
+  assert.notEqual(meter[2], 'none');
+  await feed('fist', repeats(1));
+  await page.waitForFunction(() => document.querySelector('.picker-card').style.getPropertyValue('--charge') === '0');
+  await feed('fist', repeats(16), true);
+  assert.equal(await page.evaluate(() => window.__app.flow.screen), 'confirm');
   await feed('palm', [0.2, 0.3, 0.4, 0.53, 0.64].map(x => ({ x, y: 0.5 })));
   await page.locator('button.sl-world').first().waitFor();
   assert.equal(await page.evaluate(() => window.__app.flow.screen), 'select');
@@ -304,6 +343,12 @@ async function gestureRoundTrip(page) {
   assert.equal(await page.locator('.sl-world.is-scanned').count(), 0);
   assert.equal(await page.evaluate(() => !!window.__app.mission.countdown), false);
   assert.deepEqual(await page.evaluate(() => window.cues.notes.splice(0)), [660, 554, 830, 660, 440], 'scan, lock, back');
-  await page.evaluate(() => window.__app.picker.view.atlas.gestureCue('launch'));
+  await page.locator('.sl-world[data-world="mars"]').click();
+  await page.locator('.sl-book').click();
+  await page.locator('.sl-preflight[data-ready="false"]').waitFor();
+  await page.evaluate(() => window.cues.notes.splice(0));
+  await feed('palm', repeats(5));
+  await feed('fist', repeats(17), true);
+  assert.equal(await page.evaluate(() => window.__app.modes.mode), 'launch');
   assert.deepEqual(await page.evaluate(() => window.cues.notes), [440, 660, 880], 'launch chord');
 }

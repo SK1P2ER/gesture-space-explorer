@@ -747,6 +747,7 @@ export class PickerFlowController {
     const action = picker.logic.observe(input, picker.view.currentTargets, this.h.viewport(), {
       active: true,
       selected: picker.view.atlas?.preview ?? this.selected(),
+      boarding: picker.view.usesAtlas && !this.h.planetarium && !this.guidedStep() && this._flow?.screen === 'confirm',
       atlas: picker.view.atlas?.root.hidden === false,
       terminal: this.guidedStep() || this.h.planetarium ? undefined : this._flow?.screen === 'confirm' ? 'confirm' : 'select',
       confirmByGesture:
@@ -825,7 +826,9 @@ export class PickerFlowController {
       scanned: picker.logic.scanned,
       focusProgress: picker.logic.focusProgress,
       confirmProgress: this.guidedStep() ? guided!.holdProgress : picker.logic.confirmProgress,
-      waitingRelease: this.guidedStep() ? guided!.holdWaitingRelease : picker.logic.waitingRelease,
+      waitingRelease: this.guidedStep() ? guided!.holdWaitingRelease :
+        picker.view.usesAtlas && !this.h.planetarium && flow?.screen === 'confirm'
+          ? !!f.handControl && picker.logic.boarding.waiting : picker.logic.waitingRelease,
       // Guided's own button words (guidedMission.ts), or Launch's (screen 3; screen 2's Confirm words are the view's).
       confirmLabel: this.guidedStep()
         ? { en: '👍 Confirm', ja: '👍 確認', my: '👍 အတည်ပြုရန်' }[state.lang]
