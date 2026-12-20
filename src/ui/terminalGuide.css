@@ -1,0 +1,33 @@
+#destination-picker .terminal-guide:not([hidden]) {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 14px;
+  white-space: nowrap;
+  color: #e2faff;
+  background: #04121fef;
+  border: 1px solid #70eafa40;
+  border-radius: 18px;
+  font-size: 12px;
+  line-height: 24px;
+  pointer-events: none;
+}
+.terminal-guide span { display: flex; gap: 5px; }
+.terminal-guide i { width: 5px; height: 5px; border-radius: 4px; background: #69899e; }
+.terminal-guide .current { width: 16px; background: #70f4fa; }
+#destination-picker[data-dock="false"]:not([data-studio]):has(.picker-card[data-screen="select"])
+  .picker-target:is([data-state="selected"],[data-state="confirming"])::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: var(--sl-orb-offset);
+  transform: translate(-50%,-50%);
+  width: var(--sl-orb-size);
+  height: var(--sl-orb-size);
+  border-radius: 50%;
+  box-shadow: 0 0 18px var(--sl-orb-glow);
+  pointer-events: none;
+}

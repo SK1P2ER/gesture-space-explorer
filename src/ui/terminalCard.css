@@ -1,0 +1,58 @@
+/* The free picker has a live globe. Keep the surface illustration in Details. */
+#destination-picker .terminal-origin,
+#destination-picker:not([data-dock="true"]) .picker-info > :is(.picker-thumb,.picker-image-description) { display: none; }
+#destination-picker:not([data-dock="true"]) .picker-sheet-info { display: grid; }
+#destination-picker:not([data-dock="true"]) .picker-step { color: #ffc073; font-weight: 650; }
+#destination-picker:not([data-dock="true"]) .picker-flight { color: #071727; background: #ffc073; }
+@media (min-height: 501px) {
+  #destination-picker:not([data-dock="true"]) .picker-info {
+    min-height: 110px;
+    grid-template-columns: minmax(70px, 28%) 1fr;
+    align-content: center;
+    gap: 9px 14px;
+    border-top: 1px dashed #70eaf451;
+  }
+  #destination-picker:not([data-dock="true"]) .terminal-origin {
+    position: relative; display: grid; gap: 2px; padding-right: 14px;
+    color: #c5deed; font-size: .85rem; font-weight: 600;
+  }
+  #destination-picker .terminal-origin strong {
+    color: #ffb75e; font: 700 .85rem/1.45 ui-monospace, monospace; white-space: nowrap;
+  }
+  #destination-picker .terminal-origin::after {
+    position: absolute; content: '→'; right: -5px; top: 50%; transform: translateY(-50%);
+    color: #68eef5; font: 1.1rem/1 sans-serif;
+  }
+  #destination-picker:not([data-dock="true"]) .picker-info-name:lang(my) { line-height: 1.65; }
+  #destination-picker:not([data-dock="true"]) .picker-facts { grid-column: 1 / -1; }
+  #destination-picker:not([data-dock="true"]) .picker-facts li {
+    flex: 1 1 auto; color: #cde8f7; padding: 5px 7px; border-radius: 5px;
+    background: #10283a; border: 1px solid #75dce627;
+  }
+}
+@media (max-width: 640px) and (min-height: 501px) {
+  #destination-picker[data-dock="false"] .picker-card[data-screen="select"] .picker-info {
+    min-height: 104px;
+    gap: 5px 12px;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #destination-picker[data-dock="false"] .picker-card[data-screen="select"] .picker-info {
+    grid-template-columns: auto minmax(0,1fr);
+  }
+  #destination-picker[data-dock="false"] .terminal-origin:has(strong:not(:empty)) {
+    display: inline; color: #ffb75e; font: 700 12px monospace;
+  }
+  #destination-picker .terminal-origin span { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #destination-picker .picker-card[data-motion="full"][data-screen="confirm"] .picker-route {
+    background-image: linear-gradient(90deg, #68eef5, #ffb75e);
+    background-repeat: no-repeat; background-position: left bottom;
+    background-size: 100% 2px; animation: terminal-board .4s ease-out;
+  }
+}
+@keyframes terminal-board {
+  from { background-size: 0% 2px; opacity: .6; transform: translateY(4px); }
+  to { background-size: 100% 2px; opacity: 1; transform: translateY(0); }
+}

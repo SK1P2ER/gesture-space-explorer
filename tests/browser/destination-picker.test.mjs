@@ -807,7 +807,9 @@ test('flag on, screen 2: the compact info card: surface map (described as a text
   assert.equal(info.label, 'Titan surface map: a mosaic made from spacecraft data (colours approximate), not a photo of the base');
   assert.equal(info.caption, '');
   assert.equal(await page.textContent('#destination-picker .picker-image-description'), 'Surface illustration · not a photo of the base');
-  assert.deepEqual(await page.locator('#destination-picker .picker-thumb').evaluate(e => [e.offsetWidth, e.offsetHeight]), [80, 80]);
+  assert.equal(await page.locator('#destination-picker .picker-thumb').isVisible(), false);
+  assert.equal(await page.locator('#destination-picker .terminal-origin').isVisible(), true);
+  assert.match(await page.locator('#destination-picker .terminal-origin').innerText(), /Mars/);
   assert.equal(await cardH(), h0, 'the card changed height with a choice');
   assert.deepEqual(await targetsOf(page), home, 'the info card moved a hit target');
   assert.equal(await page.getAttribute('#destination-picker .picker-details', 'aria-expanded'), 'false');
@@ -1696,7 +1698,8 @@ test('restored design: ice-blue Milky Way bar follows the real hold without movi
     const active = await charge();
     assert.equal(active.value, active.logic);
     assert.ok(active.value > 0 && active.value < 1);
-    assert.equal(active.color, '#9fe3f5');
+    assert.equal(active.color, '#70f4fa');
+    assert.match(await page.locator('.picker-confirm').evaluate(e => getComputedStyle(e).backgroundImage), /linear-gradient/);
     assert.deepEqual(await targetsOf(page), home);
     await showHand(page);
     await page.waitForFunction(() => Number(document.querySelector('.picker-card').style.getPropertyValue('--charge')) === 0);
@@ -1754,13 +1757,13 @@ test('Milky Way: visible twinkling layers on both Confirm and Launch, a deep-blu
       rect: [e.offsetWidth, e.offsetHeight],
     }));
     const confirm = await stars();
-    assert.equal(confirm.base, '#9fe3f5');
+    assert.equal(confirm.base, '#70f4fa');
     assert.equal(confirm.before, 'picker-starlight');
     assert.equal(confirm.after, 'picker-starlight-back');
     await page.locator('.picker-confirm').click();
     await page.locator('.picker-card[data-screen="confirm"] .picker-confirm').waitFor();
     const launch = await stars();
-    assert.equal(launch.base, '#164e8c');
+    assert.equal(launch.base, '#0c4662');
     assert.equal(await page.locator('.picker-confirm').evaluate(e => getComputedStyle(e).color), 'rgb(255, 255, 255)');
     assert.equal(launch.before, 'picker-starlight');
     assert.equal(launch.after, 'picker-starlight-back');

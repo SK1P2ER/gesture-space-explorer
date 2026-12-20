@@ -1,0 +1,55 @@
+/* The picker hides the long app title. Keep the compact mark separate from
+   the live region and retain the original camera controls and focus order. */
+body.destination-flow:not(.immersive) header.hud.top:not(:has(#tanegashima-views:not([hidden]))) {
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) minmax(44px, auto);
+  align-items: center;
+  column-gap: 12px;
+  padding: 6px 10px;
+  width: fit-content;
+  max-width: min(440px, calc(100vw - 48px - var(--sal) - var(--sar)));
+}
+body.destination-flow:not(.immersive) header.hud.top:not(:has(#tanegashima-views:not([hidden]))) h1 {
+  display: block !important;
+  grid-area: 1 / 1;
+  line-height: 1;
+}
+body.destination-flow header.hud.top h1 > .sl-brand:first-child {
+  margin: 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+body.destination-flow .sl-brand svg { width: 22px; margin-right: 3px; }
+body.destination-flow:not(.immersive) header.hud.top #status {
+  grid-column: 1;
+  grid-row: 2;
+  margin: 0;
+  padding: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+body.destination-flow:not(.immersive) header.hud.top :is(#hand-control,#camera-off) {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  margin: 0;
+  min-height: 44px;
+  padding: 5px 9px;
+}
+body.destination-flow header.hud.top :is(#loading,#gesture) { grid-column: 1 / -1; }
+@media (max-width: 380px), (max-height: 500px) {
+  body.destination-flow:not(.immersive) header.hud.top:not(:has(#tanegashima-views:not([hidden]))) {
+    max-width: calc(100vw - 24px - var(--sal) - var(--sar));
+    padding: 3px 6px;
+    column-gap: 6px;
+  }
+  body.destination-flow:not(.immersive) header.hud.top #hand-control {
+    padding-inline: 5px;
+    font-size: .68rem;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  body.destination-flow:not(.immersive) header.hud.top:not(:has(#tanegashima-views:not([hidden]))) {
+    max-width: calc(50vw - 18px - var(--sal));
+  }
+}

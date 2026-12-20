@@ -20,6 +20,8 @@ import { BASE_LAYER } from '../scene/baseKit/baseLighting';
 import { DOCK_WORDS, MAP_ALT, mapKind, myDigits, PORT_WORDS, THUMB_CAPTION, WORDS } from './destinationPickerCopy';
 import { dockLayout, freeBands, phoneLayout, studioRegions } from './pickerLayout';
 import './destinationPicker.css';
+import './terminalCard.css';
+import { TerminalGuide } from './terminalGuide';
 
 export { mapKind };
 
@@ -147,6 +149,7 @@ export class DestinationPickerView {
   private readonly back = document.createElement('button');
   private readonly list = document.createElement('ul');
   private readonly hint = document.createElement('p');
+  private readonly guide = new TerminalGuide();
   private readonly top = document.createElement('div');
   private readonly step = document.createElement('span');
   private readonly selLabel = document.createElement('p');
@@ -162,6 +165,9 @@ export class DestinationPickerView {
   private readonly row = document.createElement('div');
   /** Screen 2's compact destination info: the body's surface map, base · body, two facts. */
   private readonly info = document.createElement('div');
+  private readonly origin = document.createElement('span');
+  private readonly service = document.createElement('strong');
+  private readonly originWorld = document.createElement('span');
   private readonly thumb = document.createElement('div');
   private readonly thumbCaption = document.createElement('span');
   private readonly infoName = document.createElement('h2');
@@ -297,7 +303,9 @@ export class DestinationPickerView {
     // Caption is beside the miniature globe, not painted over it.
     this.infoName.className = 'picker-info-name';
     this.facts.className = 'picker-facts';
-    this.info.append(this.thumb, this.infoName, this.facts, this.thumbCaption);
+    this.origin.className = 'terminal-origin';
+    this.origin.append(this.service, this.originWorld);
+    this.info.append(this.thumb, this.origin, this.infoName, this.facts, this.thumbCaption);
     this.thumbCaption.className = 'picker-image-description';
     this.detailsBtn.type = 'button';
     this.detailsBtn.className = 'picker-details';
@@ -380,7 +388,7 @@ export class DestinationPickerView {
     this.root.append(this.dockSurface, this.marker);
     this.row.append(this.detailsBtn, this.toggle);
     this.card.append(this.sheetToggle, this.top, this.pass, this.led, this.selLabel, this.cardName, this.info, this.route, this.cardState, this.inspect, this.plan, this.confirm, this.row, this.list, this.hint, this.sheet);
-    this.root.append(this.card);
+    this.root.append(this.card, this.guide.root);
     this.studioTitle.className = 'picker-studio-title';
     this.studioTitle.hidden = true;
     this.root.insertBefore(this.studioTitle, this.card);
@@ -635,12 +643,19 @@ export class DestinationPickerView {
     this.setText(this.plan, planning ? dockWords.explore : dockWords.plan);
     this.inspect.hidden = !f.dock || !sel || confirmScreen || planning;
     this.setText(this.inspect, f.inspecting ? dockWords.orbit : dockWords.inspect);
-    const keyboard = this.coarse && !this.coarse.matches;
-    const hint = confirmScreen ? (keyboard ? w.keyboard3 : w.hint3) : keyboard ? w.keyboard : w.gesture;
+    const keyboard = !f.handControl && this.coarse && !this.coarse.matches;
+    const tap = { en: 'Tap to choose', ja: 'タップして選択', my: 'ဂြိုဟ်ကို နှိပ်ရွေးပါ' };
+    const hint = confirmScreen ? (keyboard ? w.keyboard3 : f.handControl ? w.hint3 : '')
+      : keyboard ? w.keyboard : f.handControl ? w.gesture : tap[f.lang];
     this.setText(this.cardName, confirmScreen ? '' : name);
     // Screen 2 shows the info block instead (reserved before a choice too, so choosing never resizes the card).
     this.cardName.hidden = confirmScreen || s === 'select';
     this.renderInfo(s === 'select', f);
+    if (s === 'select' && !f.dock) {
+      const origin = f.currentBase ? baseById(f.currentBase) : null;
+      this.setText(this.service, origin && sel ? flightNumber(origin.id, sel.id) : '');
+      this.setText(this.originWorld, origin ? BODIES.find(b => b.id === origin.body)!.name[f.lang] : w.from);
+    }
     this.setText(this.cardState, stateText);
     this.card.style.setProperty('--hold', String(Math.round((sel ? f.confirmProgress : 0) * 100)));
     // Visual only: no new timer, no carried-over charge, no change to the 500 ms hold.
@@ -696,6 +711,7 @@ export class DestinationPickerView {
       this.showTargets({ ...f, dt: 0 }, listOpen);
       this.placeCard(listOpen);
     }
+    this.guide.update(f, this.targets, this.placedCard, listOpen || !this.sheet.hidden || studio);
     // Move focus only after the new screen's card controls are visible.
     if (this.pendingFocus === 'card') { this.pendingFocus = null; this.focusTarget(f.screen, f.selected).focus({ preventScroll: true }); }
     this.plan.dataset.hover = String(f.hover === '@journey');
@@ -1019,6 +1035,8 @@ export class DestinationPickerView {
 
   private placeOrbs(f: PickerFrame) {
     const camera = f.camera;
+    const carousel = !f.dock && !this.studioOn && f.screen === 'select';
+    const peak = orbDrawScale(true, 1, 0, true);
     camera.updateMatrixWorld();
     const pxToWorld = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / innerHeight; // at distance 1
     for (const t of this.targets) {
@@ -1035,8 +1053,11 @@ export class DestinationPickerView {
       const confirming = selected && f.confirmProgress > 0 && !f.waitingRelease;
       const dim = this.hitOff && !selected; // SPIKE: Mission Ready's other planets, a backdrop only
       // The emphasis is drawn only: t (the hit target) is the layout's and never scaled.
-      it.drawScale = orbDrawScale(selected, it.drawScale, f.dt, f.reducedMotion);
-      const ds = it.drawScale;
+      it.drawScale = orbDrawScale(selected, it.drawScale, carousel ? f.dt * .4 : f.dt, f.reducedMotion);
+      // Only shrink neighbours. The selected globe remains inside the layout's
+      // original envelope, so even edge targets retain their full touch area.
+      const emphasis = THREE.MathUtils.smoothstep(it.drawScale, 1, peak);
+      const ds = carousel && f.selected ? THREE.MathUtils.lerp(peak / 1.6, peak, emphasis) : it.drawScale;
       it.holder.scale.set(rw * c.scale * ds, rw * ds, rw * ds);
       if (!f.reducedMotion) it.orb.rotation.y += f.dt * 0.25;
       // The body's own texture once the app has it (or its procedural fallback after a failed load); a banded,
@@ -1059,13 +1080,19 @@ export class DestinationPickerView {
       // the enlarged planet; confirming (👍 held): warm orange.
       it.halo.visible = !dim;
       it.haloMaterial.color.copy(confirming ? CONFIRMING : selected ? SELECTED : hovered ? HOVER : IDLE);
+      if (carousel && selected && !confirming) it.haloMaterial.color.setHex(0x68eef5);
       it.haloMaterial.opacity = selected ? 1 : hovered ? 0.55 : 0.35;
-      it.halo.scale.setScalar(rw * (selected ? ds : 0.97));
+      it.halo.scale.setScalar(rw * (carousel ? ds * .97 : selected ? ds : .97));
       // SPIKE (studio): the label clears the enlarged planet and its ring (drawn up to 1.14 r × 1.12).
       const labelY = Math.round(f.dock ? t.y + 22 : this.studioOn ? t.y + t.r * 1.28 + 4 : t.y + t.r + 4);
-      const place = `${Math.round(t.x)},${labelY},${Math.round(t.r * 3)},${!!f.dock}`;
+      const place = `${Math.round(t.x)},${labelY},${Math.round(t.r * 3)},${!!f.dock},${carousel}`;
       if (place !== it.place) {
         it.place = place;
+        it.button.style.setProperty('--sl-orb-offset', `${t.y - labelY - 1}px`);
+        it.button.style.setProperty('--sl-orb-size', `${carousel ? t.r * peak * 2.16 : 0}px`);
+        const glow = t.baseId === 'jezero' ? '#ff874a99' : t.baseId === 'kraken' ? '#ffbe5599'
+          : t.baseId === 'tranquility' ? '#d7e6ff99' : '#68eef599';
+        it.button.style.setProperty('--sl-orb-glow', carousel ? glow : 'transparent');
         it.button.style.setProperty('--orb-ring', `${Math.round(t.r * 2 + 10)}px`);
         it.button.style.transform = `translate(-50%, 0) translate(${Math.round(t.x)}px, ${labelY}px)`;
         it.button.style.maxWidth = f.dock ? `${Math.floor((this.targets[1].x - this.targets[0].x) - 4)}px` : `${Math.round(t.r * 3)}px`;

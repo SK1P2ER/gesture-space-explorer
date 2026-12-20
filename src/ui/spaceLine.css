@@ -1,3 +1,5 @@
+@import './terminalHeader.css';
+
 /* SPACE LINE experiment. Keep mode visibility, touch targets, scrolling and
    safe-area placement under the existing HUD and journey layout owners. */
 :root {
