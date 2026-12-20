@@ -744,7 +744,7 @@ export class PickerFlowController {
   /** One detection while the picker owns input: 👆 focus and selection, 👍 confirmation (Guided confirms itself). */
   observe(input: PickerInput): PickerAction {
     const picker = this._picker!;
-    return picker.logic.observe(input, picker.view.currentTargets, this.h.viewport(), {
+    const action = picker.logic.observe(input, picker.view.currentTargets, this.h.viewport(), {
       active: true,
       selected: picker.view.atlas?.preview ?? this.selected(),
       atlas: picker.view.atlas?.root.hidden === false,
@@ -752,6 +752,12 @@ export class PickerFlowController {
       confirmByGesture:
         !picker.view.atlas?.preview && !this.guidedStep() && (!this.h.planetarium || this._journeyOpen || this._flow?.screen === 'confirm'),
     });
+    const atlas = picker.view.atlas;
+    if (atlas && !this.h.planetarium && !this.guidedStep()) {
+      if (action.cancel) atlas.gestureCue('back');
+      if (action.confirm) atlas.gestureCue(atlas.root.hidden ? 'launch' : 'lock');
+    }
+    return action;
   }
 
   /**

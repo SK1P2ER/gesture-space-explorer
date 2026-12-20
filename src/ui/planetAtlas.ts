@@ -4,6 +4,9 @@ import { baseById } from '../data/bases';
 import { flightNumber } from '../app/flightLink';
 import { worlds } from './atlasWorlds';
 import { atlasOrbit } from './atlasOrbit';
+import { AtlasRoute } from './atlasRoute';
+import { atlasMetrics } from './atlasMetrics';
+import { atlasCue } from './atlasSound';
 import './planetAtlas.css';
 import './atlasGlobes.css';
 import './atlasShell.css';
@@ -24,7 +27,13 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent
 export class PlanetAtlas {
   readonly root = document.createElement('section');
   private title = make('h2', 'sl-atlas-title', this.root);
-  private back = make('button', 'sl-exit', this.root);
+  private nav = make('div', 'sl-nav', this.root);
+  private sound = make('button','sl-sound',this.nav);
+  private back = make('button', 'sl-exit', this.nav);
+  private route: AtlasRoute;
+  private soundOn = true;
+  private entered = false;
+  private scanned = false;
   private field = make('div', 'sl-atlas', this.root);
   private panel = make('div', 'sl-data', this.root);
   private tag = make('div', 'sl-tag', this.panel);
@@ -47,6 +56,14 @@ export class PlanetAtlas {
     this.root.className = 'sl-selector';
     this.root.hidden = true;
     this.field.append(atlasOrbit());
+    this.route = new AtlasRoute(this.field);
+    this.sound.type = 'button';
+    this.sound.setAttribute('aria-pressed','true');
+    this.sound.onclick = () => {
+      this.soundOn = !this.soundOn;
+      this.sound.setAttribute('aria-pressed',String(this.soundOn));
+      if (this.soundOn) atlasCue('scan');
+    };
     this.back.onclick = () => actions.back();
     this.image.setAttribute('aria-hidden', 'true');
     make('span', 'sl-globe', this.image);
@@ -91,15 +108,22 @@ export class PlanetAtlas {
 
   hide() {
     if (this.root.hidden) return;
+    this.route.hide();
+    this.scanned = false;
     this.root.hidden = true;
     this.preview = null;
     this.key = '';
     document.body.classList.remove('atlas-open');
   }
 
+  gestureCue(cue: 'lock' | 'back' | 'launch') {
+    if (this.entered && this.soundOn) atlasCue(cue);
+  }
+
   update(f: PickerFrame) {
     const entering = this.root.hidden;
     if (entering) {
+      this.entered = true;
       this.root.hidden = false;
       document.body.classList.add('atlas-open');
     }
@@ -125,6 +149,13 @@ export class PlanetAtlas {
     const key = [selected,lang,this.base,f.scanned,f.handControl,f.refused].join('/');
     if (this.key === key) return;
     this.key = key;
+    if (this.soundOn && !entering && f.scanned && !this.scanned) atlasCue('scan');
+    this.scanned = !!f.scanned;
+    this.sound.title = {en:'Gesture sounds', my:'လက်ဟန် အသံ', ja:'ジェスチャー音'}[lang];
+    this.sound.setAttribute('aria-label',this.sound.title);
+    const origin = this.buttons[worlds.findIndex(world => world.base === this.base)];
+    if (origin) this.route.update(origin, !current && w.base ? this.buttons[idx] : null);
+    else this.route.hide();
     this.title.textContent = words[0];
     this.back.textContent = '←  ' + words[1];
     this.buttons.forEach((b,i) => {
@@ -140,8 +171,11 @@ export class PlanetAtlas {
     this.name.textContent = w.name[lang];
     this.fact.textContent = w.description[lang];
     this.tag.textContent = 'SYS  /  ' + String(idx + 1).padStart(2,'0') + '    •    ' + w.id.toUpperCase();
+    this.panel.scrollTop = 0;
     this.stats.replaceChildren();
-    for (const [label,value] of [[words[5],w.diameter+' km'],[words[6],w.au+' AU']]) {
+    const rows = atlasMetrics(w,this.base,lang);
+    rows.push([words[5],w.diameter+' km'],[words[6],w.au+' AU']);
+    for (const [label,value] of rows) {
       make('dt','',this.stats).textContent = label;
       make('dd','',this.stats).textContent = value;
     }

@@ -8,6 +8,7 @@
   pointer-events: none;
   overflow: visible;
   isolation: isolate;
+  --halo: 0 0 9px var(--air), 0 0 24px -3px var(--air), 3px 5px 10px #0009;
   box-shadow: 0 0 14px -3px var(--air), 3px 5px 10px #0009;
 }
 
@@ -32,6 +33,7 @@
 [data-world="venus"] > .sl-globe {
   --surface: url('/textures/1k/venus.jpg');
   --air: #ffbd62;
+  --spin: reverse;
 }
 [data-world="earth"] > .sl-globe {
   --surface: url('/textures/1k/earth_day.jpg');
@@ -61,6 +63,7 @@
 [data-world="jupiter"] > .sl-globe {
   --surface: url('/textures/1k/jupiter.jpg');
   --air: #f9cb90;
+  --turn: 60s;
 }
 [data-world="jupiter"] > .sl-globe::before { transform: rotate(9deg); filter: saturate(1.55) brightness(1.12); }
 [data-world="saturn"] > .sl-globe {
@@ -83,6 +86,7 @@
 [data-world="uranus"] > .sl-globe {
   --surface: url('/textures/1k/uranus.jpg');
   --air: #81f2f0;
+  --spin: reverse;
 }
 [data-world="neptune"] > .sl-globe {
   --surface: url('/textures/1k/neptune.jpg');
@@ -90,9 +94,46 @@
 }
 [data-world="neptune"] > .sl-globe::before { filter: brightness(1.4); }
 
+.sl-world:is(.is-hover, :focus-visible, .is-scanned) > .sl-globe {
+  box-shadow: var(--halo);
+}
+@media (hover: hover) {
+  .sl-world:hover > .sl-globe {
+    box-shadow: var(--halo);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .sl-world > .sl-globe { transition: box-shadow 240ms ease; }
+  /* Zoom the artwork together, leaving the measured target and ring fixed. */
+  .sl-world > .sl-globe::before,
+  .sl-world > .sl-globe::after {
+    transition: scale 320ms ease-out;
+  }
+  .sl-world.is-scanned > .sl-globe::before,
+  .sl-world.is-scanned > .sl-globe::after {
+    scale: 1.04;
+  }
+
+  /* Limit repaints on small discs. Pause idle worlds on touch devices. */
+  .sl-world > .sl-globe::before {
+    animation: sl-globe-turn var(--turn, 96s) steps(600) infinite var(--spin, normal);
+  }
+  @media (hover: none), (max-width: 640px), (max-height: 500px) {
+    .sl-world:not(.is-hover, .is-scanned, [aria-pressed="true"]) > .sl-globe::before,
+    .sl-world:not(.is-hover, .is-scanned, [aria-pressed="true"]) > .sl-globe::after {
+      animation-play-state: paused;
+    }
+  }
   .sl-preview > .sl-globe::before {
-    animation: sl-globe-turn 75s linear infinite;
+    animation: sl-globe-turn 75s linear infinite var(--spin, normal);
+  }
+  [data-world="earth"] > .sl-globe::after {
+    animation: sl-cloud-turn 68s steps(800) infinite;
+  }
+  @keyframes sl-cloud-turn {
+    from { background-position: 84% center; }
+    to { background-position: 284% center; }
   }
   /* Maps are 2:1, so a 200% change is one complete turn. */
   @keyframes sl-globe-turn {

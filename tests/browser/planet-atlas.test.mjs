@@ -44,14 +44,36 @@ for (const [width, height, lang] of [[1366, 768, 'en'], [390, 844, 'my'], [844, 
       const book = page.locator('.sl-book');
       await worlds.first().waitFor();
       assert.equal(await worlds.count(), 9);
+      const sound = page.locator('button.sl-sound');
+      const initial = await sound.getAttribute('aria-pressed');
+      assert.match(initial, /^(true|false)$/);
+      await activate(sound);
+      assert.equal(await sound.getAttribute('aria-pressed'), String(initial !== 'true'));
+      await activate(sound);
+      assert.equal(await sound.getAttribute('aria-pressed'), initial);
+      const route = page.locator('svg.sl-route path');
       for (const [id, base] of Object.entries(destinations)) {
         const button = page.locator(`button.sl-world[data-world="${id}"]`);
         await activate(button);
         await page.locator(`button.sl-world[data-world="${id}"][aria-pressed="true"]`).waitFor();
         assert.equal(await worlds.evaluateAll(nodes => nodes.filter(n => n.getAttribute('aria-pressed') === 'true').length), 1);
         assert.equal(await book.isEnabled(), !!base, id);
+        assert.equal(await route.isVisible(), !!base, `flight path for ${id}`);
         if (base) assert.equal(await page.evaluate(() => window.__app.flow.preview), base);
         assert.equal(await page.evaluate(() => window.__app.flow.screen), 'select');
+      }
+      const stats = page.locator('.sl-stats dd');
+      assert.ok(await stats.count() >= 4, 'Mars has at least four measurements');
+      assert.equal(await page.locator('.sl-stats dt').count(), await stats.count());
+      assert.ok((await stats.allTextContents()).every(value => value.trim()));
+      await checkAtlasMotion(page);
+      if (hasTouch) {
+        // Check before tap() can scroll the booking control into view.
+        assert.ok(await book.evaluate(button => {
+          const rect = button.getBoundingClientRect();
+          return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
+            && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        }), 'booking is on screen and unobstructed');
       }
       await activate(book);
       const card = page.locator('.picker-card[data-screen="confirm"]');
@@ -63,6 +85,33 @@ for (const [width, height, lang] of [[1366, 768, 'en'], [390, 844, 'my'], [844, 
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
+}
+
+async function checkAtlasMotion(page) {
+  const mars = page.locator('.sl-world[data-world="mars"] .sl-globe');
+  assert.equal(await mars.evaluate(el => getComputedStyle(el, '::before').animationName), 'none');
+  assert.equal(await page.locator('.sl-route circle').isVisible(), false);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const [start, later] = await mars.evaluate(globe => {
+    const beacon = document.querySelector('.sl-route circle');
+    const pose = () => ({
+      texture: getComputedStyle(globe, '::before').backgroundPosition,
+      distance: getComputedStyle(beacon).offsetDistance,
+      boxes: [...document.querySelectorAll('button.sl-world, button.sl-world .sl-globe')]
+        .map(el => el.getBoundingClientRect().toJSON()),
+    });
+    const first = pose();
+    // Advance both animations without waiting for the slow planetary rotation.
+    for (const animation of [...globe.getAnimations({ subtree: true }), ...beacon.getAnimations()]) {
+      if (animation.playState === 'running') animation.currentTime += 1000;
+    }
+    return [first, pose()];
+  });
+  assert.notEqual(later.texture, start.texture, 'Mars texture turns');
+  assert.ok(await page.locator('.sl-route circle').isVisible());
+  assert.notEqual(later.distance, start.distance, 'beacon travels along the route');
+  assert.deepEqual(later.boxes, start.boxes, 'world and globe hit boxes stay fixed');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
 }
 
 async function gestureRoundTrip(page) {

@@ -69,6 +69,8 @@ export const canShareFile = (file: File) =>
 
 let audio: AudioContext | null = null;
 
+export function unlockedAudio() { return audio; }
+
 export function unlockAudioOnFirstInput() {
   if (typeof AudioContext !== 'function') return;
   const unlock = async () => {
