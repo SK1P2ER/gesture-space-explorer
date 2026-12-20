@@ -776,13 +776,15 @@ function runRk4VsSymplectic(): ExperimentReport {
   const yoshidaSecularDrift = Math.abs(yoshida.telemetry[yoshida.telemetry.length - 1].relativeEnergyDrift);
   const ratio = rk4SecularDrift / Math.max(yoshidaSecularDrift, 1e-16);
   const finalPosDiffKm = norm3(sub3(rk4.finalState.r, yoshida.finalState.r)) / 1000;
+  // In this two-body model the exact orbit returns to its initial position after 50 periods.
+  const rk4ReturnErrorKm = norm3(sub3(rk4.finalState.r, init.r)) / 1000;
 
   const anomalies: ExperimentAnomaly[] = [];
   if (rk4SecularDrift > 1e-6) {
     anomalies.push({
       severity: 'warn',
       code: 'RK4_SECULAR_DRIFT',
-      message: `Non-symplectic RK4 accumulated ${formatSci(rk4SecularDrift)} secular energy drift (${finalPosDiffKm.toFixed(1)} km phase error) over ${orbits} orbits.`,
+      message: `After ${orbits} orbits, RK4 accumulated ${formatSci(rk4SecularDrift)} secular energy drift and ${rk4ReturnErrorKm.toFixed(1)} km of position error relative to the exact Keplerian return.`,
     });
   }
   anomalies.push({
@@ -802,7 +804,7 @@ function runRk4VsSymplectic(): ExperimentReport {
     computeMs,
     steps: rk4.steps + yoshida.steps,
     evaluations: rk4.evaluations + yoshida.evaluations,
-    maxRelativeEnergyDrift: yoshidaSecularDrift,
+    maxRelativeEnergyDrift: yoshida.maxRelativeEnergyDrift,
     metrics: [
       {
         label: 'RK4 50-Orbit Drift',
@@ -820,7 +822,7 @@ function runRk4VsSymplectic(): ExperimentReport {
         detail: 'Identical step count (4,000 steps)',
       },
       {
-        label: 'Final Phase Divergence',
+        label: 'Final Solver Separation',
         value: `${finalPosDiffKm.toFixed(1)} km`,
         detail: '|r_RK4 − r_Yoshida4| after 50 orbits',
       },
