@@ -3,6 +3,7 @@ import { WORDS } from './destinationPickerCopy';
 import { baseById } from '../data/bases';
 import { flightNumber } from '../app/flightLink';
 import { worlds } from './atlasWorlds';
+import { AtlasTargets } from './atlasTargets';
 import { atlasOrbit } from './atlasOrbit';
 import { AtlasRoute } from './atlasRoute';
 import { atlasMetrics } from './atlasMetrics';
@@ -56,6 +57,7 @@ export class PlanetAtlas {
   private base = '';
   private selection = '';
   private progress = -1;
+  private scan = -1;
   private hover: HTMLButtonElement | undefined;
   preview: string | null = null;
 
@@ -115,11 +117,15 @@ export class PlanetAtlas {
     return w.base && w.base !== this.base ? w.base : '@atlas-' + w.id;
   }
 
-  get targets() {
-    return this.buttons.map((b,i) => {
+  private readonly hitBoxes = new AtlasTargets(() =>
+    this.buttons.map((b,i) => {
       const r = b.firstElementChild!.getBoundingClientRect();
       return {baseId:this.id(worlds[i]), x:r.x+r.width/2, y:r.y+r.height/2, r:Math.max(17,r.width/2)};
-    });
+    }),
+  );
+
+  get targets() {
+    return this.hitBoxes.read(this.field.getBoundingClientRect(), innerWidth, innerHeight, this.base);
   }
 
   private syncSound() {
@@ -172,6 +178,7 @@ export class PlanetAtlas {
   hide() {
     if (this.root.hidden) return;
     this.soundRequest++;
+    this.hitBoxes.clear();
     this.route.hide();
     this.scanned = false;
     this.root.hidden = true;
@@ -210,11 +217,15 @@ export class PlanetAtlas {
     const current = w.base === this.base;
     const next = this.buttons[worlds.findIndex(x => this.id(x) === f.hover)];
     if (next !== this.hover) {
+      this.scan = -1;
       this.hover?.classList.remove('is-hover');
       this.hover = next;
       next?.classList.add('is-hover');
     }
-    if (next) next.style.setProperty('--scan',String(f.focusProgress));
+    if (next && this.scan !== f.focusProgress) {
+      this.scan = f.focusProgress;
+      next.style.setProperty('--scan', String(this.scan));
+    }
     if (this.progress !== f.confirmProgress) {
       this.progress = f.confirmProgress;
       this.book.style.setProperty('--lock', this.progress * 100 + '%');

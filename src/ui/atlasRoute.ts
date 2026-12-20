@@ -25,6 +25,8 @@ export class AtlasRoute {
 
   update(origin: HTMLButtonElement, destination: HTMLButtonElement | null) {
     if (!destination || destination === origin) return this.hide();
+    // Hover/scan changes never move the endpoints. Resizes redraw via the observer.
+    if (this.endpoints?.[0] === origin && this.endpoints[1] === destination) return;
     this.endpoints = [origin, destination];
     this.observer.observe(this.field);
     this.draw();

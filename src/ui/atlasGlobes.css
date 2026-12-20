@@ -126,7 +126,9 @@
     }
   }
   .sl-preview > .sl-globe::before {
-    animation: sl-globe-turn 75s linear infinite var(--spin, normal);
+    /* A 190px preview advances at most 0.32 CSS px per step. Avoid repainting
+       the texture at the display refresh rate for imperceptible changes. */
+    animation: sl-globe-turn 75s steps(1200) infinite var(--spin, normal);
   }
   [data-world="earth"] > .sl-globe::after {
     animation: sl-cloud-turn 68s steps(800) infinite;

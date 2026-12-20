@@ -605,7 +605,7 @@ export class DestinationPickerView {
       this.group.visible = false;
       return;
     }
-    this.root.dataset.dock = String(!!f.dock);
+    if (this.root.dataset.dock !== String(!!f.dock)) this.root.dataset.dock = String(!!f.dock);
     if (useAtlas) {
       if (this.atlas.root.hidden) {
         this.screenChange(f);
