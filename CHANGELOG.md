@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 2.8.0 — 2026-12-21
+
+SPACE LINE release candidate. The date above records candidate preparation. Publication is pending.
+
+### Added
+
+- The departure board links to a nine-world selector and boarding pass. Passengers can preview destinations, check their flight and confirm with a sustained thumbs-up or a tap.
+- Countdown, route, landing guidance and arrival receipts follow the existing mission and Passport. The flight instruments show simulated values.
+
+### Changed
+
+- Camera controls stay available during missions. Compact arrival layouts leave room for Settings and base controls.
+- The selector reuses gesture targets between layout changes.
+
 ## 2.7.0 — 2026-12-20
 
 Journeys from Tanegashima, things to do at each base, a way to turn the camera off, and everything that has landed on `main` since 2.6.0. It includes 2.6.1's privacy fix.
