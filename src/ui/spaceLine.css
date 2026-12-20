@@ -4,6 +4,11 @@
   --sl-cyan: #70f4fa;
   --sl-line: #70eafa52;
   --sl-surface: linear-gradient(115deg, #081a2bf7, #050d19f2);
+  --sl-shell: linear-gradient(var(--sl-cyan) 0 0) 16px 0 / 44px 2px no-repeat, var(--sl-surface);
+  --sl-edge: 4px 16px 4px 16px;
+  --sl-key: #102538;
+  --sl-active: #143949;
+  --sl-ink: #041625;
   --sl-grid: repeating-linear-gradient(90deg, #000 0 8px, transparent 8px 11px);
 }
 .sl-guide, .sl-phases, .sl-cue { display: none; }
@@ -11,8 +16,8 @@ header.hud.top, #info.panel, #timebar, body.mission-active #mission-hud,
 #mission-overlay.is-landing .mission-actions, #mission-overlay.is-flight .flight-card,
 #journey-status:not([data-phase="failed"]) {
   border: 1px solid var(--sl-line);
-  background: linear-gradient(var(--sl-cyan) 0 0) 16px 0 / 44px 2px no-repeat, var(--sl-surface);
-  border-radius: 4px 16px 4px 16px;
+  background: var(--sl-shell);
+  border-radius: var(--sl-edge);
   box-shadow: 0 8px 24px #0004;
 }
 header.hud.top h1 > .sl-brand:first-child {
@@ -176,4 +181,134 @@ body:is([data-mode="solarView"],[data-mode="focus"]) header.hud.top { z-index: 3
     max-width: 320px;
     transform: none;
   }
+}
+
+/* Shared surfaces. The sheet owners still control their own anchors, scrolling,
+   hit areas, visibility and focus traps, including on short landscape screens. */
+#base-panel.panel, #mission-overlay.explore, #destination-picker .picker-sheet,
+#destination-picker .picker-card, #destination-picker[data-dock="true"] .picker-card,
+body #journey-arrival, body footer.hud.bottom #footer-menu,
+#passport-panel.panel, #weight-panel.panel, #build-panel.panel,
+#mission-hud.panel, .postcard-dialog, .mission-resume, #photo-toast.toast {
+  background: var(--sl-shell);
+  border-color: var(--sl-line);
+  border-radius: var(--sl-edge);
+  box-shadow: 0 12px 36px #0006;
+  scrollbar-color: #43788b #061221;
+}
+#base-panel .base-heading h2, #mission-overlay.explore .explore-title,
+#passport-panel .head h2, #weight-panel h2, #build-panel h2,
+#destination-picker :is(.picker-name, .picker-info-name, .picker-route-planet),
+#footer-menu .settings-head h2, #footer-menu .settings-label { color: var(--sl-cyan); }
+#base-panel .base-heading .kind, #base-panel dt, #mission-overlay.explore .explore-hint,
+#mission-hud dt, #destination-picker .picker-hint { color: #aec7d7; }
+#base-panel dd, #mission-hud dd { font-variant-numeric: tabular-nums; }
+#base-panel .base-heading h2:lang(my), #journey-arrival h2:lang(my),
+#mission-overlay.explore .explore-title:lang(my) { line-height: 1.5; letter-spacing: normal; }
+#base-panel .base-tabs, #footer-menu .settings-memories {
+  border-color: var(--sl-line);
+}
+#base-panel .base-tabs { background: #040d19; border-radius: 8px; }
+#base-panel .base-tab[aria-selected="true"], #base-panel .destinations .chip[aria-pressed="true"],
+#mission-overlay.explore :is(.explore-preset,.explore-landmark)[aria-pressed="true"],
+body footer.hud.bottom #footer-menu .settings-options button[aria-pressed="true"] {
+  background: var(--sl-active);
+  color: var(--sl-cyan);
+  border-color: var(--sl-cyan);
+  box-shadow: inset 3px 0 var(--sl-cyan);
+}
+#base-panel .spaceport-entry button, #base-panel .destinations .chip,
+#base-panel .base-view-actions button, #jezero-practice button,
+#destination-picker[data-dock="true"] .picker-plan, #destination-picker :is(.picker-back,.picker-all,.picker-details),
+#mission-overlay.explore :is(.landmarks-toggle,.explore-preset,.explore-landmark,.restore-time),
+#passport-panel .chip, #journey-arrival .chip, #weight-panel button,
+body footer.hud.bottom #footer-menu .settings-options > :is(button,a),
+body footer.hud.bottom #settings-close, .spaceport-navigation button {
+  border-color: var(--sl-line);
+  border-radius: 6px;
+  background-color: var(--sl-key);
+  color: #eaf7ff;
+}
+#base-panel .base-travel .launch:not(:disabled), #base-panel .spaceport-entry #explore-spaceport:not(:disabled),
+#journey-arrival .journey-explore, #mission-overlay.explore .explore-return,
+#mission-overlay.explore .moon-explore-return, .postcard-dialog .postcard-download,
+#base-panel #plan-jezero-journey, #base-panel #plan-tanegashima-return {
+  border-color: transparent;
+  color: var(--sl-ink);
+  background: var(--sl-cyan);
+  border-radius: 6px;
+  font-weight: 700;
+  box-shadow: none;
+}
+#base-panel .base-travel .launch:hover:not(:disabled), #base-panel .spaceport-entry #explore-spaceport:hover:not(:disabled),
+#journey-arrival .journey-explore:hover, #mission-overlay.explore .explore-return:hover,
+#base-panel :is(#plan-jezero-journey,#plan-tanegashima-return):hover { background: #c4fdff; }
+#base-panel .base-tab, #base-panel .base-travel .launch, #destination-picker .picker-confirm,
+#mission-overlay.explore .explore-return { border-radius: 6px; }
+body footer.hud.bottom #footer-menu .settings-options > :is(button,a):is(:hover,:focus-visible),
+#base-panel .destinations .chip:hover, #base-panel .spaceport-entry button:hover,
+#mission-overlay.explore .explore-preset:hover, #journey-arrival .chip:hover {
+  background-color: #17425a;
+  border-color: var(--sl-cyan);
+  color: white;
+}
+#base-panel :focus-visible, #footer-menu :focus-visible, #destination-picker :focus-visible {
+  outline-color: var(--sl-cyan);
+}
+#destination-picker .picker-dock-surface { border-color: var(--sl-line); border-radius: var(--sl-edge); }
+#destination-picker .picker-sheet-head, #passport-panel .head { background-color: #081827; }
+#destination-picker .picker-card[data-screen="select"] .picker-confirm:enabled {
+  --charge-base: var(--sl-cyan);
+  --charge-fill: #eaffff;
+  color: var(--sl-ink);
+}
+#destination-picker .picker-card[data-screen="confirm"] .picker-confirm:enabled {
+  --charge-base: #0c4662;
+  --charge-fill: #006a76;
+  box-shadow: inset 0 0 0 1px var(--sl-cyan);
+}
+#destination-picker .picker-target[data-state="selected"] {
+  color: white;
+  border-color: var(--sl-cyan);
+  background-color: var(--sl-active);
+}
+#mission-hud .fuel .fill:not(.low) { background-color: var(--sl-cyan); }
+#journey-arrival .journey-arrived { color: #94fbd4; }
+#weight-panel input { border-color: var(--sl-line); background-color: #040d19; color: white; }
+@media (max-width: 700px) {
+  #base-panel.panel, #destination-picker .picker-sheet { border-radius: 16px 16px 0 0; }
+}
+
+/* Local map markers must never sit on top of an open drawer or a stamp. */
+body.menu-open :is(.japan-site-marker,.mission-resume),
+body:has(:is(#passport-panel,#weight-panel):not([hidden])) :is(.japan-site-marker,.mission-resume) {
+  visibility: hidden;
+}
+@media (max-width: 640px) {
+  body.menu-open #base-panel,
+  body:has(:is(#passport-panel,#weight-panel):not([hidden])) #base-panel {
+    visibility: hidden;
+  }
+}
+#passport-panel.panel, #weight-panel.panel, body footer.hud.bottom #footer-menu {
+  background-color: #050d19;
+}
+#passport-panel .stamp.latest {
+  background: #10313c;
+  border-color: var(--sl-cyan);
+}
+#passport-panel .stamp .stamp-latest {
+  background: var(--sl-cyan);
+  color: var(--sl-ink);
+  border-radius: 4px;
+}
+#passport-panel .stamp .when, #weight-panel .worlds li.current { color: var(--sl-cyan); }
+#destination-picker[data-dock] .picker-card[data-screen] {
+  background: var(--sl-shell);
+  border-color: var(--sl-line);
+  border-radius: var(--sl-edge);
+}
+#destination-picker .picker-card[data-screen] .picker-confirm { border-radius: 6px; }
+#destination-picker:lang(my) .picker-card[data-phone][data-screen="confirm"] .picker-route-leg {
+  line-height: 1.65;
 }

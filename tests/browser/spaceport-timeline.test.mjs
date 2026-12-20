@@ -334,3 +334,21 @@ test('the hand layer hides at the product default, 1.5 s after the last detectio
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
+
+test('Burmese phase buttons do not overlap at intermediate widths', { timeout: 180000 }, async () => {
+  const { context, page, errors } = await openPreview('desk', 'my');
+  try {
+    for (const width of [641, 718, 844, 1024, 1121]) {
+      await page.setViewportSize({ width, height: 772 });
+      await frame(page);
+      const boxes = await page.locator('.spaceport-marker').evaluateAll(nodes => nodes.map(node => {
+        const { left, right } = node.getBoundingClientRect();
+        return { left, right, clipped: node.scrollWidth > node.clientWidth + 1 };
+      }));
+      assert.equal(boxes.length, 4);
+      assert.ok(boxes.every((box, i) => !box.clipped && (!i || box.left >= boxes[i - 1].right)),
+        width + 'px: ' + JSON.stringify(boxes));
+    }
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});

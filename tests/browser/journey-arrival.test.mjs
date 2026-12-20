@@ -99,20 +99,11 @@ test('normal journey: departing → transit → preparing → arrived, each anno
     const sizes = await page.evaluate(() => ['#journey-arrival h2', '#journey-arrival .journey-planet', '#journey-arrival .journey-arrived'].map((q) => parseFloat(getComputedStyle(document.querySelector(q)).fontSize)));
     assert.ok(sizes[0] > sizes[1] && sizes[0] > sizes[2], `heading leads ${sizes}`);
     assert.equal(await page.locator('#journey-arrival .journey-arrived').textContent(), '✓ Arrived');
-    assert.equal(await page.locator('#journey-arrival button:visible').count(), 1);
+    assert.equal(await page.locator('#journey-arrival button:visible').count(), 2);
     assert.equal(await page.locator('#journey-explore').textContent(), 'Explore Jezero Dome');
     assert.equal(await page.locator('#base-panel .horizon').isVisible(), false, 'Explore already opens the horizon');
-    assert.equal(await page.locator('#base-panel .golden').isVisible(), true, 'the sunset view is a separate action');
-    // …that says it moves the clock (a visible second line, and its description).
-    assert.equal(await page.locator('#base-panel .golden .chip-note').textContent(), 'Changes local time to near sunset');
-    assert.equal(await page.locator('#base-panel .golden .chip-note').isVisible(), true);
-    assert.equal(await page.evaluate(() => document.querySelector('#base-panel .golden').getAttribute('aria-describedby')), 'golden-note');
-    // The base overview stays in the Overview tab (gravity, local time, sunrise/sunset), quieter while the card shows.
-    assert.equal(await page.locator('#base-tab-overview').getAttribute('aria-selected'), 'true');
-    const facts = await page.evaluate(() => { const dl = document.querySelector('#base-panel dl'); return { text: dl.textContent, shown: !!dl.getClientRects().length && !dl.closest('[hidden]'), ariaHidden: !!dl.closest('[aria-hidden="true"],[inert]'), opacity: parseFloat(getComputedStyle(document.querySelector('#base-panel')).opacity) }; });
-    assert.ok(/3\.7 m\/s²/.test(facts.text) && /Local solar time/.test(facts.text) && /Sunrise/.test(facts.text), facts.text);
-    assert.ok(facts.shown && !facts.ariaHidden, 'facts visible and in the accessibility tree');
-    assert.ok(facts.opacity < 1, `panel de-emphasized (opacity ${facts.opacity})`);
+    assert.equal(await page.locator('#base-panel').isVisible(), false);
+    assert.equal(await page.locator('#journey-open-base').textContent(), 'Open base controls');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'journey-explore');
     assert.equal(await page.locator('#journey-status').isVisible(), false);
     // Enter on the focused action opens the existing horizon view; the card and status go.
@@ -126,6 +117,36 @@ test('normal journey: departing → transit → preparing → arrived, each anno
     await page.locator('#base-panel .horizon').waitFor({ state: 'visible' });
     await page.waitForTimeout(300);
     assert.equal(await page.locator('#journey-arrival').isVisible(), false);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('arrival replaces the base panel until explicitly dismissed at tablet width', async () => {
+  const { page, context, errors } = await open('lang=en', { viewport: { width: 718, height: 772 } });
+  try {
+    await launch(page);
+    await flyAndLand(page);
+    await page.locator('#journey-open-base').waitFor();
+    assert.ok(await page.locator('#journey-arrival').evaluate(el => el.scrollWidth <= el.clientWidth),
+      'full-width actions fit without horizontal scrolling');
+    assert.equal(await page.locator('#base-panel').isVisible(), false);
+    await page.locator('#journey-open-base').click();
+    await page.locator('#base-panel').waitFor();
+    assert.equal(await page.locator('#journey-arrival').isVisible(), false);
+    await page.waitForFunction(() => document.activeElement?.id === 'base-tab-overview', null, { timeout: 3000 });
+    assert.equal(await page.locator('#base-panel .golden').isVisible(), true, 'the sunset view is a separate action');
+    // …that says it moves the clock (a visible second line, and its description).
+    assert.equal(await page.locator('#base-panel .golden .chip-note').textContent(), 'Changes local time to near sunset');
+    assert.equal(await page.locator('#base-panel .golden .chip-note').isVisible(), true);
+    assert.equal(await page.evaluate(() => document.querySelector('#base-panel .golden').getAttribute('aria-describedby')), 'golden-note');
+    // The base overview stays in the Overview tab (gravity, local time, sunrise/sunset), after opening the controls.
+    assert.equal(await page.locator('#base-tab-overview').getAttribute('aria-selected'), 'true');
+    const facts = await page.evaluate(() => { const dl = document.querySelector('#base-panel dl'); return { text: dl.textContent, shown: !!dl.getClientRects().length && !dl.closest('[hidden]'), ariaHidden: !!dl.closest('[aria-hidden="true"],[inert]'), opacity: parseFloat(getComputedStyle(document.querySelector('#base-panel')).opacity) }; });
+    assert.ok(/3\.7 m\/s²/.test(facts.text) && /Local solar time/.test(facts.text) && /Sunrise/.test(facts.text), facts.text);
+    assert.ok(facts.shown && !facts.ariaHidden, 'facts visible and in the accessibility tree');
+    assert.equal(facts.opacity, 1);
+    await page.locator('#base-tab-travel').click();
+    assert.equal(await page.locator('#base-tab-travel').getAttribute('aria-selected'), 'true');
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

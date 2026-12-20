@@ -522,7 +522,7 @@ test('missions: choose a destination and launch from the base panel', async () =
   await page.waitForFunction(() => /Tranquility/.test(document.querySelector('#mission-overlay')?.textContent ?? ''), null, { timeout: 60000 });
 });
 
-test('Tanegashima → Tranquility: Picker, flight resume, landing and Return to orbit', async () => {
+test('Tanegashima → Tranquility: Picker, flight resume, landing and Back to base', async () => {
   // Use a fixed astronomical date and the app's own skip controls. The real
   // clock, flight checkpoint and docking simulation run without test overrides.
   await open({ path: '/?site=ground&base=tanegashima&flags=picker3d&lang=en&date=2026-12-03' });
@@ -588,12 +588,12 @@ test('Tanegashima → Tranquility: Picker, flight resume, landing and Return to 
   const arrival = page.locator('#journey-arrival');
   await arrival.getByRole('heading', { name: 'Tranquility Base', exact: true }).waitFor({ timeout: 60000 });
   await arrival.getByRole('button', { name: 'Explore Tranquility Base', exact: true }).click();
-  const returnToOrbit = page.getByRole('button', { name: /Return to orbit/ });
-  await returnToOrbit.waitFor({ state: 'visible' });
+  const backToBase = page.getByRole('button', { name: /Back to base/ });
+  await backToBase.waitFor({ state: 'visible' });
   assert.match(await page.locator('#explore-title').textContent(), /Lunar observation deck/);
   await page.getByRole('button', { name: 'Earth View', exact: true }).waitFor();
   await page.waitForURL(url => url.searchParams.get('view') === 'horizon');
-  await returnToOrbit.click();
+  await backToBase.click();
   const base = page.locator('#base-panel h2', { hasText: 'Tranquility Base' });
   await base.waitFor({ state: 'visible' });
   await page.waitForURL(url => url.searchParams.get('base') === 'tranquility' && !url.searchParams.has('view'));
@@ -602,7 +602,7 @@ test('Tanegashima → Tranquility: Picker, flight resume, landing and Return to 
   assert.equal(await resumeSummary.textContent(), 'At Tranquility Base.');
   await resume.click();
   await base.waitFor({ state: 'visible' });
-  assert.equal(await returnToOrbit.isVisible(), false, 'Continue must stay in orbit after returning from the surface');
+  assert.equal(await backToBase.isVisible(), false, 'Continue must stay at the base after returning from the surface');
   assert.equal(new URL(page.url()).searchParams.has('view'), false);
 });
 

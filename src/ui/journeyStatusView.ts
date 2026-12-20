@@ -28,7 +28,7 @@ export function journeyRoute(lang: Lang, { from, to }: JourneyRoute = JOURNEY_RO
 }
 const SHOWS_ROUTE: readonly JourneyPhase[] = ['transit', 'preparing', 'failed'];
 
-/** Where the arrival card sits: beside the base panel (desk), above the phone's bottom sheet, or on the right (landscape). */
+/** Where the arrival card sits: in place of the base panel (desk), above the phone's bottom sheet, or on the right (landscape). */
 export type JourneyLayout = 'desk' | 'phone' | 'land';
 export const journeyLayout = (w: number, h: number): JourneyLayout => h <= 500 && w > h ? 'land' : w <= 640 ? 'phone' : 'desk';
 
@@ -54,6 +54,7 @@ export class JourneyStatusView {
   private readonly pillRoute = document.createElement('span');
   readonly retry = document.createElement('button');
   readonly card = document.createElement('section');
+  readonly openBase = document.createElement('button');
   private readonly cardStatus = document.createElement('p');
   private readonly cardHeading = document.createElement('h2');
   private readonly cardPlanet = document.createElement('p');
@@ -73,7 +74,7 @@ export class JourneyStatusView {
   /** performance.now() when the current phase was first shown (visual transitions only). */
   shownAt = 0;
 
-  constructor(onExplore: () => void, onRetry: () => void, private readonly onPassport?: () => void, private readonly onPostcard?: () => void, onMoonReturn?: () => void) {
+  constructor(onExplore: () => void, onRetry: () => void, private readonly onPassport?: () => void, private readonly onPostcard?: () => void, onMoonReturn?: () => void, onBase?: () => void) {
     this.pill.id = 'journey-status'; this.pill.dataset.ui = 'journey-status'; this.pill.hidden = true; this.pill.tabIndex = -1;
     this.pillText.className = 'journey-text';
     this.pillRoute.className = 'journey-route'; this.pillRoute.dataset.ui = 'journey-route';
@@ -97,7 +98,12 @@ export class JourneyStatusView {
     this.postcard.type = 'button'; this.postcard.id = 'journey-open-postcard'; this.postcard.className = 'chip';
     this.passport.addEventListener('click', () => this.onPassport?.());
     this.postcard.addEventListener('click', () => this.onPostcard?.());
-    this.card.append(this.cardStatus, this.cardHeading, this.cardPlanet, this.explore, this.planMoonReturn, this.recap, this.passport, this.postcard);
+    this.openBase.type = 'button';
+    this.openBase.id = 'journey-open-base';
+    this.openBase.className = 'chip';
+    this.openBase.setAttribute('aria-controls', 'base-panel');
+    this.openBase.addEventListener('click', () => onBase?.());
+    this.card.append(this.cardStatus, this.cardHeading, this.cardPlanet, this.explore, this.planMoonReturn, this.recap, this.passport, this.postcard, this.openBase);
     this.live.id = 'journey-live'; this.live.className = 'journey-sr'; this.live.setAttribute('role', 'status'); this.live.setAttribute('aria-live', 'polite');
     document.body.append(this.pill, this.card, this.live);
     if (typeof ResizeObserver !== 'undefined') {
@@ -160,6 +166,7 @@ export class JourneyStatusView {
     const guidedComplete = moon?.guided === true;
     this.cardStatus.textContent = `✓ ${t(guidedComplete ? 'journey.moonGuideDone' : 'journey.arrivalBadge', lang)}`;
     this.card.toggleAttribute('data-guided-moon', canPlanMoonReturn || guidedComplete);
+    this.openBase.textContent = { en: 'Open base controls', my: 'စခန်း ခလုတ်များ ဖွင့်ရန်', ja: '基地メニューを開く' }[lang];
     this.cardHeading.textContent = baseName(to, lang);
     this.cardPlanet.textContent = bodyName(to, lang);
     this.explore.textContent = tf('journey.explore', lang, { name: to === 'cape' ? DEPARTURE_PLACE[lang] : baseName(to, lang) });
@@ -208,7 +215,7 @@ export class JourneyStatusView {
    * Keeps what is shown (outside the launch dialog) clear of the HUD, re-checked every 200 ms (panels open, fold, wrap).
    * The arrival card leaves the destination in view: on phones it sits low, just above the bottom sheet, footer and
    * camera preview; on short landscape screens it takes the right-hand column (the world stays on the left); on
-   * desktops it sits between the left HUD and the base panel. The status pill (and any layout without room) sits
+   * desktops it replaces the base panel on the right. The status pill (and any layout without room) sits
    * centred below the header and any top card it would cross, left of a side base panel.
    * body[data-journey-layout] says which layout the card uses.
    */
@@ -262,6 +269,19 @@ export class JourneyStatusView {
         return done(layout === 'land' ? top : Math.max(top, bottom - box.height));
       }
       el.style.maxHeight = '';
+      if (layout === 'desk' && H > 500) {
+        const right = W - 24 - inset('sar');
+        const width = Math.min(380, W / 2 - 24);
+        const left = right - width;
+        const top = Math.max(12 + inset('sat'), below(left, right));
+        let bottom = H - 12 - inset('sab');
+        for (const r of visible('footer.hud .footer-links, #preview, #timebar')) {
+          if (r.left < right && left < r.right && r.top > top) bottom = Math.min(bottom, r.top - gap);
+        }
+        el.style.maxHeight = Math.max(100, bottom - top) + 'px';
+        across(left, width);
+        return done(top);
+      }
       if (layout === 'land') {
         const right = W - 16 - inset('sar'), width = Math.min(380, W / 2 - 24), left = right - width;
         const box = across(left, width), top = below(left, right);

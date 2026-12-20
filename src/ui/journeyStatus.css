@@ -55,9 +55,9 @@
 .journey-explore:focus-visible, .journey-retry:focus-visible { outline: 2px solid #e6f5ff; outline-offset: 3px; }
 /* The arrival card's Explore action opens the same view. */
 body[data-journey='arrived'][data-journey-layout] #base-panel .horizon { display: none; }
-/* While the card is the next step, the base overview (description, gravity, local time, sunrise/sunset, sky) stays
+/* While a compact sheet is in use, the base overview (description, gravity, local time, sunrise/sunset, sky) stays
    in the panel's Overview tab, quieter: dimmed and smaller, the description cut to two lines. Hover or focus brings it
-   back in full. Nothing is removed from the accessibility tree. */
+   back in full. Desktop exposes the base panel after dismissal. */
 body[data-journey='arrived'] #base-panel:not(:hover):not(:focus-within) { opacity: .78; }
 body[data-journey='arrived'] #base-panel .base-eyebrow { display: none; }
 body[data-journey='arrived'] #base-panel .base-heading h2 { font-size: 1.02rem; margin-bottom: 4px; }
@@ -237,3 +237,11 @@ body.journey-on #mission-overlay:not(.horizon) { top: max(16%, calc(var(--journe
   #journey-status[data-phase='preparing'] .journey-text::before { animation: none; border-right-color: #9fe3f5; }
 }
 body.clean-view :is(#journey-status, #journey-arrival) { display: none !important; }
+
+/* Compact screens already switch between the sheet handle and arrival.
+   On desktop the side card replaces the panel until the user opens it. */
+#journey-open-base { display: none; }
+@media (min-width: 641px) and (min-height: 501px) {
+  body:has(#journey-arrival:not([hidden])) #base-panel { display: none; }
+  #journey-arrival #journey-open-base { display: block; width: 100%; margin-inline: 0; text-align: center; }
+}

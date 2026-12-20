@@ -310,6 +310,11 @@ const journeyView = new JourneyStatusView(() => {
   if (journeyTracker.phase === 'arrived' && journeyTracker.route === MOON_ROUTE && mission.guidedLunarJourney) {
     void pickerFlow.planJourney(MOON_RETURN_ROUTE, journeyView.planMoonReturn);
   }
+}, () => {
+  if (journeyTracker.phase !== 'arrived') return;
+  journeyTracker.end();
+  basePanel.showOverview();
+  requestAnimationFrame(() => document.querySelector<HTMLElement>('#base-tab-overview')?.focus({ preventScroll: true }));
 });
 const returnJourneyButton = document.createElement('button');
 returnJourneyButton.type = 'button';
@@ -688,6 +693,11 @@ bus.on(createIntentHandler({ state, modes, rig, clock, overlay, gestureHud, phot
     if (guided?.intercept(intent)) return true;
     if (pickerFlow.intercept(intent)) return true;
     if (spaceport.active) return true;
+    // A destination gesture must not change the next trip behind a hidden base panel.
+    if (journeyTracker.phase === 'arrived' && !journeyView.card.hidden &&
+        (intent.type === 'next' || intent.type === 'prev' || intent.type === 'chooseDestination')) {
+      journeyTracker.end();
+    }
     if(localSpaceport.active) {
       if(intent.type==='select'&&intent.bodyId)return true;
       if((modes.mode==='baseView'||modes.mode==='launch')&&intent.type==='rotate'){localSpaceport.rotate(intent.dx,intent.dy);return true;}

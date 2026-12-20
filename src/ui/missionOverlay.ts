@@ -276,7 +276,7 @@ export class MissionOverlay {
   }
 
   /**
-   * Exploring on foot: a slim edge card with the place ("Jezero Dome · Mars") and a persistent Return to orbit, a
+   * Exploring on foot: a slim edge card with the place ("Jezero Dome · Mars") and a persistent Back to base, a
    * brief look-around hint in the words of the last input (first entry of the session; gone after the first look or
    * after LOOK_HINT_MS), the near-sunset action with what it does said before it is used, and the sky facts folded.
    */
@@ -291,7 +291,7 @@ export class MissionOverlay {
       const bar = mk('div', 'explore-bar');
       const title = mk('h2', 'explore-title'); title.id = 'explore-title';
       title.append(mk('span', 'explore-base', x.base), mk('span', 'explore-body', ` · ${x.body}`));
-      const back = mk('button', 'chip explore-return', `⬆ ${t('returnOrbit', lang)}`);
+      const back = mk('button', 'chip explore-return', `⬆ ${t('backToBase', lang)}`);
       back.type = 'button'; back.id = 'return-orbit'; back.dataset.ui = 'return-orbit';
       back.addEventListener('click', () => this.emit({ type: 'toggleHorizon' }));
       bar.append(title, back);
@@ -439,7 +439,7 @@ export class MissionOverlay {
 
   /**
    * The Landmarks disclosure (Jezero): a toggle (folded on entry), the three landmarks as pressed-state buttons, the
-   * framed one's name and line, and Back to overview (camera only; Return to orbit stays the way out). Esc inside the
+   * framed one's name and line, and Back to overview (camera only; Back to base stays the way out). Esc inside the
    * open list folds it and stays in Explore.
    */
   private buildLandmarks(lang: Lang, mk: <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) => HTMLElementTagNameMap[K]) {

@@ -85,7 +85,7 @@ const stations = [
   { id: 'kraken', world: 'titan', input: 'touch', airless: false },
 ];
 for (const { id, world, input, airless } of stations) {
-  test(`${id}: surface deep link, Continue and Return to orbit by ${input}`, async () => {
+  test(`${id}: surface deep link, Continue and Back to base by ${input}`, async () => {
     const touch = input === 'touch';
     const context = await browser.newContext({ reducedMotion: 'reduce', hasTouch: touch,
       ...(touch ? { viewport: { width: 844, height: 390 }, isMobile: true } : {}) });
@@ -110,6 +110,7 @@ for (const { id, world, input, airless } of stations) {
       assert.equal(await page.evaluate(() => window.__app.mission.base.base.body), world);
       await assertSurfaceVisible(page, world, id, { airless, minLitPct: 3, minBrightPct: 0.2 });
       const back = page.locator('#return-orbit');
+      assert.equal(await back.textContent(), '⬆ Back to base');
       assert.ok((await back.boundingBox()).height >= 44);
 
       // An ordinary link without a surface view still lets Continue restore the saved surface.
