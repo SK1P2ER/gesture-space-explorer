@@ -11,6 +11,7 @@ import { atlasCue } from './atlasSound';
 import './planetAtlas.css';
 import './atlasGlobes.css';
 import './atlasShell.css';
+import './atlasBoarding.css';
 
 const copy = {
   en: ['Choose a destination', 'Back', 'You are here', 'Preview only', 'Confirm destination', 'Diameter', 'Sun distance', 'Point to scan', 'Hold fist to lock', 'Thumb up to launch', 'Current location', 'Choose another world', 'No flight available'],
@@ -32,6 +33,7 @@ export class PlanetAtlas {
   private sound = make('button','sl-sound',this.nav);
   private back = make('button', 'sl-exit', this.nav);
   private route: AtlasRoute;
+  private departure?: HTMLElement;
   private soundOn = true;
   private soundRequest = 0;
   private entered = false;
@@ -121,6 +123,48 @@ export class PlanetAtlas {
     if (this.sound.getAttribute('aria-pressed') !== enabled) this.sound.setAttribute('aria-pressed', enabled);
   }
 
+  // Snapshot only the map, never its controls. The boarding pass owns focus
+  // and gesture input immediately, even while this layer fades underneath it.
+  depart(base: string) {
+    const parent = this.root.parentElement;
+    if (this.root.hidden || !parent || this.selection !== base ||
+        !matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
+    const path = this.field.querySelector<SVGPathElement>('.sl-route path');
+    const bounds = this.field.getBoundingClientRect();
+    if (!path || !bounds.width || !bounds.height) return;
+
+    this.departure?.remove();
+    const layer = document.createElement('div');
+    layer.className = 'sl-departure';
+    layer.inert = true;
+    layer.setAttribute('aria-hidden', 'true');
+    Object.assign(layer.style, {
+      left: `${bounds.left}px`, top: `${bounds.top}px`,
+      width: `${bounds.width}px`, height: `${bounds.height}px`,
+    });
+    const trace = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const arc = path.cloneNode(false) as SVGPathElement;
+    arc.setAttribute('pathLength', '1');
+    trace.append(arc);
+    layer.append(trace);
+    for (const button of this.buttons) {
+      const rect = button.firstElementChild!.getBoundingClientRect();
+      const world = make('span', 'sl-preview', layer);
+      world.dataset.world = button.dataset.world;
+      world.classList.toggle('is-bound', button.dataset.base === base);
+      world.style.left = `${rect.left - bounds.left}px`;
+      world.style.top = `${rect.top - bounds.top}px`;
+      make('span', 'sl-globe', world).style.width = `${rect.width}px`;
+    }
+    parent.append(layer);
+    this.departure = layer;
+    const fade = layer.animate([{ opacity: 1, offset: .58 }, { opacity: 0 }], 780);
+    fade.onfinish = fade.oncancel = () => {
+      layer.remove();
+      if (this.departure === layer) this.departure = undefined;
+    };
+  }
+
   hide() {
     if (this.root.hidden) return;
     this.soundRequest++;
@@ -140,6 +184,8 @@ export class PlanetAtlas {
     this.syncSound();
     const entering = this.root.hidden;
     if (entering) {
+      this.departure?.remove();
+      this.departure = undefined;
       this.entered = true;
       this.root.hidden = false;
       document.body.classList.add('atlas-open');

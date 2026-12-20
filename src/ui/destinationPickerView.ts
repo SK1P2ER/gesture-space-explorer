@@ -21,6 +21,7 @@ import { DOCK_WORDS, MAP_ALT, mapKind, myDigits, PORT_WORDS, THUMB_CAPTION, WORD
 import { dockLayout, freeBands, phoneLayout, studioRegions } from './pickerLayout';
 import './destinationPicker.css';
 import './terminalCard.css';
+import { BoardingPass } from './boardingPass';
 import { PlanetAtlas } from './planetAtlas';
 import { TerminalGuide } from './terminalGuide';
 
@@ -159,6 +160,7 @@ export class DestinationPickerView {
   private readonly selLabel = document.createElement('p');
   /** Screen 3's state: the one live status, announced once when the screen opens. */
   private readonly pass = document.createElement('div');
+  private readonly boarding = new BoardingPass();
   private readonly passTitle = document.createElement('span');
   private readonly passFlight = document.createElement('strong');
   private readonly chip = document.createElement('span');
@@ -398,7 +400,7 @@ export class DestinationPickerView {
     this.marker.addEventListener('click', () => { actions.inspect(); this.inspect.focus({ preventScroll: true }); });
     this.root.append(this.dockSurface, this.marker);
     this.row.append(this.detailsBtn, this.toggle);
-    this.card.append(this.sheetToggle, this.top, this.pass, this.led, this.selLabel, this.cardName, this.info, this.route, this.cardState, this.inspect, this.plan, this.confirm, this.row, this.list, this.hint, this.sheet);
+    this.card.append(this.sheetToggle, this.top, this.pass, this.led, this.selLabel, this.cardName, this.info, this.route, this.cardState, this.inspect, this.plan, this.boarding.root, this.confirm, this.row, this.list, this.hint, this.sheet);
     this.root.append(this.card, this.guide.root);
     this.studioTitle.className = 'picker-studio-title';
     this.studioTitle.hidden = true;
@@ -591,7 +593,11 @@ export class DestinationPickerView {
     // While the picker owns the screen the planet labels step aside (removing the class restores whatever they were).
     if (document.body.classList.contains('picker-active') !== show) document.body.classList.toggle('picker-active', show);
     const useAtlas = show && !this.classic && f.screen === 'select' && !f.dock && !f.studio;
+    const boarding = show && !this.classic && f.screen === 'confirm' && !f.dock && !f.studio;
+    if (boarding && !this.atlas.root.hidden && f.confirmed && !f.reducedMotion) this.atlas.depart(f.confirmed);
     if (!useAtlas) this.atlas.hide();
+    if (this.card.dataset.boarding !== String(boarding)) this.card.dataset.boarding = String(boarding);
+    this.boarding.update(f, boarding);
     if (!show) {
       if (!this.root.hidden) { this.closeList(false); this.closeDetails(false); this.root.hidden = true; }
       this.group.visible = false;
@@ -708,7 +714,7 @@ export class DestinationPickerView {
     this.selLabel.hidden = true; // screen 2's info block names the choice
     this.setText(this.selLabel, w.selectedLabel);
     this.pass.hidden = this.route.hidden = !confirmScreen;
-    this.led.hidden = !confirmScreen || !!f.dock;
+    this.led.hidden = !confirmScreen || !!f.dock || boarding;
     if (confirmScreen) {
       const flight = f.currentBase && f.confirmed ? flightNumber(f.currentBase, f.confirmed) : '';
       this.setText(this.passTitle, f.lang === 'my' ? 'ခရီးသည်လက်မှတ်' : f.lang === 'ja' ? '搭乗券' : 'BOARDING PASS');
@@ -1060,6 +1066,8 @@ export class DestinationPickerView {
     const top = !this.card.dataset.phone && (this.root.dataset.dock === 'true' || listOpen || h > r.bottom - r.top) ? Math.max(band.top, r.bottom - h) : r.top;
     this.placedCard = { ...r, top };
     const maxH = `${Math.round(r.bottom - top)}px`;
+    const available = this.card.dataset.phone ? r.bottom - r.top : r.bottom - band.top;
+    this.card.toggleAttribute('data-ticket-mini', this.card.dataset.boarding === 'true' && available < 225);
     const narrowDockPass = this.root.dataset.dock === 'true' && this.card.dataset.screen === 'confirm' && dockNarrow(innerWidth, innerHeight);
     const height = this.card.dataset.phone || narrowDockPass ? maxH : '';
     const place = `${Math.round(r.left)},${Math.round(top)},${Math.round(r.right - r.left)},${maxH},${height}`;

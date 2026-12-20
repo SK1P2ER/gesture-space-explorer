@@ -122,16 +122,59 @@ for (const [width, height, lang] of [[1366, 768, 'en'], [390, 844, 'my'], [844, 
             && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
         }), 'booking is on screen and unobstructed');
       }
+      // Observe even short animations without assuming frame rate on CI.
+      await page.evaluate(() => {
+        window.departures = [];
+        const picker = document.querySelector('#destination-picker');
+        new MutationObserver(records => {
+          for (const record of records) for (const node of record.addedNodes) {
+            if (!node.classList?.contains('sl-departure')) continue;
+            window.departures.push({
+              target: node.querySelector('.is-bound')?.dataset.world,
+              worlds: node.querySelectorAll('.sl-preview').length,
+              route: !!node.querySelector('path')?.getAttribute('d'),
+              inert: node.inert,
+            });
+          }
+        }).observe(picker, { childList: true });
+      });
       await activate(book);
       const card = page.locator('.picker-card[data-screen="confirm"]');
       await card.waitFor();
       assert.equal(await page.evaluate(() => window.__app.flow.confirmed), 'jezero');
+      assert.deepEqual(await page.evaluate(() => window.departures), [], 'reduced motion skips flyout');
+      assert.equal(await card.locator('.picker-flight').textContent(), 'SL-226');
+      assert.equal(await card.locator('.sl-preflight').getAttribute('data-ready'), 'true');
+      assert.equal(await card.locator('.sl-preflight [data-ok=true]').count(), 3);
+      const statsText = await card.locator('.sl-ticket-stats strong').allTextContents();
+      assert.equal(statsText[0], 'A03');
+      assert.match(statsText[1], /km$/);
+      assert.match(statsText[2], /m\/s²$/);
+      await checkBoardingControls(card);
+      if (width === 844) {
+        for (const [w, h] of [[856, 226], [667, 304], [390, 664], [844, 390]]) {
+          await page.setViewportSize({ width: w, height: h });
+          await page.waitForFunction(() => window.innerWidth === visualViewport.width && document.querySelector('.picker-card').getBoundingClientRect().right <= innerWidth);
+          await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
+          await checkBoardingControls(card);
+        }
+      }
       await activate(card.locator('.picker-back'));
       await worlds.first().waitFor();
       if (!hasTouch) await gestureRoundTrip(page);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
+}
+
+async function checkBoardingControls(card) {
+  for (const name of ['.picker-confirm', '.picker-back']) {
+    assert.ok(await card.locator(name).evaluate(button => {
+      const r = button.getBoundingClientRect();
+      return r.height >= 44 && r.width >= 44 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight &&
+        button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }), `${name} must remain reachable without scrolling`);
+  }
 }
 
 async function checkAtlasMotion(page) {
@@ -253,9 +296,11 @@ async function gestureRoundTrip(page) {
   await feed('fist', Array(4).fill(other));
   await page.locator('.picker-card[data-screen="confirm"]').waitFor();
   assert.equal(await page.evaluate(() => window.__app.flow.confirmed), 'tranquility');
+  assert.deepEqual(await page.evaluate(() => window.departures), [{ target: 'moon', worlds: 9, route: true, inert: true }]);
   await feed('palm', [0.2, 0.3, 0.4, 0.53, 0.64].map(x => ({ x, y: 0.5 })));
   await page.locator('button.sl-world').first().waitFor();
   assert.equal(await page.evaluate(() => window.__app.flow.screen), 'select');
+  assert.equal(await page.locator('.sl-departure').count(), 0);
   assert.equal(await page.locator('.sl-world.is-scanned').count(), 0);
   assert.equal(await page.evaluate(() => !!window.__app.mission.countdown), false);
   assert.deepEqual(await page.evaluate(() => window.cues.notes.splice(0)), [660, 554, 830, 660, 440], 'scan, lock, back');
