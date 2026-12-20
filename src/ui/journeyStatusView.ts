@@ -220,7 +220,7 @@ export class JourneyStatusView {
     if (!el) { this.measure(); return; }
     const visible = (q: string) => [...document.querySelectorAll<HTMLElement>(q)].filter((e) => !e.hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden').map((e) => e.getBoundingClientRect());
     const gap = 10, W = innerWidth, H = innerHeight;
-    const above = visible('header.hud.top, #mission-hud, #clean-view, #timebar, .spaceport-navigation').filter((r) => r.top < H / 2).sort((a, b) => a.top - b.top);
+    const above = visible('header.hud.top, #mission-hud, #clean-view, #timebar, .spaceport-navigation, .sl-phases').filter((r) => r.top < H / 2).sort((a, b) => a.top - b.top);
     /** Puts the element's centre between left and left + width; its box. */
     const across = (left: number, width: number) => {
       el.style.left = `${left + width / 2}px`; el.style.maxWidth = `${width}px`;

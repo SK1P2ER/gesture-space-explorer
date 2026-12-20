@@ -1,3 +1,4 @@
+import { updateSpaceLine } from './spaceLine';
 import { baseOn } from '../data/bases';
 import { BODIES, moonsOf, type Body, type Lang } from '../data/bodies';
 import { length, LIGHT_SECONDS_PER_AU, lightSeconds, nextPerihelion, sunCentered } from '../data/ephemeris';
@@ -121,6 +122,7 @@ export class Hud {
   private rebuild(s: HudState) {
 
     document.documentElement.lang = s.lang;
+    updateSpaceLine(s.lang, s.status.kind === 'tracking');
 
     this.status.dataset.kind = s.status.kind;
     this.status.textContent =

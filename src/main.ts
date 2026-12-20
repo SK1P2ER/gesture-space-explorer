@@ -77,6 +77,7 @@ import { SkyLabels } from './ui/skyLabels';
 import { ChromeUi } from './ui/chrome';
 import { CleanView } from './ui/cleanView';
 import './ui/experience.css';
+import './ui/spaceLine.css';
 import { MissionHud } from './ui/missionHud';
 import { PassportPanel, type PassportMoonShortcut } from './ui/passportPanel';
 import { JezeroPostcard } from './ui/jezeroPostcard';
@@ -1380,6 +1381,9 @@ renderer.setAnimationLoop((now) => {
     // Quantized so the overlay only rebuilds a few times a second.
     docking: modes.mode === 'docking' && mission.dock
       ? { altitude: Math.round((mission.dock.state.alt / mission.dock.startAlt) * 50) / 50, auto: mission.dock.auto || state.autoLand, sensitivity: state.steerSensitivity, telemetry: landingTelemetry(mission.dock.state, mission.dock.params),
+        // Match the active steering owner, without generating any gesture intents.
+        hand: state.status.kind !== 'tracking' ? 'off'
+          : (guided?.session.active ? gestures.lastObs?.pose === 'palm' : !!gestures.lastObs?.center) ? 'steer' : 'show',
         jezeroReturn: mission.base?.base.id === RETURN_ROUTE.to && mission.dock.fromId === RETURN_ROUTE.from }
       : null,
   }, state.lang, guided?.session.active ?? false);
