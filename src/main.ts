@@ -36,7 +36,7 @@ import { BASES, baseById, baseOn } from './data/bases';
 import { GestureEngine } from './gestures/engine';
 import { ExtraGestures } from './gestures/extras';
 import { attachKeyboardAndMouse } from './input/keyboard';
-import { steerFromPalm } from './gestures/steer';
+import { HandSteeringLease, steerFromPalm } from './gestures/steer';
 import { createIntentBus, type Intent } from './intents';
 import { pickable } from './navigation';
 import {
@@ -439,8 +439,15 @@ const [cinematicCode, buildCode] = FLAGS.has('cinematic') || FLAGS.has('build') 
   FLAGS.has('cinematic') ? Promise.all([import('./scene/marsCinematicDirector'), import('./ui/cinematicControls')]) : null,
   FLAGS.has('build') ? Promise.all([import('./ui/buildPanel'), import('./gestures/buildGrab')]) : null,
 ]) : [null, null];
+// The bus delivers the same intent object synchronously. Remember only the
+// target installed by hand input, so losing tracking never cancels a key or drag.
+const handSteering = new HandSteeringLease();
+let handIntent: Intent | null = null;
 // Both flags are required; the normal Explorer and bare / retain their controls.
-const guided = FLAGS.has('astrolife') && FLAGS.has('guided') ? new GuidedMission(bus.emit, () => ({
+const guided = FLAGS.has('astrolife') && FLAGS.has('guided') ? new GuidedMission((intent) => {
+  if (intent.type === 'steer') handIntent = intent;
+  bus.emit(intent);
+}, () => ({
   mode:modes.mode, base:mission.base?.base.id ?? null, lang:state.lang,
   blocked:checkpointPending || spaceport.active || state.menuOpen || state.passportOpen || state.weightOpen || !!document.querySelector('dialog[open]'),
   sensitivity:state.steerSensitivity,
@@ -859,11 +866,16 @@ document.querySelector('#credits-link')!.addEventListener('click', (e) => {
 const debug = setupDebugTools(renderer, overlay, recorder, debugUrl, () => mission.lastLanding);
 
 // ------------------------------------------------------------- tracking ----
+bus.on((intent) => {
+  if (intent !== handIntent) return;
+  handIntent = null;
+  if (mission.dock?.steer) handSteering.claim(mission.dock.steer, performance.now());
+});
 const trackingDeps: TrackingDeps = {
   state, bus, gestures, extras, overlay, recorder, gestureHud, gestureMessage: (intent) => gestureMessage(intent, state, clock),
   timing:(...values)=>{runtimeMetrics.tracking(...values);diagnostics?.timing(values[0],values[1],values[2]);},
   // A count or a 👍 held when the camera stopped must be made again in the next session.
-  stopped: () => { countdownGesture.reset(); guided?.cameraStopped(); pickerFlow.picker?.logic.trackingLost(); spaceport.trackingStopped(); practice.handLost(); },
+  stopped: () => { handSteering.release(mission.dock); countdownGesture.reset(); guided?.cameraStopped(); pickerFlow.picker?.logic.trackingLost(); spaceport.trackingStopped(); practice.handLost(); },
   frameMode: () => modes.mode,
   // In Build mode the pinch grabs modules: the engine's pinch-zoom is dropped there.
   // While the 3D picker owns input, none of the engine's own actions apply: 👆's dwell-select, ✋'s rotate, ✌️, ✊.
@@ -914,7 +926,9 @@ const trackingDeps: TrackingDeps = {
     buildGrab.reset();
     if (modes.mode === 'docking') {
       const center = gestures.lastObs?.center;
-      return center ? [{ type: 'steer', ...steerFromPalm(center, state.steerSensitivity) }] : [];
+      if (!center) return [];
+      handIntent = { type: 'steer', ...steerFromPalm(center, state.steerSensitivity) };
+      return [handIntent];
     }
     return modes.mode === 'baseView' || modes.mode === 'launch' ? countdownGesture.update(t, gestures.lastObs?.fingers ?? null) : (countdownGesture.reset(), []);
   },
@@ -1195,6 +1209,7 @@ renderer.setAnimationLoop((now) => {
   // Open the dock when arriving at a globe, and end the preview with inspecting when the picker lets go (pickerFlowController.ts).
   pickerFlow.frameStart();
   const holdLanding=modes.mode==='docking'&&mission.base?.base.id==='cape'&&localSpaceport.requested&&localSpaceport.status==='loading';
+  handSteering.expire(mission.dock, now);
   const view = mission.update(holdLanding?0:dt, rig.camera);
   const flight = boardingFlight && modes.mode === 'travel' ? mission.trip : null;
   if (flight && !reducedMotion.matches && !cinematic.active && !previewCamera?.active) {
