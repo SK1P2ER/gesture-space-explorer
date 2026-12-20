@@ -841,6 +841,24 @@ test('Astrodynamics Lab remains scrollable beside a live camera in short landsca
   }
 });
 
+test('Astrodynamics Lab keeps keyboard focus across successive flight-time reports', async () => {
+  await open({ path: '/?flags=astrodynamics&date=2026-11-15&lang=en' });
+  const lab = page.locator('#astro-lab-panel');
+  const slider = lab.getByRole('slider');
+  const ready = lab.locator('.astro-badge[data-state="worker"]');
+  await ready.waitFor();
+  assert.equal(await slider.inputValue(), '200');
+  await slider.focus();
+  for (const days of [205, 210]) {
+    // Press via the page so Playwright cannot refocus a replacement input between results.
+    await page.keyboard.press('ArrowRight');
+    await lab.locator('.astro-metric').filter({ hasText: `${days} d TOF` }).waitFor();
+    await ready.waitFor();
+    assert.equal(await slider.inputValue(), String(days));
+    assert.ok(await slider.evaluate(el => document.activeElement === el), `slider lost focus at ${days} days`);
+  }
+});
+
 test('Astrodynamics Lab clears a previous result on Worker timeout and restores only the retried report', async () => {
   await open({ path: '/?flags=astrodynamics&lang=en' });
   const lab = page.locator('#astro-lab-panel');
