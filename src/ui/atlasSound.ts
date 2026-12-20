@@ -12,19 +12,22 @@ export function atlasCue(cue: keyof typeof notes) {
   const audio = unlockedAudio();
   if (!audio || audio.state !== 'running') return;
   try {
-    const start = audio.currentTime;
+    // Leave a render quantum of headroom and sustain the attack long enough
+    // to hear on small speakers before fading out.
+    const start = audio.currentTime + .015;
     notes[cue].forEach((frequency, i) => {
-      const at = start + i * .075;
+      const at = start + i * .12;
       const tone = audio.createOscillator();
       const gain = audio.createGain();
       tone.frequency.value = frequency;
       gain.gain.setValueAtTime(0, at);
-      gain.gain.linearRampToValueAtTime(.034, at + .009);
-      gain.gain.exponentialRampToValueAtTime(.0001, at + .135);
+      gain.gain.linearRampToValueAtTime(.12, at + .012);
+      gain.gain.setValueAtTime(.12, at + .065);
+      gain.gain.exponentialRampToValueAtTime(.0001, at + .21);
       tone.connect(gain).connect(audio.destination);
       tone.onended = () => { tone.disconnect(); gain.disconnect(); };
       tone.start(at);
-      tone.stop(at + .14);
+      tone.stop(at + .22);
     });
   } catch {
     // A blocked or interrupted audio graph must not interrupt selection.

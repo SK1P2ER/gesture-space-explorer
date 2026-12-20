@@ -32,6 +32,40 @@ for (const [width, height, lang] of [[1366, 768, 'en'], [390, 844, 'my'], [844, 
         localStorage.setItem('gse.quality', 'low');
         navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('test: no camera', 'NotAllowedError'); };
       });
+      if (!hasTouch) await context.addInitScript(() => {
+        // The first gesture may fail to unlock audio. Tap the actual gain output
+        // on retry so a green button with a silent graph cannot pass this test.
+        window.cues = { attempts: 0, notes: [], peak: 0 };
+        window.AudioContext = class extends AudioContext {
+          constructor() {
+            if (++window.cues.attempts === 1) throw new DOMException('blocked', 'NotAllowedError');
+            super();
+          }
+          createOscillator() {
+            const tone = super.createOscillator();
+            const start = tone.start.bind(tone);
+            tone.start = at => { window.cues.notes.push(tone.frequency.value); start(at); };
+            return tone;
+          }
+          createGain() {
+            const gain = super.createGain();
+            if (window.cues.peak > .08) return gain;
+            const analyser = this.createAnalyser();
+            analyser.fftSize = 32768;
+            gain.connect(analyser);
+            const samples = new Float32Array(analyser.fftSize);
+            const until = performance.now() + 3000;
+            const sample = () => {
+              analyser.getFloatTimeDomainData(samples);
+              for (const value of samples) window.cues.peak = Math.max(window.cues.peak, Math.abs(value));
+              if (window.cues.peak < .08 && performance.now() < until) requestAnimationFrame(sample);
+              else analyser.disconnect();
+            };
+            requestAnimationFrame(sample);
+            return gain;
+          }
+        };
+      });
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', e => errors.push(e.message));
@@ -45,12 +79,25 @@ for (const [width, height, lang] of [[1366, 768, 'en'], [390, 844, 'my'], [844, 
       await worlds.first().waitFor();
       assert.equal(await worlds.count(), 9);
       const sound = page.locator('button.sl-sound');
+      if (!hasTouch) {
+        assert.equal(await sound.getAttribute('aria-pressed'), 'false', 'failed unlock must not look enabled');
+        await activate(sound);
+        await page.waitForFunction(() => window.cues.peak > .08, null, { timeout: 5000 });
+        const { attempts, notes } = await page.evaluate(() => window.cues);
+        assert.equal(attempts, 2);
+        assert.deepEqual(notes, [660]);
+      }
       const initial = await sound.getAttribute('aria-pressed');
       assert.match(initial, /^(true|false)$/);
       await activate(sound);
       assert.equal(await sound.getAttribute('aria-pressed'), String(initial !== 'true'));
+      if (!hasTouch) {
+        await page.evaluate(() => window.__app.picker.view.atlas.gestureCue('lock'));
+        assert.deepEqual(await page.evaluate(() => window.cues.notes), [660], 'mute blocks gesture audio');
+      }
       await activate(sound);
       assert.equal(await sound.getAttribute('aria-pressed'), initial);
+      if (!hasTouch) assert.deepEqual(await page.evaluate(() => window.cues.notes.splice(0)), [660, 660]);
       const route = page.locator('svg.sl-route path');
       for (const [id, base] of Object.entries(destinations)) {
         const button = page.locator(`button.sl-world[data-world="${id}"]`);
@@ -211,4 +258,7 @@ async function gestureRoundTrip(page) {
   assert.equal(await page.evaluate(() => window.__app.flow.screen), 'select');
   assert.equal(await page.locator('.sl-world.is-scanned').count(), 0);
   assert.equal(await page.evaluate(() => !!window.__app.mission.countdown), false);
+  assert.deepEqual(await page.evaluate(() => window.cues.notes.splice(0)), [660, 554, 830, 660, 440], 'scan, lock, back');
+  await page.evaluate(() => window.__app.picker.view.atlas.gestureCue('launch'));
+  assert.deepEqual(await page.evaluate(() => window.cues.notes), [440, 660, 880], 'launch chord');
 }

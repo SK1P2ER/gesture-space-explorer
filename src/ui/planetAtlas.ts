@@ -6,6 +6,7 @@ import { worlds } from './atlasWorlds';
 import { atlasOrbit } from './atlasOrbit';
 import { AtlasRoute } from './atlasRoute';
 import { atlasMetrics } from './atlasMetrics';
+import { enableAudio, unlockedAudio } from './photo';
 import { atlasCue } from './atlasSound';
 import './planetAtlas.css';
 import './atlasGlobes.css';
@@ -32,6 +33,7 @@ export class PlanetAtlas {
   private back = make('button', 'sl-exit', this.nav);
   private route: AtlasRoute;
   private soundOn = true;
+  private soundRequest = 0;
   private entered = false;
   private scanned = false;
   private field = make('div', 'sl-atlas', this.root);
@@ -58,11 +60,19 @@ export class PlanetAtlas {
     this.field.append(atlasOrbit());
     this.route = new AtlasRoute(this.field);
     this.sound.type = 'button';
-    this.sound.setAttribute('aria-pressed','true');
-    this.sound.onclick = () => {
-      this.soundOn = !this.soundOn;
-      this.sound.setAttribute('aria-pressed',String(this.soundOn));
-      if (this.soundOn) atlasCue('scan');
+    this.sound.dataset.enableAudio = '';
+    this.sound.setAttribute('aria-pressed', 'false');
+    this.sound.onclick = async () => {
+      const request = ++this.soundRequest;
+      this.soundOn = this.sound.getAttribute('aria-pressed') !== 'true';
+      if (!this.soundOn) {
+        this.syncSound();
+        return;
+      }
+      const ready = await enableAudio();
+      if (request !== this.soundRequest || this.root.hidden) return;
+      this.syncSound();
+      if (ready) atlasCue('scan');
     };
     this.back.onclick = () => actions.back();
     this.image.setAttribute('aria-hidden', 'true');
@@ -106,8 +116,14 @@ export class PlanetAtlas {
     });
   }
 
+  private syncSound() {
+    const enabled = String(this.soundOn && unlockedAudio()?.state === 'running');
+    if (this.sound.getAttribute('aria-pressed') !== enabled) this.sound.setAttribute('aria-pressed', enabled);
+  }
+
   hide() {
     if (this.root.hidden) return;
+    this.soundRequest++;
     this.route.hide();
     this.scanned = false;
     this.root.hidden = true;
@@ -121,6 +137,7 @@ export class PlanetAtlas {
   }
 
   update(f: PickerFrame) {
+    this.syncSound();
     const entering = this.root.hidden;
     if (entering) {
       this.entered = true;
