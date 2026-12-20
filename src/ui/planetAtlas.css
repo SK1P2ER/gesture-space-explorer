@@ -115,6 +115,24 @@
 .sl-atlas .sl-world:is([aria-pressed="true"], .is-hover, :focus-visible, :hover)::before,
 .sl-atlas .sl-world.is-hover::after { opacity: 1; }
 
+/* A completed scan acknowledges even a preview. Only the booking panel
+   signals flight availability. Keep the globe and its hit box stationary. */
+.sl-atlas .sl-world.is-scanned::before {
+  border: 2px solid #c5fff8;
+  box-shadow: inset 0 0 12px #62ffec99, 0 0 0 2px #0d555f, 0 0 18px #64ffeb9c;
+}
+.sl-atlas .sl-world.is-scanned::after {
+  background: #91fff1;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sl-atlas .sl-world.is-scanned::after { animation: sl-scan-pulse 460ms ease-out; }
+  @keyframes sl-scan-pulse {
+    from { opacity: 1; transform: scale(1); }
+    to { opacity: 0; transform: scale(1.24); }
+  }
+}
+
 /* Constrained screens use a regular target grid for easier finger selection. */
 @container (max-width: 540px) or (max-height: 349px) or (aspect-ratio < 1.2) {
   .sl-orbits { opacity: .35; }

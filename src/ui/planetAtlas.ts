@@ -134,6 +134,7 @@ export class PlanetAtlas {
       b.children[2].toggleAttribute('hidden',planet.base !== this.base);
       b.setAttribute('aria-label',planet.name[lang] + (planet.base === this.base ? ' · ' + words[2] : ''));
       b.setAttribute('aria-pressed',String(i === idx));
+      b.classList.toggle('is-scanned', i === idx && !!f.scanned);
     });
     this.image.dataset.world = w.id;
     this.name.textContent = w.name[lang];

@@ -5,11 +5,23 @@
 // Mapping inside the picker: 👆 (the engine's stable 'point' pose and its pointer) focuses a destination, and a
 // briefly stable focus selects it. Terminal uses ✊ to lock a scan, then 👍 to launch or a palm sweep to go back.
 // The dock retains 👍 confirmation, and Guided confirms itself.
-import { followGain } from '../tracking/steadyHand';
 import { BASES } from '../data/bases';
 import type { Pose, Vec2 } from '../gestures/perception';
 import type { Intent } from '../intents';
 import { HoldConfirm } from './guidedSession';
+
+// Unlike the skeleton, the cursor must stay completely still at rest.
+// A small correction needs two samples in the same direction. A sweep
+// bypasses the filter immediately. Distances are fractions of the viewport.
+function cursorGain(dx: number, dy: number, lastX: number, lastY: number, dt: number, compact: boolean) {
+  const distance = Math.hypot(dx, dy);
+  if (distance <= .0105) return 0;
+  if (distance >= (compact ? .028 : .04)) return 1;
+  const along = (dx * lastX + dy * lastY) / distance;
+  if (along <= .01) return 0;
+  const motion = Math.min(1, (Math.min(distance, along) - .01) / .03);
+  return 1 - (1 - motion) * Math.exp(-dt / 65);
+}
 
 export const PICKER = {
   /** Observed 👆 time on one target before it is selected. */
@@ -36,6 +48,9 @@ export const PICKER = {
   hitPx: (r: number) => Math.max(r * 1.5, 44),
   /** The current focus is kept while the 👆 stays this close: neighbours don't steal it on jitter. */
   stickyPx: (r: number) => Math.max(r * 2.2, 66),
+  /** Keep the magnetic zone inside the sticky radius to prevent immediate loss. */
+  magnetPx: (r: number): number => Math.min(PICKER.hitPx(r) + 16, PICKER.stickyPx(r) - 6),
+  switchMarginPx: 14,
   /** The selected (or confirming) planet is drawn this much larger. Visual only: hit targets are the layout's. */
   selectedScale: 1.12,
   /** Seconds the emphasis takes to grow or shrink (none under reduced motion). */
@@ -55,9 +70,13 @@ export interface PickerInput {
   t: number;
   /** The engine's stable pose (not the raw one). */
   pose: Pose | null;
+  /** Raw pose can stop motion immediately, but cannot confirm a booking. */
+  rawPose?: Pose;
   /** The engine's pointer, normalized to the screen (set only for 👆). */
   pointer: { x: number; y: number } | null;
   thumbsUp: boolean;
+  /** Atlas visual feedback before a pointing pose is confirmed. Never a hit by itself. */
+  previewPoint?: Vec2;
   /** Normalized palm center, independent of the index pointer. */
   palmX?: number;
   /** A controlling hand was observed in this detection. */
@@ -200,9 +219,10 @@ export class DestinationPicker {
   private lastT: number | null = null;
   private viewportWidth = 0;
   private viewportHeight = 0;
-  private pointerSample: { position: Vec2; t: number } | null = null;
+  private pointerSample: { position: Vec2; raw: Vec2; t: number } | null = null;
   private readonly hold = new HoldConfirm();
   private scannedId: string | null = null;
+  private lockedCenter: Vec2 | null = null;
   private lastSeen = 0;
   private fistMs = 0;
   private wasFist = false;
@@ -210,6 +230,7 @@ export class DestinationPicker {
   get scanned() { return this.scannedId !== null; }
   private clearTerminal() {
     this.scannedId = null;
+    this.lockedCenter = null;
     this.fistMs = 0;
     this.wasFist = false;
     this.wave.length = 0;
@@ -226,10 +247,14 @@ export class DestinationPicker {
   /** A 👍 is up and owes a release (a hold that already confirmed, or one carried over a screen change). */
   get waitingRelease() { return this.hold.waitingRelease && this.thumbSeen; }
 
-  /** Normalized position shared by the picker HUD and its hit testing. */
+  /** A completed scan pins only the HUD. Hit testing still sees deliberate movement. */
   cursorAt(now: number, width: number, height: number): Vec2 | null {
+    if (width !== this.viewportWidth || height !== this.viewportHeight) return null;
+    if (this.lockedCenter && now - this.lastSeen <= PICKER.graceMs) {
+      return { x: this.lockedCenter.x / width, y: this.lockedCenter.y / height };
+    }
     const sample = this.pointerSample;
-    if (!sample || width !== this.viewportWidth || height !== this.viewportHeight || now - sample.t > PICKER.pointerGraceMs) return null;
+    if (!sample || now - sample.t > PICKER.pointerGraceMs) return null;
     return { x: sample.position.x / width, y: sample.position.y / height };
   }
 
@@ -276,28 +301,33 @@ export class DestinationPicker {
   private observePointer(i: PickerInput, atlas = false): Vec2 | null {
     const previous = this.pointerSample;
     const recent = previous && i.t >= previous.t && i.t - previous.t <= PICKER.pointerGraceMs;
-    if (!i.hand || (atlas && i.pose === 'point' && !i.pointer)) {
+    const pointing = i.pose === 'point' && !!i.pointer;
+    const tip = pointing ? i.pointer : atlas ? i.previewPoint : undefined;
+    if (!i.hand || (atlas && i.pose === 'point' && !pointing && recent)) {
       if (!recent) this.pointerSample = null;
       return null;
     }
-    if (i.pose !== 'point' || !i.pointer || !Number.isFinite(i.pointer.x) || !Number.isFinite(i.pointer.y)) {
+    if (!tip || !Number.isFinite(tip.x) || !Number.isFinite(tip.y)) {
       this.pointerSample = null;
       return null;
     }
 
-    const raw = { x: i.pointer.x * this.viewportWidth, y: i.pointer.y * this.viewportHeight };
+    const raw = { x: tip.x * this.viewportWidth, y: tip.y * this.viewportHeight };
     let position = raw;
     if (recent) {
       const dx = raw.x - previous.position.x;
       const dy = raw.y - previous.position.y;
       const distance = Math.hypot(dx, dy);
+      // On narrow screens even a short move can cross to another planet.
       const blend = atlas
-        ? followGain(Math.hypot(dx / this.viewportWidth, dy / this.viewportHeight), i.t - previous.t)
+        ? cursorGain(dx / this.viewportWidth, dy / this.viewportHeight,
+            (previous.raw.x - previous.position.x) / this.viewportWidth,
+            (previous.raw.y - previous.position.y) / this.viewportHeight, i.t - previous.t, this.viewportWidth < 600)
         : Math.max(0, Math.min(1, (distance - PICKER.pointerDeadZonePx) / (PICKER.pointerDirectPx - PICKER.pointerDeadZonePx)));
       position = { x: previous.position.x + dx * blend, y: previous.position.y + dy * blend };
     }
-    this.pointerSample = { position, t: i.t };
-    return position;
+    this.pointerSample = { position, raw, t: i.t };
+    return pointing ? position : null;
   }
 
   /** One detection. Returns what to do: select a destination (a preview) and/or confirm the selected one. */
@@ -316,23 +346,39 @@ export class DestinationPicker {
     const continuous = gap >= 0 && gap <= PICKER.maxGapMs;
     const step = continuous ? Math.min(gap, PICKER.stepCapMs) : 0;
     const out: PickerAction = {};
+    const atlasSelect = ctx.atlas === true && ctx.terminal === 'select';
+    // Check the elapsed gap before refreshing lastSeen on reacquisition.
+    const expired = (atlasSelect || !i.hand) && i.t - this.lastSeen > PICKER.graceMs;
     if (i.hand) this.lastSeen = i.t;
-    if (!continuous || !ctx.terminal || (this.scannedId !== null && (this.scannedId !== ctx.selected || i.t - this.lastSeen > PICKER.graceMs))) {
+    if (!continuous || !ctx.terminal || (this.scannedId !== null && (this.scannedId !== ctx.selected || expired))) {
       this.clearTerminal();
       if (ctx.terminal) this.clearFocus();
     }
 
     // Focus: 👆 only. Any other pose, or no pointer, is "no usable pointer" (✋ never focuses or selects).
-    const px = this.observePointer(i, ctx.atlas);
+    const closing = atlasSelect && (i.rawPose ?? i.pose) === 'fist';
+    // A curling fingertip can cross the entire chart before pose debounce ends.
+    // Never feed it into the point filter. A fresh point can still switch targets.
+    const px = closing ? null : this.observePointer(i, ctx.atlas);
+    if (atlasSelect && this.scanned && i.hand && i.pose === 'palm' && !closing) {
+      this.clearTerminal();
+      this.clearFocus();
+    }
     if (px && ctx.terminal !== 'confirm') {
+      // Include the return interval in the dropout budget, but never in dwell.
+      if (ctx.atlas && this.lostMs > 0 && this.lostMs + gap > PICKER.graceMs) this.clearFocus();
       const dist = (t: PickerTarget) => Math.hypot(px.x - t.x, px.y - t.y);
       const current = this.hover ? targets.find((t) => t.baseId === this.hover) : undefined;
-      // Large gas giants can otherwise retain focus even over a nearby smaller world.
-      const overNeighbour = ctx.atlas && current && targets.some(t =>
-        t !== current && dist(t) <= t.r && dist(t) + 6 < dist(current));
+      let best: PickerTarget | null = null;
+      for (const t of targets) {
+        const reach = ctx.atlas ? PICKER.magnetPx(t.r) : PICKER.hitPx(t.r);
+        if (dist(t) <= reach && (!best || dist(t) < dist(best))) best = t;
+      }
+      // A neighbour must clearly win near the boundary. Large worlds must
+      // still release smaller ones when a deliberate sweep comes close.
+      const overNeighbour = ctx.atlas && current && best && best !== current &&
+        dist(best) + PICKER.switchMarginPx < dist(current);
       if (!current || overNeighbour || dist(current) > PICKER.stickyPx(current.r)) {
-        let best: PickerTarget | null = null;
-        for (const t of targets) if (dist(t) <= PICKER.hitPx(t.r) && (!best || dist(t) < dist(best))) best = t;
         if (best) {
           if (best.baseId !== this.hover) { this.clearFocus(); this.hover = best.baseId; }
           if (best.baseId !== this.scannedId) this.clearTerminal();
@@ -355,9 +401,20 @@ export class DestinationPicker {
       }
     } else if (this.hover) {
       this.outside = true;
-      this.lostMs += step;
-      this.focusMs = 0;
+      this.lostMs += ctx.atlas ? gap : step;
+      // Pause only for missed observations or a transient raw pose mismatch.
+      if (!ctx.atlas || (i.hand && i.pose !== 'point')) this.focusMs = 0;
       if (!continuous || this.lostMs > PICKER.graceMs) this.clearFocus();
+    }
+
+    if (atlasSelect && this.scanned) {
+      const target = targets.find(t => t.baseId === this.scannedId);
+      if (!target || (px && !this.hover)) {
+        this.clearTerminal();
+        this.clearFocus();
+      } else {
+        this.lockedCenter = target;
+      }
     }
 
     // A 👆 selection made by this detection is a change too: the same detection's 👍 cannot confirm what it selects.
@@ -366,7 +423,7 @@ export class DestinationPicker {
     if (ctx.terminal === 'select') {
       this.hold.update(i.t, false, i.hand && !i.thumbsUp);
       const fist = ctx.confirmByGesture && this.scanned && this.scannedId === ctx.selected &&
-        i.hand && i.pose === 'fist' && !i.thumbsUp;
+        i.hand && i.pose === 'fist' && (!atlasSelect || closing) && !i.thumbsUp;
       this.fistMs = fist && this.wasFist ? this.fistMs + step : 0;
       this.wasFist = fist;
       if (this.fistMs >= PICKER.fistMs) {

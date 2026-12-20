@@ -504,14 +504,15 @@ const practiceOwns = () => practiceAvailable() && practice.visible;
 function pickerObserve(t: number) {
   const o = gestures.lastObs;
   let pointer = gestures.ui.pointer;
-  // The atlas filters the mirrored fingertip once, independently of camera motion.
-  // Ignore the curling fingertip while a pose change is still being debounced.
-  if (pointer && o?.indexTip && pickerFlow.picker?.view.atlas.root.hidden === false) {
+  // Show the mirrored fingertip immediately. Only a confirmed point can scan.
+  let previewPoint: { x: number; y: number } | undefined;
+  if (o?.indexTip && pickerFlow.picker?.view.atlas.root.hidden === false) {
     const margin = config.gestures.pointerMargin;
     const axis = (x: number) => Math.max(0, Math.min(1, (x - margin) / (1 - 2 * margin)));
-    pointer = o.pose === 'point' ? { x: axis(o.indexTip.x), y: axis(o.indexTip.y) } : null;
+    previewPoint = { x: axis(o.indexTip.x), y: axis(o.indexTip.y) };
+    pointer = pointer && o.pose === 'point' ? previewPoint : null;
   }
-  return pickerFlow.observe({ t, pose: gestures.ui.pose, pointer, palmX: o?.center?.x, thumbsUp: !!o?.thumbsUp, hand: !!o });
+  return pickerFlow.observe({ t, pose: gestures.ui.pose, rawPose: o?.pose, pointer, previewPoint, palmX: o?.center?.x, thumbsUp: !!o?.thumbsUp, hand: !!o });
 }
 type Director = Pick<MarsCinematicDirector, 'active' | 'animating' | 'selected' | 'eye' | 'validate' | 'start' | 'update' | 'cancel' | 'dispose'>;
 /** Never started, so never active: what the real director is without ?flags=cinematic. */

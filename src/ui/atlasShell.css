@@ -1,7 +1,9 @@
 #destination-picker:has(.sl-selector:not([hidden])) { z-index: 6; }
 #destination-picker:has(.sl-selector:not([hidden])) > :not(.sl-selector) { display: none !important; }
 body.atlas-open header.hud.top, body.atlas-open #preview { z-index: 7; }
-body.atlas-open #pointer { z-index: 9; }
+body.atlas-open #pointer { z-index: 9; filter: drop-shadow(0 1px 3px #000); }
+body.atlas-open #pointer:not(.hover) .track { stroke: #9ffff4; stroke-dasharray: 5 3; }
+body.atlas-open #pointer .dot { stroke: #042434; stroke-width: 1.5; r: 5px; }
 body.atlas-open header.hud.top #gesture {display:none}
 body.atlas-open footer.hud.bottom { visibility: hidden; }
 body.atlas-open #preview:not(.debug):not(.tucked) { width: min(14vw,125px); }

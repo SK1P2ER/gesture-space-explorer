@@ -1,3 +1,4 @@
+import { AtlasLight } from './atlasLight';
 import { steadySkeleton } from '../tracking/steadyHand';
 import type { Config } from '../config';
 import type { HandFrame } from '../tracking/types';
@@ -22,6 +23,7 @@ export class DebugOverlay {
   private copyButton = document.querySelector<HTMLButtonElement>('#preview .debug-copy')!;
   private ctx = this.canvas.getContext('2d')!;
 
+  private light = new AtlasLight(this.root.querySelector<HTMLVideoElement>('video')!, document.querySelector<HTMLElement>('#status')!);
   private debug = false;
   /** The camera preview is up (tracking started); without it, ?debug shows the stats alone. */
   private cameraShown = false;
@@ -125,6 +127,7 @@ export class DebugOverlay {
   /** The camera is off: no empty preview to suggest otherwise, and no hand left over from its last frame. */
   hide() {
     this.cameraShown = false;
+    this.light.reset();
     this.lastFrame = null;
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     this.syncVisibility();
@@ -139,6 +142,7 @@ export class DebugOverlay {
   }
 
   onFrame(frame: HandFrame, detectMs: number) {
+    if (this.cameraShown) this.light.update(frame.t, frame.hands.length > 0);
     this.lastFrame = steadySkeleton(frame, this.lastFrame);
     this.detectMs = detectMs;
     pushTime(this.detectTimes, frame.t);

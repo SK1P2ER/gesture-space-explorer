@@ -482,6 +482,48 @@ describe('Details dialog: selection and confirmation pause, then need fresh inpu
   });
 });
 
+describe('atlas focus recovery and magnetic acquisition', () => {
+  const atlas = { ...FREE, atlas: true, terminal: 'select' as const };
+  const dwell = series(0, 400, 50, t => point(t, 160, 300));
+
+  it('pauses through missed frames and earns no dwell until after reacquisition', () => {
+    const p = new DestinationPicker();
+    run(p, dwell, atlas);
+    expect(run(p, [none(450), { ...point(500, 160, 300), pointer: null }], atlas)).toEqual([]);
+    expect(p.focusProgress).toBeCloseTo(400 / 450);
+    expect(run(p, [point(600, 160, 300)], atlas)).toEqual([]);
+    expect(run(p, [point(650, 160, 300)], atlas)).toEqual([{ t: 650, select: 'jezero' }]);
+  });
+
+  it('discards partial dwell after a long loss, changed target or deliberate palm', () => {
+    for (const samples of [
+      [none(450), point(601, 160, 300)],
+      [none(450), point(500, 260, 300)],
+      [palm(450, 160, 300), point(500, 160, 300)],
+    ]) {
+      const p = new DestinationPicker();
+      run(p, dwell, atlas);
+      expect(run(p, samples, atlas)).toEqual([]);
+      expect(p.focusProgress).toBe(0);
+      expect(p.scanned).toBe(false);
+    }
+  });
+
+  it('attracts a near miss only in the atlas, keeps the cursor free and resists neighbour jitter', () => {
+    const p = new DestinationPicker();
+    const miss = point(0, 160, 355);
+    run(p, [miss]);
+    expect(p.hover).toBeNull();
+    run(p, [{ ...miss, t: 50 }], atlas);
+    expect(p.hover).toBe('jezero');
+    expect(p.cursorAt(50, VIEW.width, VIEW.height)).toEqual(miss.pointer);
+    run(p, [point(100, 216, 300), point(150, 204, 300)], atlas);
+    expect(p.hover).toBe('jezero');
+    run(p, [point(200, 222, 300)], atlas);
+    expect([p.hover, p.focusProgress]).toEqual(['conamara', 0]);
+  });
+});
+
 describe('pointer boundary stability', () => {
   it('steadies small cursor jitter and follows a deliberate move to the next world immediately', () => {
     const p = new DestinationPicker();

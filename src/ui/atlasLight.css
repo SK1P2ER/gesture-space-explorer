@@ -1,0 +1,13 @@
+/* Keep the tracking label's space so the camera button stays put. */
+.sl-light-hint { display: none; }
+body.atlas-open:not(.immersive) header.hud.top #status[data-kind="tracking"]:has(+ .sl-light-hint) {
+  visibility: hidden;
+}
+body.atlas-open:not(.immersive) header.hud.top #status[data-kind="tracking"] + .sl-light-hint {
+  display: block;
+  grid-area: 2 / 1;
+  color: #ffda85;
+  font-size: .68rem;
+  line-height: 1.55;
+  pointer-events: none;
+}
