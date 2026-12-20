@@ -72,6 +72,44 @@ const rect = (page, sel) => page.evaluate((s) => { const e = document.querySelec
 const overlaps = (a, b) => !!a && !!b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 const phases = (log) => log.map((e) => e.phase).filter((p, i, a) => p !== a[i - 1]);
 
+test('flight board opens a selection, requires confirmation, and credits the destination stamp', async () => {
+  const { page, context, errors } = await open('lang=my');
+  try {
+    await page.goto(url + '/dashboard.html?lang=my');
+    const capture = async name => {
+      if (!SHOTS) return;
+      for (const [size, viewport] of [['desktop', DESK], ['mobile', PHONE]]) {
+        await page.setViewportSize(viewport);
+        await page.waitForTimeout(name === 'debrief' ? 2600 : 650);
+        await page.screenshot({ path: SHOTS + '/' + name + '-' + size + '.png' });
+      }
+      await page.setViewportSize(DESK);
+    };
+    await page.locator('a[href*="SL-226"]').waitFor();
+    await capture('departures');
+    await page.locator('a[href*="SL-226"]').click();
+    const confirm = page.locator('#destination-picker .picker-confirm');
+    await confirm.waitFor({ timeout: 25000 });
+    assert.equal(await page.locator('.picker-card').getAttribute('data-screen'), 'select');
+    await confirm.click();
+    await page.locator('.picker-flight').waitFor();
+    assert.equal(await page.locator('.picker-flight').textContent(), 'SL-226');
+    await capture('ticket');
+    await confirm.click();
+    await flyAndLand(page);
+    await page.locator('#journey-arrival').waitFor();
+    assert.match(await page.locator('.journey-debrief').textContent(), /SL-226.*✓/);
+    await capture('debrief');
+    await page.locator('#journey-view-passport').click();
+    await page.locator('#passport-panel').waitFor();
+    assert.match(await page.locator('#passport-panel .stamp.latest').innerText(), /Jezero/);
+    await capture('reward');
+    await page.locator('#passport-panel .close').click();
+    await page.waitForFunction(() => document.activeElement?.id === 'journey-view-passport', null, { timeout: 3500 });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test('normal journey: departing → transit → preparing → arrived, each announced once; Arrived only when Jezero is interactive', async () => {
   const { page, context, errors } = await open('lang=en');
   try {
@@ -99,7 +137,8 @@ test('normal journey: departing → transit → preparing → arrived, each anno
     const sizes = await page.evaluate(() => ['#journey-arrival h2', '#journey-arrival .journey-planet', '#journey-arrival .journey-arrived'].map((q) => parseFloat(getComputedStyle(document.querySelector(q)).fontSize)));
     assert.ok(sizes[0] > sizes[1] && sizes[0] > sizes[2], `heading leads ${sizes}`);
     assert.equal(await page.locator('#journey-arrival .journey-arrived').textContent(), '✓ Arrived');
-    assert.equal(await page.locator('#journey-arrival button:visible').count(), 2);
+    assert.equal(await page.locator('#journey-arrival button:visible').count(), 3);
+    assert.equal(await page.locator('#journey-view-passport').isVisible(), true);
     assert.equal(await page.locator('#journey-explore').textContent(), 'Explore Jezero Dome');
     assert.equal(await page.locator('#base-panel .horizon').isVisible(), false, 'Explore already opens the horizon');
     assert.equal(await page.locator('#base-panel').isVisible(), false);

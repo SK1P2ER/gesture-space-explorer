@@ -98,7 +98,7 @@ body[data-journey='arrived'] #base-panel .base-tabs { margin: 12px 0; }
 }
 /* With browser controls visible, a short phone can have room for just one row.
    Lead with the actions and let the trip details scroll underneath. */
-@media (orientation: landscape) and (max-height: 270px) {
+@media (orientation: landscape) and (max-height: 310px) {
   body.local-spaceport-view[data-journey-layout='land'] #journey-arrival > button { order: -1; }
   /* Break after the actions, then fit badge, place and planet on one line before
      the scrollable trip recap. Keep the previous wrapping on narrower phones. */
@@ -241,6 +241,55 @@ body.clean-view :is(#journey-status, #journey-arrival) { display: none !importan
 /* Compact screens already switch between the sheet handle and arrival.
    On desktop the side card replaces the panel until the user opens it. */
 #journey-open-base { display: none; }
+#journey-arrival[inert] { visibility: hidden; }
+#journey-arrival .journey-debrief {
+  flex: 0 0 100%;
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 10px 0 2px;
+  border-top: 1px dashed #79eff769;
+  font-size: .8rem;
+  line-height: 1.55;
+  color: #94fbd4;
+  overflow-wrap: anywhere;
+}
+#journey-arrival .journey-debrief strong { color: var(--sl-cyan, #79eff7); }
+#journey-arrival .journey-debrief > strong + span { color: #d2e3f2; }
+#journey-arrival #journey-view-passport:not([hidden]) {
+  border-color: #94fbd477;
+  color: #b6ffe2;
+  margin-inline: 0;
+  white-space: normal;
+  max-width: 100%;
+}
+#journey-arrival #journey-view-passport:not([hidden]):has(+ [hidden]) { width: 100%; text-align: center; }
+/* On phones the route code shares the planet line. Keep the two touch targets
+   side by side so the landing scene and sheet handle remain visible. */
+@media (max-width: 640px), (orientation: landscape) and (max-height: 500px) {
+  #journey-arrival[data-outbound]:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    column-gap: 6px;
+  }
+  #journey-arrival[data-outbound] :is(.journey-arrived, h2, #journey-plan-moon-return) { grid-column: 1 / -1; }
+  #journey-arrival[data-outbound] .journey-debrief {
+    grid-column: 2; grid-row: 3; justify-self: end; margin: 2px 0 0; padding: 0;
+    border: 0; font-size: .8rem;
+  }
+  #journey-arrival[data-outbound] .journey-debrief span { display: none; }
+  #journey-arrival[data-outbound] .journey-planet { grid-column: 1; grid-row: 3; }
+  #journey-arrival[data-outbound] .journey-explore { grid-column: 1; grid-row: 4; padding-inline: 7px; }
+  #journey-arrival[data-outbound] #journey-view-passport:not([hidden]) {
+    grid-column: 2; grid-row: 4; margin: 0; font-size: 0; padding: 0; min-width: 44px;
+  }
+  #journey-arrival[data-outbound] #journey-view-passport::before { content: '🛂'; font-size: 1.2rem; }
+}
+@media (max-height: 500px) {
+  #journey-arrival .journey-debrief { margin-top: 5px; padding-top: 5px; gap: 0; font-size: .74rem; }
+  /* Keep the action row first on short returns; the full debrief scrolls with the existing recap. */
+  body.local-spaceport-view #journey-arrival .journey-debrief { order: 1; }
+}
 @media (min-width: 641px) and (min-height: 501px) {
   body:has(#journey-arrival:not([hidden])) #base-panel { display: none; }
   #journey-arrival #journey-open-base { display: block; width: 100%; margin-inline: 0; text-align: center; }

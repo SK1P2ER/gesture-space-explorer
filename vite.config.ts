@@ -50,6 +50,7 @@ export default defineConfig(async () => ({
     ],
   },
   build: {
+    rollupOptions: { input: { index: root + 'index.html', dashboard: root + 'dashboard.html' } },
     chunkSizeWarningLimit: 700, // three.js alone is ~550 kB
   },
   test: {

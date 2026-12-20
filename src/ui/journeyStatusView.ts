@@ -1,6 +1,8 @@
 import type { Lang } from '../data/bodies';
 import { BODIES } from '../data/bodies';
 import { BASES } from '../data/bases';
+import { flightNumber } from '../app/flightLink';
+import { dateLabel } from './timeFormat';
 import { JOURNEY_ROUTE, type JourneyPhase, type JourneyRoute } from '../app/journeyStatus';
 import { t, tf } from './i18n';
 import type { JezeroTripSummary } from '../app/jezeroTrip';
@@ -10,6 +12,8 @@ import { renderLunarTrip } from './lunarTripView';
 import './journeyStatus.css';
 
 interface ArrivalDetails {
+  stampedAt?: number | undefined;
+  passportOpen?: boolean;
   jezero?: JezeroTripSummary | null;
   moon?: LunarTripSummary | null;
   arrivalCovered?: boolean;
@@ -55,6 +59,14 @@ export class JourneyStatusView {
   readonly retry = document.createElement('button');
   readonly card = document.createElement('section');
   readonly openBase = document.createElement('button');
+  private readonly debrief = document.createElement('div');
+  private readonly flight = document.createElement('strong');
+  private readonly flightTitle = document.createElement('span');
+  private readonly completedRoute = document.createElement('span');
+  private readonly stamp = document.createElement('span');
+  private stampedAt: number | undefined;
+  private passportOpen = false;
+  private passportFromCard = false;
   private readonly cardStatus = document.createElement('p');
   private readonly cardHeading = document.createElement('h2');
   private readonly cardPlanet = document.createElement('p');
@@ -96,14 +108,20 @@ export class JourneyStatusView {
     this.recap.id = 'journey-recap';
     this.passport.type = 'button'; this.passport.id = 'journey-view-passport'; this.passport.className = 'chip';
     this.postcard.type = 'button'; this.postcard.id = 'journey-open-postcard'; this.postcard.className = 'chip';
-    this.passport.addEventListener('click', () => this.onPassport?.());
+    this.debrief.className = 'journey-debrief';
+    this.debrief.append(this.flight, this.completedRoute, this.stamp);
+    this.passport.setAttribute('aria-controls', 'passport-panel');
+    this.passport.addEventListener('click', () => {
+      this.passportFromCard = true;
+      this.onPassport?.();
+    });
     this.postcard.addEventListener('click', () => this.onPostcard?.());
     this.openBase.type = 'button';
     this.openBase.id = 'journey-open-base';
     this.openBase.className = 'chip';
     this.openBase.setAttribute('aria-controls', 'base-panel');
     this.openBase.addEventListener('click', () => onBase?.());
-    this.card.append(this.cardStatus, this.cardHeading, this.cardPlanet, this.explore, this.planMoonReturn, this.recap, this.passport, this.postcard, this.openBase);
+    this.card.append(this.cardStatus, this.cardHeading, this.cardPlanet, this.explore, this.planMoonReturn, this.debrief, this.recap, this.passport, this.postcard, this.openBase);
     this.live.id = 'journey-live'; this.live.className = 'journey-sr'; this.live.setAttribute('role', 'status'); this.live.setAttribute('aria-live', 'polite');
     document.body.append(this.pill, this.card, this.live);
     if (typeof ResizeObserver !== 'undefined') {
@@ -136,7 +154,7 @@ export class JourneyStatusView {
    * @param focusFree may the arrival take focus (no dialog, menu or panel open)?
    */
   render(phase: JourneyPhase | null, lang: Lang, host: HTMLElement | null, focusFree: boolean, now = performance.now(),
-    activeRoute: JourneyRoute = JOURNEY_ROUTE, { jezero = null, moon = null, arrivalCovered = false, canPlanMoonReturn = false }: ArrivalDetails = {}) {
+    activeRoute: JourneyRoute = JOURNEY_ROUTE, { jezero = null, moon = null, arrivalCovered = false, canPlanMoonReturn = false, stampedAt, passportOpen = false }: ArrivalDetails = {}) {
     const pillHost = host ?? document.body;
     if (this.pill.parentElement !== pillHost) {
       pillHost.append(this.pill);
@@ -144,8 +162,16 @@ export class JourneyStatusView {
     }
     const summary = jezero ?? moon;
     const changed = phase !== this.shown || lang !== this.lang || activeRoute !== this.route || canPlanMoonReturn !== this.moonReturnAvailable || summary !== this.summary || arrivalCovered !== this.arrivalCovered;
-    if (!changed) { if (now - this.placedAt > 200) this.place(now); return; }
+    if (!changed && this.stampedAt === stampedAt && this.passportOpen === passportOpen) {
+      if (now - this.placedAt > 200) this.place(now);
+      return;
+    }
     const phaseChanged = phase !== this.shown || activeRoute !== this.route;
+    if (phaseChanged) this.passportFromCard = false;
+    const opened = !this.passportOpen && passportOpen && this.passportFromCard;
+    const restore = this.passportOpen && !passportOpen && this.passportFromCard;
+    this.passportOpen = passportOpen;
+    this.stampedAt = stampedAt;
     this.shown = phase; this.lang = lang; this.route = activeRoute; this.summary = summary; this.arrivalCovered = arrivalCovered;
     if (phaseChanged) this.shownAt = now;
     document.body.classList.toggle('journey-on', phase !== null);
@@ -169,6 +195,18 @@ export class JourneyStatusView {
     this.openBase.textContent = { en: 'Open base controls', my: 'စခန်း ခလုတ်များ ဖွင့်ရန်', ja: '基地メニューを開く' }[lang];
     this.cardHeading.textContent = baseName(to, lang);
     this.cardPlanet.textContent = bodyName(to, lang);
+    if (arrived) {
+      const title = { en: 'Mission debrief', ja: '飛行記録', my: 'ခရီးစဉ်မှတ်တမ်း' }[lang];
+      this.flight.textContent = flightNumber(activeRoute.from, to);
+      this.flightTitle.textContent = ` · ${title}`;
+      this.flight.append(this.flightTitle);
+      this.completedRoute.textContent = journeyRoute(lang, activeRoute);
+      this.stamp.hidden = stampedAt === undefined;
+      this.stamp.textContent = stampedAt === undefined ? '' :
+        `✓ ${{ en: 'Passport stamp', ja: '訪問スタンプ', my: 'ပတ်စ်ပို့တံဆိပ်' }[lang]} · ${dateLabel(stampedAt, Infinity, lang)}`;
+      this.debrief.title = journeyRoute(lang, activeRoute);
+      this.card.toggleAttribute('data-outbound', activeRoute.from === 'cape');
+    }
     this.explore.textContent = tf('journey.explore', lang, { name: to === 'cape' ? DEPARTURE_PLACE[lang] : baseName(to, lang) });
     if (jezero) renderJezeroTrip(this.recap, jezero, lang);
     else if (moon) renderLunarTrip(this.recap, moon, lang);
@@ -177,12 +215,26 @@ export class JourneyStatusView {
     this.planMoonReturn.textContent = t('journey.moonSkipDeck', lang);
     if (canPlanMoonReturn) this.explore.textContent = t('journey.exploreMoon', lang);
     this.recap.hidden = !summary;
-    this.passport.hidden = !summary || !this.onPassport;
+    this.passport.hidden = (!summary && stampedAt === undefined) || !this.onPassport;
     this.postcard.hidden = !jezero || !this.onPostcard;
     this.passport.textContent = t('journey.viewPassport', lang);
+    this.passport.title = t('journey.viewPassport', lang);
+    this.passport.setAttribute('aria-label', this.passport.title);
     this.postcard.textContent = t('postcard.action', lang);
     const wasHidden = this.card.hidden;
     this.card.hidden = !arrived || arrivalCovered;
+    // Keep the card's slot while Passport is open so the underlying base panel stays folded.
+    this.card.inert = passportOpen;
+    if (opened && !summary) requestAnimationFrame(() => {
+      if (!this.passportFromCard || !this.passportOpen) return;
+      const panel = document.querySelector('#passport-panel:not([hidden])');
+      panel?.querySelector<HTMLElement>('.close')?.focus({ preventScroll: true });
+      panel?.querySelector(`.stamp[data-base="${to}"]`)?.scrollIntoView({ block: 'nearest' });
+    });
+    if (restore) {
+      this.passportFromCard = false;
+      if (!this.card.hidden && focusFree) this.passport.focus({ preventScroll: true });
+    }
     if (phaseChanged) this.live.textContent = text; // once per phase change; a language change re-labels silently
     // Try again hides itself and leaves focus on the status; a new failure puts it back on Try again.
     if (phaseChanged && phase === 'failed' && focusFree && (document.activeElement === this.pill || document.activeElement === document.body)) this.retry.focus();

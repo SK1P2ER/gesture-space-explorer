@@ -10,6 +10,7 @@
 // loaded (the app's usual loading path is asked for it) a body-coloured, banded globe stands in; after a failed load
 // the app's own procedural texture is used. Off the view axis each sphere is squeezed by cos θ so it stays round.
 import * as THREE from 'three';
+import { flightNumber } from '../app/flightLink';
 import { baseById } from '../data/bases';
 import { BODIES, type Lang } from '../data/bodies';
 import type { BodyNode } from '../planets/planet';
@@ -150,7 +151,10 @@ export class DestinationPickerView {
   private readonly step = document.createElement('span');
   private readonly selLabel = document.createElement('p');
   /** Screen 3's state: the one live status, announced once when the screen opens. */
-  private readonly chip = document.createElement('p');
+  private readonly pass = document.createElement('div');
+  private readonly passTitle = document.createElement('span');
+  private readonly passFlight = document.createElement('strong');
+  private readonly chip = document.createElement('span');
   /** Screen 3's greeting: plain text, read in order, never announced. */
   private readonly led = document.createElement('p');
   private readonly route = document.createElement('p');
@@ -276,6 +280,9 @@ export class DestinationPickerView {
     this.step.className = 'picker-step';
     this.top.append(this.back, this.step);
     this.selLabel.className = 'picker-sel-label';
+    this.pass.className = 'picker-pass';
+    this.passFlight.className = 'picker-flight';
+    this.pass.append(this.passTitle, this.passFlight, this.chip);
     this.chip.className = 'picker-confirmed';
     this.chip.setAttribute('role', 'status');
     this.led.className = 'picker-led';
@@ -372,7 +379,7 @@ export class DestinationPickerView {
     this.marker.addEventListener('click', () => { actions.inspect(); this.inspect.focus({ preventScroll: true }); });
     this.root.append(this.dockSurface, this.marker);
     this.row.append(this.detailsBtn, this.toggle);
-    this.card.append(this.sheetToggle, this.top, this.chip, this.led, this.selLabel, this.cardName, this.info, this.route, this.cardState, this.inspect, this.plan, this.confirm, this.row, this.list, this.hint, this.sheet);
+    this.card.append(this.sheetToggle, this.top, this.pass, this.led, this.selLabel, this.cardName, this.info, this.route, this.cardState, this.inspect, this.plan, this.confirm, this.row, this.list, this.hint, this.sheet);
     this.root.append(this.card);
     this.studioTitle.className = 'picker-studio-title';
     this.studioTitle.hidden = true;
@@ -656,9 +663,14 @@ export class DestinationPickerView {
     this.top.hidden = this.back.hidden && !stepText;
     this.selLabel.hidden = true; // screen 2's info block names the choice
     this.setText(this.selLabel, w.selectedLabel);
-    this.chip.hidden = this.route.hidden = !confirmScreen;
+    this.pass.hidden = this.route.hidden = !confirmScreen;
     this.led.hidden = !confirmScreen || !!f.dock;
     if (confirmScreen) {
+      const flight = f.currentBase && f.confirmed ? flightNumber(f.currentBase, f.confirmed) : '';
+      this.setText(this.passTitle, f.lang === 'my' ? 'ခရီးသည်လက်မှတ်' : f.lang === 'ja' ? '搭乗券' : 'BOARDING PASS');
+      this.setText(this.passFlight, flight);
+      // Short landscape and slim dock reserve the entire header for the gesture hint.
+      if (this.confirm.dataset.flight !== flight) this.confirm.dataset.flight = flight;
       this.setText(this.led, w.led);
       this.renderRouteLeg(this.routeLegs[0], w.from, f.currentBase, f.lang);
       this.renderRouteLeg(this.routeLegs[1], w.to, f.confirmed, f.lang);

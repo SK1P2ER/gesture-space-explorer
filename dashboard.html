@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>SPACE LINE · Departures</title>
+  <script type="module" src="/src/dashboard.ts"></script>
+</head>
+<body>
+  <main>
+    <nav>
+      <div class="brand"><svg aria-hidden="true" viewBox="0 0 55 40"><circle cx="27" cy="20" r="15" stroke="currentColor" stroke-width="2" fill="none"/><path d="M3 30 50 7 24 30l4-10Z" fill="currentColor"/><path d="M10 36 40 18 26 32Z" fill="white"/></svg>SPACE<span>LINE</span></div>
+      <div class="languages">
+        <a lang="en" href="?lang=en">EN</a>
+        <a lang="ja" href="?lang=ja">日本語</a>
+        <a lang="my" href="?lang=my">မြန်မာ</a>
+      </div>
+    </nav>
+    <header>
+      <div class="planet earth" aria-hidden="true"></div>
+      <h1></h1>
+      <p></p>
+    </header>
+    <ul></ul>
+    <footer><span>Planet textures · Solar System Scope · CC BY 4.0 · cropped &amp; shaded</span>
+      <a href="/textures/LICENSE.txt">Credits</a>
+    </footer>
+  </main>
+  <template>
+    <li>
+      <span class="number"></span>
+      <div class="station"><strong></strong><small></small></div>
+      <span aria-hidden="true" class="track"></span>
+      <div class="station"><strong></strong><small></small></div>
+      <div class="actions">
+        <a></a>
+        <button type="button"></button>
+      </div>
+      <input hidden readonly type="url">
+    </li>
+  </template>
+</body>
+</html>

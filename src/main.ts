@@ -50,7 +50,8 @@ import { ScenePipeline } from './scene/postprocessing';
 import { SolarSystem } from './scene/solarSystem';
 import { MAX_TIME, MIN_TIME, SimClock } from './sim/clock';
 import { linkSearch, parseDeepLink } from './app/deepLink';
-import { afterStartFresh, startPlan, type StartFacts } from './app/startPlan';
+import { afterStartFresh, idleAtCape, startPlan, type StartFacts } from './app/startPlan';
+import { readFlight } from './app/flightLink';
 import { CreditsDialog } from './ui/credits';
 import { DebugOverlay } from './ui/debugOverlay';
 import { GestureHud } from './ui/gestureHud';
@@ -298,9 +299,7 @@ const journeyView = new JourneyStatusView(() => {
   if (journeyTracker.phase !== 'arrived') return;
   const trip = journeyTracker.route === RETURN_ROUTE ? mission.lastJezeroTrip :
     journeyTracker.route === MOON_RETURN_ROUTE ? mission.lastLunarTrip : null;
-  if (!trip) return;
-  journeyTracker.end();
-  passportPanel.showJourney(trip.id);
+  if (trip) passportPanel.showJourney(trip.id);
   bus.emit({ type: 'togglePassport', open: true });
 }, () => {
   if (journeyTracker.phase === 'arrived' && journeyTracker.route === RETURN_ROUTE && mission.lastJezeroTrip) {
@@ -382,6 +381,8 @@ function updateJourney(now: number) {
     jezero: phase === 'arrived' && route === RETURN_ROUTE ? mission.lastJezeroTrip : null,
     moon: phase === 'arrived' && route === MOON_RETURN_ROUTE ? mission.lastLunarTrip : null,
     arrivalCovered: pickerFlow.owns() || basePanel.expandedSheet,
+    stampedAt: route ? state.passport[route.to] : undefined,
+    passportOpen: state.passportOpen,
     canPlanMoonReturn: phase === 'arrived' && route === MOON_ROUTE && mission.guidedLunarJourney && canPlanJourney(MOON_RETURN_ROUTE),
   });
 }
@@ -935,6 +936,7 @@ const link = parseDeepLink(location.search, {
   range: [MIN_TIME, MAX_TIME],
 });
 if (link.lang) state.lang = link.lang;
+const boardRoute: JourneyRoute | undefined = !shellCode && !guided?.session.active ? readFlight(location.search, link.base) : undefined;
 const savedMission=readCheckpoint(storage);
 // Older station saves kept the surface view in the URL only.
 if (savedMission?.phase === 'base' && savedMission.baseId === link.base && isOuterStation(link.base) && link.view === 'horizon') {
@@ -953,8 +955,9 @@ const startFacts: StartFacts = {
   saved: shellCode ? null : savedMission,
   link,
 };
-const startsWith = startPlan(startFacts);
-let checkpointPending=startsWith==='offer';
+// A flight never silently replaces an unfinished mission.
+const startsWith = boardRoute ? (savedMission && !idleAtCape(savedMission) ? 'offer' : 'link') : startPlan(startFacts);
+let checkpointPending: boolean = startsWith === 'offer';
 let startOnGround = startsWith === 'ground';
 let resumeOffer:ResumeMission|null=null;
 let checkpointAt=0;
@@ -977,7 +980,7 @@ if(checkpointPending&&savedMission) {
         journeyTracker.restoreApproach(MOON_ROUTE.from, MOON_ROUTE.to);
       }
     }
-    else {writeCheckpoint(storage,null);guided?.discard();const next=afterStartFresh(startFacts);startOnGround=next==='ground';pendingLink=next==='link';}
+    else {writeCheckpoint(storage,null);guided?.discard();const next=boardRoute ? 'link' : afterStartFresh(startFacts);startOnGround=next==='ground';pendingLink=next==='link';}
     saveCheckpoint();
   });
   // Until the offer is answered, nothing may start a different journey: checkpoints are not saved meanwhile,
@@ -1024,7 +1027,7 @@ if (link.time !== undefined) {
   clock.paused = true; // a shared moment stays put until Space or the time bar
 }
 /** The body, base and view need the planets where the date puts them: applied on the first frame. */
-let pendingLink = link.body !== undefined && !(checkpointPending && (
+let pendingLink = link.body !== undefined && !(boardRoute && checkpointPending) && !(checkpointPending && (
   savedMission?.phase !== 'base' || savedMission.lastLandmarkId !== undefined || savedMission.lunarExplore || savedMission.outpostExplore
 ));
 function applyLink() {
@@ -1032,6 +1035,11 @@ function applyLink() {
   if (link.base) bus.emit({ type: 'enterBase', baseId: link.base });
   if(link.base==='cape'&&new URLSearchParams(location.search).get('site')==='ground')localSpaceport.enter();
   if (link.view === 'horizon') bus.emit({ type: 'toggleHorizon' });
+  if (boardRoute) {
+    const entry = boardRoute === JOURNEY_ROUTE ? planJezero : boardRoute === MOON_ROUTE ? planMoon
+      : boardRoute === RETURN_ROUTE ? returnJourneyButton : moonReturn;
+    void pickerFlow.planJourney(boardRoute, entry, { guidedMoon: false });
+  }
 }
 /** Free mode's start on Earth (startPlan 'ground'): Earth in view, its base, then the Tanegashima ground view. */
 function startOnTheGround() {
@@ -1051,6 +1059,7 @@ function followAddress() {
   if (key === addressKey) return;
   addressKey = key;
   const query=new URLSearchParams(linkSearch(location.search, view, keepDate));
+  query.delete('flight');
   if(ground)query.set('site','ground');else query.delete('site');
   const search=`?${query}`; // never empty: it names the language
   if (search !== location.search) history.replaceState(history.state, '', `${location.pathname}${search}${location.hash}`);
