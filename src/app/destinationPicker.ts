@@ -8,19 +8,21 @@
 import { BASES } from '../data/bases';
 import type { Pose, Vec2 } from '../gestures/perception';
 import type { Intent } from '../intents';
+import { AtlasMotion } from './atlasMotion';
 import { HoldConfirm } from './guidedSession';
 
 // Unlike the skeleton, the cursor must stay completely still at rest.
 // A small correction needs two samples in the same direction. A sweep
 // bypasses the filter immediately. Distances are fractions of the viewport.
-function cursorGain(dx: number, dy: number, lastX: number, lastY: number, dt: number, compact: boolean) {
+function cursorGain(dx: number, dy: number, lastX: number, lastY: number, dt: number, compact: boolean, tracking: boolean) {
   const distance = Math.hypot(dx, dy);
-  if (distance <= .0105) return 0;
   if (distance >= (compact ? .028 : .04)) return 1;
+  const fine = tracking ? 1 - Math.exp(-dt / 38) : 0;
+  if (distance <= .0105) return fine;
   const along = (dx * lastX + dy * lastY) / distance;
-  if (along <= .01) return 0;
+  if (along <= .01) return fine;
   const motion = Math.min(1, (Math.min(distance, along) - .01) / .03);
-  return 1 - (1 - motion) * Math.exp(-dt / 65);
+  return Math.max(fine, 1 - (1 - motion) * Math.exp(-dt / 65));
 }
 
 export const PICKER = {
@@ -222,6 +224,9 @@ export class DestinationPicker {
   private pointerSample: { position: Vec2; raw: Vec2; t: number } | null = null;
   private readonly hold = new HoldConfirm();
   private scannedId: string | null = null;
+  private readonly motion = new AtlasMotion();
+  private magnet: PickerTarget | null = null;
+  private closing = false;
   private lockedCenter: Vec2 | null = null;
   private lastSeen = 0;
   private fistMs = 0;
@@ -258,11 +263,30 @@ export class DestinationPicker {
     return { x: sample.position.x / width, y: sample.position.y / height };
   }
 
+  /** Called on every display frame, independently of the detector cadence. */
+  displayCursor(now: number, width: number, height: number, reduced: boolean) {
+    const point = this.cursorAt(now, width, height);
+    if (!point || this.lastSeen !== this.lastT) return this.motion.frame(now, point, 'lost', reduced);
+    if (this.lockedCenter) return this.motion.frame(now, point, this.closing ? 'fist' : 'locked', reduced);
+    const target = this.magnet;
+    if (!target || this.outside) return this.motion.frame(now, point, 'idle', reduced);
+    // Draw towards the hovered centre as dwell builds. Never feed that
+    // attraction back into the physical fingertip or neighbouring hit tests.
+    const dx = target.x / width - point.x;
+    const dy = target.y / height - point.y;
+    const proximity = Math.max(0, 1 - Math.hypot(dx * width, dy * height) / PICKER.stickyPx(target.r));
+    const p = this.focusProgress;
+    const pull = .22 * proximity + (.9 - .22 * proximity) * p * p * (3 - 2 * p);
+    return this.motion.frame(now, { x: point.x + dx * pull, y: point.y + dy * pull },
+      p > 0 ? 'scanning' : 'near', reduced);
+  }
+
   /**
    * The destination flow changed screen: the focus restarts, and a 👍 held across the change owes a release before it
    * can complete the next screen's action. Not tied to any animation or timer: a tap or reduced motion change nothing.
    */
   screenChanged(observedRelease = false) {
+    this.motion.reset();
     this.clearTerminal();
     this.clearFocus();
     this.pointerSample = null;
@@ -272,18 +296,19 @@ export class DestinationPicker {
   }
 
   /** Forget everything, including a 👍 still owed a release (a new page state that owes nothing). */
-  reset() { this.clearTerminal(); this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.reset(); this.lastSelected = undefined; this.lastHandThumb = false; }
+  reset() { this.motion.reset(); this.clearTerminal(); this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.reset(); this.lastSelected = undefined; this.lastHandThumb = false; }
   /**
    * Not the picker's turn now (a launch it confirmed, another mode, a pending offer): no focus, no progress. A 👍 that
    * already confirmed stays owed a release, so coming back while it is still held confirms nothing.
    */
-  standDown() { this.clearTerminal(); this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.interrupt(); this.thumbSeen = false; }
+  standDown() { this.motion.reset(); this.clearTerminal(); this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.interrupt(); this.thumbSeen = false; }
   /** The camera stopped or the hand was lost for good: progress is cancelled; a 👍 still owed a release stays owed. */
   trackingLost() { this.standDown(); }
 
   /** A change of viewport invalidates screen-space pointing. The thumb hold uses no coordinates. */
   setViewport(width: number, height: number) {
     if (width === this.viewportWidth && height === this.viewportHeight) return;
+    this.motion.reset();
     this.viewportWidth = width;
     this.viewportHeight = height;
     this.clearTerminal();
@@ -291,18 +316,21 @@ export class DestinationPicker {
     this.clearFocus();
   }
 
-  private clearFocus() { this.hover = null; this.focusMs = 0; this.lostMs = 0; this.outsideMs = 0; this.outside = false; this.fired = false; }
+  private clearFocus() { this.magnet = null; this.hover = null; this.focusMs = 0; this.lostMs = 0; this.outsideMs = 0; this.outside = false; this.fired = false; }
   /**
    * Another destination is selected. If the last hand seen showed 👍, that 👍 may still be up and was for the previous
    * one: it owes a release that must be seen (the hand without 👍; no hand seen is not one), then a full hold.
    */
   private selectionChanged() { this.hold.interrupt(); if (this.lastHandThumb) this.hold.requireObservedRelease(); }
 
+  private advancingSteps = 0;
+
   private observePointer(i: PickerInput, atlas = false): Vec2 | null {
     const previous = this.pointerSample;
     const recent = previous && i.t >= previous.t && i.t - previous.t <= PICKER.pointerGraceMs;
     const pointing = i.pose === 'point' && !!i.pointer;
     const tip = pointing ? i.pointer : atlas ? i.previewPoint : undefined;
+    if (!recent || !atlas || !pointing || !i.hand) this.advancingSteps = 0;
     if (!i.hand || (atlas && i.pose === 'point' && !pointing && recent)) {
       if (!recent) this.pointerSample = null;
       return null;
@@ -318,12 +346,22 @@ export class DestinationPicker {
       const dx = raw.x - previous.position.x;
       const dy = raw.y - previous.position.y;
       const distance = Math.hypot(dx, dy);
-      // On narrow screens even a short move can cross to another planet.
-      const blend = atlas
-        ? cursorGain(dx / this.viewportWidth, dy / this.viewportHeight,
-            (previous.raw.x - previous.position.x) / this.viewportWidth,
-            (previous.raw.y - previous.position.y) / this.viewportHeight, i.t - previous.t, this.viewportWidth < 600)
-        : Math.max(0, Math.min(1, (distance - PICKER.pointerDeadZonePx) / (PICKER.pointerDirectPx - PICKER.pointerDeadZonePx)));
+      let blend: number;
+      if (atlas) {
+        const x = dx / this.viewportWidth, y = dy / this.viewportHeight;
+        const lastX = (previous.raw.x - previous.position.x) / this.viewportWidth;
+        const lastY = (previous.raw.y - previous.position.y) / this.viewportHeight;
+        // Three consecutive outward steps let a slow point travel inside the
+        // rest dead zone. A reversal or sideways tremor restores the hold.
+        const sx = x - lastX, sy = y - lastY;
+        const step = Math.hypot(sx, sy);
+        const aligned = sx * lastX + sy * lastY >= .75 * step * Math.hypot(lastX, lastY);
+        this.advancingSteps = pointing && i.t > previous.t && step > .0001 && aligned ? this.advancingSteps + 1 : 0;
+        blend = cursorGain(x, y, lastX, lastY, i.t - previous.t, this.viewportWidth < 600, this.advancingSteps >= 3);
+        if (blend === 1) this.advancingSteps = 0;
+      } else {
+        blend = Math.max(0, Math.min(1, (distance - PICKER.pointerDeadZonePx) / (PICKER.pointerDirectPx - PICKER.pointerDeadZonePx)));
+      }
       position = { x: previous.position.x + dx * blend, y: previous.position.y + dy * blend };
     }
     this.pointerSample = { position, raw, t: i.t };
@@ -407,6 +445,8 @@ export class DestinationPicker {
       if (!continuous || this.lostMs > PICKER.graceMs) this.clearFocus();
     }
 
+    this.closing = !!closing;
+    this.magnet = atlasSelect && px && this.hover ? targets.find(t => t.baseId === this.hover) ?? null : null;
     if (atlasSelect && this.scanned) {
       const target = targets.find(t => t.baseId === this.scannedId);
       if (!target || (px && !this.hover)) {

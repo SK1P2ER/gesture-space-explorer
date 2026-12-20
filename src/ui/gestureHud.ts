@@ -19,6 +19,7 @@ const EXTRA_LABELS: Record<Exclude<ExtraAction, null>, Record<Lang, string>> = {
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 16;
 const FLASH_MS = 1200;
+type AtlasPointerState = 'idle' | 'moving' | 'near' | 'scanning' | 'locked' | 'fist' | 'lost';
 
 /** On-screen feedback for gestures: current action chip, pointer, progress rings, event flash. */
 export class GestureHud {
@@ -30,7 +31,7 @@ export class GestureHud {
   private flashEl = document.querySelector<HTMLElement>('#gesture-flash')!;
   private flashTimer = 0;
 
-  render(ui: EngineUi, extra: ExtraUi, lang: Lang) {
+  render(ui: EngineUi, extra: ExtraUi, lang: Lang, atlasState?: AtlasPointerState) {
     this.chip.hidden = ui.action === null && extra.action === null;
     if (ui.action) this.label.textContent = LABELS[ui.action][lang];
     else if (extra.action) this.label.textContent = EXTRA_LABELS[extra.action][lang];
@@ -41,6 +42,11 @@ export class GestureHud {
     this.holdRing.style.setProperty('--p', String(holding ? progress : 0));
 
     this.pointer.hidden = !ui.pointer;
+    const state = ui.pointer ? atlasState : undefined;
+    if (this.pointer.dataset.atlasState !== state) {
+      if (state) this.pointer.dataset.atlasState = state;
+      else delete this.pointer.dataset.atlasState;
+    }
     if (ui.pointer) {
       this.pointer.style.transform = `translate(${ui.pointer.x * innerWidth}px, ${ui.pointer.y * innerHeight}px)`;
       this.pointer.classList.toggle('hover', ui.hoverId !== null);

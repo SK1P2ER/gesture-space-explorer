@@ -93,11 +93,13 @@ async function gestureRoundTrip(page) {
   await page.locator('#pointer').waitFor();
   assert.equal(await page.evaluate(() => window.__app.picker.logic.hover), null);
   assert.equal(await page.evaluate(() => window.__app.flow.preview), 'jezero');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await feed('palm', [{x:.81, y:.27}]);
   await page.waitForFunction(() => {
     const rect = document.querySelector('#pointer svg').getBoundingClientRect();
-    return Math.abs(rect.x + 20 - innerWidth * .81) < 2 && Math.abs(rect.y + 20 - innerHeight * .27) < 2;
+    return Math.abs(rect.x + rect.width/2 - innerWidth * .81) < 2 && Math.abs(rect.y + rect.height/2 - innerHeight * .27) < 2;
   });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   // A stale smoothed engine cursor must not delay a fresh observed fingertip.
   await page.evaluate(({ pointer, time }) => {
     const app = window.__app;
@@ -120,14 +122,17 @@ async function gestureRoundTrip(page) {
   assert.deepEqual(await halo(), ['2px', '1', 'none']);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   assert.deepEqual(await halo(), ['2px', '1', 'sl-scan-pulse']);
-  const checkLock = () => page.waitForFunction(({x,y}) => {
-    const box = document.querySelector('#pointer svg').getBoundingClientRect();
-    return Math.abs(box.x + 20 - innerWidth*x) < 2 && Math.abs(box.y + 20 - innerHeight*y) < 2;
-  }, pointer, {timeout: 5000});
-  await checkLock();
+  const checkLock = async state => {
+    await page.locator('#pointer[data-atlas-state="' + state + '"]').waitFor({timeout:5000});
+    await page.waitForFunction(({x,y}) => {
+      const box = document.querySelector('#pointer svg').getBoundingClientRect();
+      return Math.abs(box.x + box.width/2 - innerWidth*x) < 2 && Math.abs(box.y + box.height/2 - innerHeight*y) < 2;
+    }, pointer, {timeout: 5000});
+  };
+  await checkLock('locked');
   const other = { x: .49, y: .45 };
   await feed('fist', Array(5).fill(other));
-  await checkLock();
+  await checkLock('fist');
   assert.equal(await page.evaluate(() => window.__app.flow.screen), 'select');
   await feed('fist', Array(4).fill(other));
   await page.locator('.picker-card[data-screen="confirm"]').waitFor();

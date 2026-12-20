@@ -24,7 +24,7 @@ function palmMotion(a: Hand, b: Hand) {
   return Math.sqrt(sum / anchors.length);
 }
 
-export function steadySkeleton(frame: HandFrame, previous: HandFrame | null): HandFrame {
+export function steadySkeleton(frame: HandFrame, previous: HandFrame | null, progress = 1): HandFrame {
   if (!previous?.hands.length || !frame.hands.length || frame.t <= previous.t || frame.t - previous.t > 140) return frame;
   const dt = frame.t - previous.t;
   const hands = frame.hands.map(hand => {
@@ -38,9 +38,25 @@ export function steadySkeleton(frame: HandFrame, previous: HandFrame | null): Ha
     const landmarks = hand.landmarks.map(([x,y,z],i): Point3 => {
       const [ox,oy] = old.landmarks[i];
       const gain = Math.max(palmGain, followGain(Math.hypot(x-ox,y-oy),dt));
-      return [ox+(x-ox)*gain,oy+(y-oy)*gain,z];
+      // A sweep or a fast individual finger always lands on the detection tick.
+      const step = gain === 1 ? 1 : gain * progress;
+      return [ox + (x - ox) * step, oy + (y - oy) * step, z];
     });
     return {...hand, landmarks};
   });
   return {t:frame.t,hands};
+}
+
+// Start moving on detection, then spread the remaining correction over the
+// expected interval. Always filter the next detection from the settled target.
+export function skeletonTransition(frame: HandFrame, previous: HandFrame | null, start: number) {
+  const target = steadySkeleton(frame, previous);
+  if (target === frame || !previous) return { target, sample: null };
+  const duration = Math.min(48, frame.t - previous.t);
+  const sample = (now: number) => {
+    const elapsed = Math.max(0, now - start);
+    if (elapsed >= duration) return target;
+    return steadySkeleton(frame, previous, 0.4 + 0.6 * elapsed / duration);
+  };
+  return { target, sample };
 }

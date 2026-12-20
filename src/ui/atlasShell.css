@@ -4,6 +4,23 @@ body.atlas-open header.hud.top, body.atlas-open #preview { z-index: 7; }
 body.atlas-open #pointer { z-index: 9; filter: drop-shadow(0 1px 3px #000); }
 body.atlas-open #pointer:not(.hover) .track { stroke: #9ffff4; stroke-dasharray: 5 3; }
 body.atlas-open #pointer .dot { stroke: #042434; stroke-width: 1.5; r: 5px; }
+body.atlas-open #pointer[data-atlas-state="moving"] .track { opacity: .65; }
+body.atlas-open #pointer[data-atlas-state="near"] .track { stroke: #fff; stroke-dasharray: 10 2.56; }
+body.atlas-open #pointer[data-atlas-state="scanning"] .track { stroke: #84edf066; stroke-dasharray: none; }
+body.atlas-open #pointer[data-atlas-state="scanning"] .progress { stroke: #fff; }
+body.atlas-open #pointer[data-atlas-state="locked"] .track { stroke: var(--sl-lock); stroke-dasharray: none; }
+body.atlas-open #pointer[data-atlas-state="locked"] .progress { stroke: var(--sl-lock); }
+body.atlas-open #pointer[data-atlas-state="locked"] .dot { fill: var(--sl-lock); r: 6px; }
+body.atlas-open #pointer[data-atlas-state="fist"] .track { stroke: #ffda9999; stroke-dasharray: none; }
+body.atlas-open #pointer[data-atlas-state="fist"] .progress { stroke: #ffda99; }
+body.atlas-open #pointer[data-atlas-state="fist"] .dot { fill: #ffda99; }
+body.atlas-open #pointer[data-atlas-state="lost"] svg { opacity: .18; }
+@media (prefers-reduced-motion: no-preference) {
+  body.atlas-open #pointer[data-atlas-state] svg { transform-origin: center; transition: scale 120ms ease-out, opacity 120ms linear; }
+  body.atlas-open #pointer[data-atlas-state="moving"] svg { scale: .9; }
+  body.atlas-open #pointer[data-atlas-state="near"] svg { scale: 1.08; }
+  body.atlas-open #pointer[data-atlas-state="fist"] svg { scale: .85; }
+}
 body.atlas-open header.hud.top #gesture {display:none}
 body.atlas-open footer.hud.bottom { visibility: hidden; }
 body.atlas-open #preview:not(.debug):not(.tucked) { width: min(14vw,125px); }

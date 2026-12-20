@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { steadySkeleton } from '../src/tracking/steadyHand';
+import { skeletonTransition, steadySkeleton } from '../src/tracking/steadyHand';
 import type { HandFrame } from '../src/tracking/types';
 import { DestinationPicker } from '../src/app/destinationPicker';
 
@@ -8,6 +8,29 @@ function frame(t: number, x: number): HandFrame {
 }
 
 describe('hand preview and atlas stability', () => {
+  it('moves between detections and settles by the next sample without extrapolation', () => {
+    for (const dt of [16, 33, 66]) {
+      const { target, sample } = skeletonTransition(frame(dt, .514), frame(0, .5), 100);
+      const x = (t: number) => sample!(100 + t).hands[0].landmarks[8][0];
+      expect(x(0)).toBeGreaterThan(.5);
+      expect(x(dt / 2)).toBeGreaterThan(x(0));
+      expect(x(dt / 2)).toBeLessThan(x(dt));
+      expect(sample!(100 + dt)).toBe(target);
+      expect(sample!(300)).toBe(target);
+      expect(target).toEqual(steadySkeleton(frame(dt, .514), frame(0, .5)));
+    }
+  });
+
+  it('snaps sweeps and fast fingers immediately, with no transition on loss or stale data', () => {
+    const prev = frame(0, .5);
+    const point = frame(33, .504);
+    point.hands[0].landmarks[8][0] = .55;
+    expect(skeletonTransition(point, prev, 100).sample!(100).hands[0].landmarks[8][0]).toBe(.55);
+    expect(skeletonTransition(frame(33, .7), prev, 100).sample!(100)).toEqual(frame(33, .7));
+    expect(skeletonTransition({ t: 33, hands: [] }, prev, 100).sample).toBeNull();
+    expect(skeletonTransition(frame(200, .504), prev, 100).sample).toBeNull();
+  });
+
   it('holds still through fingertip tremor and alternating spikes, but follows fine corrections and sweeps', () => {
     for (const dt of [16, 33, 66]) {
       const picker = new DestinationPicker();

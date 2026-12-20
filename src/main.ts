@@ -1321,12 +1321,16 @@ renderer.setAnimationLoop((now) => {
   overlay.onRender(now);
   debug.update();
   // Show the same stabilized point and target the picker uses to select.
-  const pickerUi = picker && pickerFlow.owns() ? { ...gestures.ui,
+  const ownsPicker = picker && pickerFlow.owns();
+  const atlasCursor = ownsPicker && picker && !picker.view.atlas.root.hidden
+    ? picker.logic.displayCursor(now, innerWidth, innerHeight, reducedMotion.matches) : null;
+  const pickerUi = ownsPicker && picker ? { ...gestures.ui,
     action: dock && (gestures.ui.action === 'rotate' || gestures.ui.action === 'zoom') ? gestures.ui.action : null,
-    pointer: picker.logic.cursorAt(now, innerWidth, innerHeight), hoverId: picker.logic.hover, progress: picker.logic.focusProgress } : null;
+    pointer: atlasCursor ? atlasCursor.pointer : picker.logic.cursorAt(now, innerWidth, innerHeight), hoverId: picker.logic.hover,
+    progress: atlasCursor?.state === 'fist' ? picker.logic.confirmProgress : picker.logic.focusProgress } : null;
   // While the launch preview owns the hand it draws its own cursor dot and ring on the target: no global pointer ring.
   const spaceportUi = spaceport.ownsHand ? { ...gestures.ui, action: null, pointer: null, progress: 0 } : null;
-  gestureHud.render(spaceportUi ?? pickerUi ?? (guided?.session.active ? {...gestures.ui,action:null,pointer:null} : gestures.ui), guided?.session.active ? {...extras.ui,action:null} : extras.ui, state.lang);
+  gestureHud.render(spaceportUi ?? pickerUi ?? (guided?.session.active ? {...gestures.ui,action:null,pointer:null} : gestures.ui), guided?.session.active ? {...extras.ui,action:null} : extras.ui, state.lang, atlasCursor?.state);
   // A preview lives only while Explore (the horizon view) is open at its base.
   sunsetPreview.sync(modes.mode === 'baseView' && !!mission.horizon, mission.base?.base.id ?? null);
   timeBar.render(clock, state.lang, state.timeBarOpen, now);
