@@ -10,6 +10,7 @@ import type { LunarTripSummary } from '../app/lunarTrip';
 import { renderJezeroTrip } from './jezeroTripView';
 import { renderLunarTrip } from './lunarTripView';
 import './journeyStatus.css';
+import './arrivalDeck.css';
 
 interface ArrivalDetails {
   stampedAt?: number | undefined;
@@ -109,6 +110,7 @@ export class JourneyStatusView {
     this.passport.type = 'button'; this.passport.id = 'journey-view-passport'; this.passport.className = 'chip';
     this.postcard.type = 'button'; this.postcard.id = 'journey-open-postcard'; this.postcard.className = 'chip';
     this.debrief.className = 'journey-debrief';
+    this.stamp.className = 'sl-stamp-receipt';
     this.debrief.append(this.flight, this.completedRoute, this.stamp);
     this.passport.setAttribute('aria-controls', 'passport-panel');
     this.passport.addEventListener('click', () => {

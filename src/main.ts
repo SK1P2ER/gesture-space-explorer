@@ -81,6 +81,8 @@ import { CleanView } from './ui/cleanView';
 import './ui/experience.css';
 import './ui/spaceLine.css';
 import { applyJourneyCamera } from './scene/journeyCamera';
+import { LandingGuidance } from './ui/landingGuidance';
+import './ui/landingDeck.css';
 import { FlightRoute } from './ui/flightRoute';
 import { flightSpeed } from './ui/flightSpeed';
 import { LaunchIgnition } from './scene/launchIgnition';
@@ -496,14 +498,19 @@ if (pickerEnabled) {
 // Every route into countdown hands input to the mission immediately, even between rendered frames.
 const ignition = new LaunchIgnition(system.scene);
 const launchExperience = new LaunchExperience();
+const landingGuide = new LandingGuidance();
+document.querySelector('#mission-hud')!.append(landingGuide.root);
 const flightRoute = new FlightRoute();
 document.body.append(flightRoute.root);
 let boardingFlight = false;
 modes.onChange((to) => {
+  const arrived = boardingFlight && to === 'baseView' && mission.dock?.state.outcome === 'landed';
   if (to === 'launch') {
     boardingFlight = pickerFlow.flow?.screen === 'confirm' && !!pickerFlow.picker?.view.usesAtlas &&
       !planetarium && !guided?.session.active;
-  } else if (to !== 'travel') boardingFlight = false;
+  } else if (to !== 'travel' && to !== 'docking') boardingFlight = false;
+  document.body.classList.toggle('sl-landing', boardingFlight && to === 'docking');
+  document.body.classList.toggle('sl-arrival', arrived);
   document.body.classList.toggle('sl-launch', boardingFlight && to === 'launch');
   document.body.classList.toggle('sl-travel', boardingFlight && to === 'travel');
   pickerFlow.launchStarted(to);
@@ -1193,6 +1200,7 @@ renderer.setAnimationLoop((now) => {
   if (flight && !reducedMotion.matches && !cinematic.active && !previewCamera?.active) {
     applyJourneyCamera(rig.camera, flight, mission.rocket);
   }
+  landingGuide.render(boardingFlight && modes.mode === 'docking' ? mission.dock : null, state.lang, state.autoLand || !!mission.dock?.auto);
   flightRoute.render(flight, state.lang);
   const age = launchExperience.render(flight, state.lang, !reducedMotion.matches && state.quality !== 'low');
   ignition.update(flight ? mission.rocket : null, age, reducedMotion.matches, state.quality === 'low');
@@ -1320,6 +1328,10 @@ renderer.setAnimationLoop((now) => {
     pipeline.render();
   }
   // With the picker flag, the vehicle marker yields to the picker's way in (the button never moves to dodge it).
+  const touchdown = boardingFlight && mission.dock?.state.outcome === 'landed' && !reducedMotion.matches;
+  const localPad = atJapan && localSpaceport.active;
+  landingGuide.touchdown(touchdown ? (localPad ? localSpaceport.vehicleObject : mission.rocket) : null,
+    localPad ? localSpaceport.camera ?? rig.camera : rig.camera);
   activeVehicle.update(localSpaceport.vehicleObject,localSpaceport.camera??rig.camera,localSpaceport.active&&!spaceport.active,state.lang,picker?.view.entryZone()??null);
   const earthMapVisible=atJapan||(modes.mode==='focus'&&BODIES[state.focus].id==='earth');
   // While the 3D picker is choosing, the Japan marker (a scene control) steps aside rather than sit among the orbs.

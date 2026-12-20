@@ -1,0 +1,80 @@
+/* Preserve JourneyStatusView's measured slot, focus targets and scroll position.
+   Keep the numbered ticket and its passport receipt on the same surface. */
+body.sl-arrival #journey-arrival {
+  --arrival-signal: #88ffcf;
+  border-color: #609eab;
+  background:
+    linear-gradient(90deg, var(--arrival-signal), var(--sl-cyan)) left top / 100% 3px no-repeat,
+    radial-gradient(ellipse at top right, #0e4657a6, transparent 65%),
+    linear-gradient(135deg, #071829fa, #060e1bfd);
+  box-shadow: inset 0 0 22px #69fdff09, 0 16px 44px #0008;
+}
+body.sl-arrival #journey-arrival .journey-arrived {
+  color: var(--arrival-signal);
+  font-weight: 700;
+}
+body.sl-arrival:not([data-journey-layout="land"]) #journey-arrival .journey-arrived:lang(en) {
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+body.sl-arrival #journey-arrival .journey-planet { color: var(--sl-cyan); }
+body.sl-arrival #journey-arrival .journey-debrief > strong {
+  color: #e7faff;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .06em;
+}
+body.sl-arrival #journey-arrival .journey-debrief strong span {
+  color: var(--sl-cyan);
+  letter-spacing: normal;
+}
+body.sl-arrival #journey-arrival .sl-stamp-receipt {
+  color: var(--arrival-signal);
+  font-weight: 600;
+}
+body.sl-arrival #journey-arrival #journey-view-passport:not([hidden]) {
+  background: #74f8cb12;
+  border-color: #88ffcf88;
+}
+body.sl-arrival #journey-arrival #journey-view-passport:is(:hover,:focus-visible) {
+  background: #74f8cb30;
+}
+
+/* The desktop receipt finishes the route rail at its destination. On narrow
+   screens the existing single-line flight number keeps both actions in reach. */
+@media (min-width: 641px) and (min-height: 501px) {
+  body.sl-arrival #journey-arrival .journey-arrived {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  body.sl-arrival #journey-arrival .journey-arrived::after {
+    content: 'SPACE LINE';
+    margin-inline-start: auto;
+    color: #b3cedd;
+    font: 600 10px/1.4 ui-monospace, monospace;
+    letter-spacing: .18em;
+    white-space: nowrap;
+  }
+  body.sl-arrival #journey-arrival .journey-debrief {
+    border-top-color: transparent;
+    background:
+      radial-gradient(circle, var(--arrival-signal) 0 3px, transparent 4px) right top / 8px 8px no-repeat,
+      radial-gradient(circle, var(--sl-cyan) 0 2px, transparent 3px) left top / 8px 8px no-repeat,
+      linear-gradient(90deg, #69faff55, var(--arrival-signal)) center 4px / calc(100% - 8px) 1px no-repeat;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body.sl-arrival #journey-arrival:not([hidden]) {
+    animation: sl-touchdown .68s ease-out;
+  }
+  body.sl-arrival #journey-arrival .sl-stamp-receipt:not([hidden]) {
+    animation: sl-receipt .42s ease-out;
+  }
+}
+@keyframes sl-touchdown {
+  from { opacity: .6; box-shadow: inset 0 0 40px #88ffcf30, 0 0 34px #88ffcf40; }
+  35% { opacity: 1; border-color: var(--arrival-signal); }
+}
+@keyframes sl-receipt {
+  from { opacity: 0; transform: translateY(3px); }
+}
