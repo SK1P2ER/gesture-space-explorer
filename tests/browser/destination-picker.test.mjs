@@ -1163,9 +1163,26 @@ test('flag on: screens 2–3 own the screen: hiding the time pill does not pause
   const { context, page, errors } = await open('/?base=jezero&lang=en&flags=picker3d', { width: 390, height: 844 });
   const shownEl = (sel) => page.evaluate((s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; }, sel);
   await page.waitForFunction(() => window.__app.picker && !document.querySelector('#picker-entry').hidden);
-  const before = { title: await shownEl('header.hud.top h1'), time: await shownEl('#timebar'), status: await shownEl('#status') };
+  const hudState = async () => ({
+    title: await shownEl('header.hud.top h1'), brand: await shownEl('header.hud.top .sl-brand'),
+    time: await shownEl('#timebar'), status: await shownEl('#status'), hand: await shownEl('#hand-control'),
+  });
+  const before = await hudState();
   await openFlow(page);
-  assert.equal(await shownEl('header.hud.top h1'), false);
+  const brand = page.locator('header.hud.top h1 .sl-brand');
+  assert.ok(await brand.isVisible(), 'the SPACE LINE mark should remain visible');
+  assert.equal((await brand.textContent()).replace(/\s/g, ''), 'SPACELINE');
+  // The accessible title can still have a 1px layout box while visually clipped.
+  for (const title of ['.title-full', '.title-short']) {
+    const hidden = await page.locator(`header.hud.top h1 ${title}`).evaluate((el) => {
+      const style = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      return !el.getClientRects().length || style.visibility === 'hidden' ||
+        (rect.width <= 1 && rect.height <= 1 && style.overflow === 'hidden' && style.clipPath === 'inset(50%)');
+    });
+    assert.ok(hidden, `${title} should not be displayed beside the mark`);
+  }
+  await page.locator('#hand-control').click({ trial: true, timeout: 5000 });
   assert.equal(await shownEl('#timebar'), false);
   assert.equal(await shownEl('#status'), true, 'the camera / hand status is gone on screen 2');
   // Time runs on while its pill is hidden.
@@ -1187,7 +1204,7 @@ test('flag on: screens 2–3 own the screen: hiding the time pill does not pause
   for (const d of dock) { assert.ok(d.w >= 44 && d.h >= 44, `dock button ${d.w}x${d.h}`); assert.ok(d.name); }
   await page.locator('#destination-picker .picker-back').click();
   await nextFrame(page);
-  assert.deepEqual({ title: await shownEl('header.hud.top h1'), time: await shownEl('#timebar'), status: await shownEl('#status') }, before);
+  assert.deepEqual(await hudState(), before);
   assert.deepEqual(errors, []);
   await context.close();
 });
