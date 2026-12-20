@@ -13,6 +13,7 @@ export interface MissionReadout {
   km: number | null;
   /** Seconds until arrival (null at a base). */
   eta: number | null;
+  speed?: { label: string; value: string };
 }
 
 export interface MapView {
@@ -48,7 +49,7 @@ export class MissionHud {
     // clearing its canvas and reading clientWidth at display rate wastes work
     // and can force layout after the other panels have updated.
     const fmt = numberFormat(lang, { maximumFractionDigits: 0 });
-    const key = JSON.stringify([r.base, Math.round(r.fuel * 100), r.km === null ? null : distanceLabel(r.km, lang), r.eta === null ? null : Math.ceil(r.eta), lang]);
+    const key = JSON.stringify([r.base, Math.round(r.fuel * 100), r.km === null ? null : distanceLabel(r.km, lang), r.eta === null ? null : Math.ceil(r.eta), r.speed?.value, lang]);
     if (key !== this.last) {
       this.last = key;
       const rows: [string, string][] = [
@@ -57,13 +58,18 @@ export class MissionHud {
       ];
       if (r.km !== null) rows.push([t('distance', lang), distanceLabel(r.km, lang)]);
       if (r.eta !== null) rows.push([t('eta', lang), `${fmt.format(Math.ceil(r.eta))} s`]);
+      if (r.speed) rows.push([r.speed.label, r.speed.value]);
       const dl = this.root.querySelector('dl')!;
-      dl.replaceChildren(...rows.flatMap(([k, v]) => {
-        const [dt, dd] = [document.createElement('dt'), document.createElement('dd')];
-        dt.textContent = k;
-        dd.textContent = v;
-        return [dt, dd];
-      }));
+      // Speed changes every frame. Keep the same nodes as the numbers tick.
+      if (dl.childElementCount !== rows.length * 2) {
+        dl.replaceChildren(...rows.flatMap(() => [document.createElement('dt'), document.createElement('dd')]));
+      }
+      rows.forEach(([label, value], index) => {
+        const dt = dl.children[index * 2];
+        const dd = dl.children[index * 2 + 1];
+        if (dt.textContent !== label) dt.textContent = label;
+        if (dd.textContent !== value) dd.textContent = value;
+      });
       const bar = this.root.querySelector<HTMLElement>('.fuel .fill')!;
       bar.style.width = `${Math.round(r.fuel * 100)}%`;
       bar.classList.toggle('low', r.fuel < 0.25);

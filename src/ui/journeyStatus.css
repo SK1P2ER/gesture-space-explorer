@@ -169,19 +169,19 @@ body.journey-on #mission-overlay:not(.horizon) { top: max(16%, calc(var(--journe
 @media (max-width: 640px) {
   body[data-journey='transit']:has(#mission-overlay.is-flight:not([hidden])) > #journey-status { display: none; }
   body[data-journey='transit'] #mission-overlay.is-flight { top: auto; }
-  body.mission-active:not(.guided-mode):has(#mission-overlay.is-flight:not([hidden])) {
+  body.mission-active:not(.guided-mode,.sl-travel):has(#mission-overlay.is-flight:not([hidden])) {
     --flight-hud-width: 150px;
     --flight-left: calc(8px + var(--sal));
     --flight-right: calc(8px + var(--sar));
   }
-  body.mission-active:not(.guided-mode):has(#mission-overlay.is-flight:not([hidden])) #mission-hud {
+  body.mission-active:not(.guided-mode,.sl-travel):has(#mission-overlay.is-flight:not([hidden])) #mission-hud {
     top: calc(8px + var(--sat)); left: var(--flight-left); width: var(--flight-hud-width);
   }
   body.mission-active:has(#mission-overlay.is-flight:not([hidden])) #gesture-flash {
     top: calc(8px + var(--sat)); bottom: auto;
   }
   /* Centre the launch notice in the free space beside the flight HUD. */
-  body.mission-active:not(.guided-mode):has(#mission-overlay.is-flight:not([hidden])) #gesture-flash {
+  body.mission-active:not(.guided-mode,.sl-travel):has(#mission-overlay.is-flight:not([hidden])) #gesture-flash {
     --notice-start: calc(var(--flight-left) + var(--flight-hud-width) + 8px);
     left: calc((100% + var(--notice-start) - var(--flight-right)) / 2);
     max-width: calc(100% - var(--notice-start) - var(--flight-right));

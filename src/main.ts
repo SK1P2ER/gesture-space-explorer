@@ -80,6 +80,9 @@ import { ChromeUi } from './ui/chrome';
 import { CleanView } from './ui/cleanView';
 import './ui/experience.css';
 import './ui/spaceLine.css';
+import { applyJourneyCamera } from './scene/journeyCamera';
+import { FlightRoute } from './ui/flightRoute';
+import { flightSpeed } from './ui/flightSpeed';
 import { LaunchIgnition } from './scene/launchIgnition';
 import { LaunchExperience } from './ui/launchExperience';
 import { MissionHud } from './ui/missionHud';
@@ -493,6 +496,8 @@ if (pickerEnabled) {
 // Every route into countdown hands input to the mission immediately, even between rendered frames.
 const ignition = new LaunchIgnition(system.scene);
 const launchExperience = new LaunchExperience();
+const flightRoute = new FlightRoute();
+document.body.append(flightRoute.root);
 let boardingFlight = false;
 modes.onChange((to) => {
   if (to === 'launch') {
@@ -500,6 +505,7 @@ modes.onChange((to) => {
       !planetarium && !guided?.session.active;
   } else if (to !== 'travel') boardingFlight = false;
   document.body.classList.toggle('sl-launch', boardingFlight && to === 'launch');
+  document.body.classList.toggle('sl-travel', boardingFlight && to === 'travel');
   pickerFlow.launchStarted(to);
 });
 const jezeroLandmarksComplete = () => nextJezeroLandmark(state.jezeroVisits) === undefined;
@@ -1184,6 +1190,10 @@ renderer.setAnimationLoop((now) => {
   const holdLanding=modes.mode==='docking'&&mission.base?.base.id==='cape'&&localSpaceport.requested&&localSpaceport.status==='loading';
   const view = mission.update(holdLanding?0:dt, rig.camera);
   const flight = boardingFlight && modes.mode === 'travel' ? mission.trip : null;
+  if (flight && !reducedMotion.matches && !cinematic.active && !previewCamera?.active) {
+    applyJourneyCamera(rig.camera, flight, mission.rocket);
+  }
+  flightRoute.render(flight, state.lang);
   const age = launchExperience.render(flight, state.lang, !reducedMotion.matches && state.quality !== 'low');
   ignition.update(flight ? mission.rocket : null, age, reducedMotion.matches, state.quality === 'low');
   if (boardingFlight && mission.presentingLaunch) document.body.classList.remove('sl-launch');
@@ -1470,6 +1480,7 @@ renderer.setAnimationLoop((now) => {
   }
   updateJourney(now);
   const readout = mission.readout();
+  if (flight && readout) readout.speed = flightSpeed(flight, state.lang);
   missionHud.render(readout, readout && miniMap(mission, modes.mode === 'travel', system), state.lang);
   if (moonPassportOrigin && (modes.mode !== 'baseView' || mission.base?.base.id !== 'tranquility' || (!mission.horizon && !pickerFlow.moonExploreBeforePicker))) {
     moonPassportOrigin = null;

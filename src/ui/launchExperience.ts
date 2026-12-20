@@ -4,9 +4,9 @@ import type { Lang } from '../data/bodies';
 import './launchExperience.css';
 
 const phases = {
-  en: ['ASCENT', 'TRANSIT'],
-  my: ['တက်နေသည်', 'ခရီးစဉ်'],
-  ja: ['上昇中', '航行中'],
+  en: ['ASCENT', 'TRANSIT', 'APPROACH'],
+  my: ['တက်နေသည်', 'ခရီးစဉ်', 'ချဉ်းကပ်နေသည်'],
+  ja: ['上昇中', '航行中', '接近中'],
 };
 
 /** Follow the existing trip clock, including the authored launch's head start.
@@ -37,7 +37,8 @@ export class LaunchExperience {
     const age = trip.elapsed - this.start;
     const body = trip.from.base.body;
     const air = atmosphereOf(body);
-    const phase = trip.elapsed / trip.seconds < 0.08 ? 0 : 1;
+    const progress = trip.elapsed / trip.seconds;
+    const phase = progress < 0.08 ? 0 : progress < 0.7 ? 1 : 2;
     const text = phases[lang][phase] + '  T+' + String(Math.floor(trip.elapsed)).padStart(2, '0') + 's';
     if (this.strip.textContent !== text) this.strip.textContent = text;
     if (this.strip.hidden) this.strip.hidden = false;
