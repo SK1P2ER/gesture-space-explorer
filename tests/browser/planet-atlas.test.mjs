@@ -146,6 +146,14 @@ for (const [width, height, lang] of [[1366, 768, 'en'], [390, 844, 'my'], [844, 
       assert.equal(await card.locator('.picker-flight').textContent(), 'SL-226');
       assert.equal(await card.locator('.sl-preflight').getAttribute('data-ready'), 'true');
       assert.equal(await card.locator('.sl-preflight [data-ok=true]').count(), 3);
+      const legs = await card.locator('.picker-route-leg').evaluateAll(rows => rows.map(row => ({
+        body: row.dataset.body, texture: getComputedStyle(row, '::before').backgroundImage,
+      })));
+      assert.deepEqual(legs.map(leg => leg.body), ['earth', 'mars']);
+      if (width !== 844) {
+        assert.match(legs[0].texture, /earth_day.jpg/);
+        assert.match(legs[1].texture, /mars.jpg/);
+      }
       const statsText = await card.locator('.sl-ticket-stats strong').allTextContents();
       assert.equal(statsText[0], 'A03');
       assert.match(statsText[1], /km$/);

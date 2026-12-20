@@ -934,9 +934,15 @@ export class DestinationPickerView {
     leg.row.hidden = false;
     const base = baseById(id);
     const planet = BODIES.find((body) => body.id === base.body)!;
-    this.setText(leg.label, `${label}: `);
+    const boarding = this.card.dataset.boarding === 'true';
+    if (boarding && leg.row.dataset.body !== planet.id) {
+      leg.row.dataset.body = planet.id;
+      leg.row.style.setProperty('--leg-map', 'url("' + import.meta.env.BASE_URL + 'textures/1k/' + planet.textures.map + '")');
+      leg.row.style.setProperty('--leg-color', '#' + planet.color.toString(16).padStart(6, '0'));
+    }
+    this.setText(leg.label, boarding ? `${label}: ${planet.name[lang]}` : `${label}: `);
     this.setText(leg.base, base.name[lang]);
-    this.setText(leg.planet, ` · ${planet.name[lang]}`);
+    this.setText(leg.planet, boarding ? '' : ` · ${planet.name[lang]}`);
   }
 
   /** Screen 2's compact info: the surface map (or a generated colour), base · body, gravity and day; and the sheet. */
