@@ -7,6 +7,7 @@ import { atlasOrbit } from './atlasOrbit';
 import { AtlasRoute } from './atlasRoute';
 import { atlasMetrics } from './atlasMetrics';
 import { enableAudio, unlockedAudio } from './photo';
+import { MissionAudio, type MissionCue } from './missionAudio';
 import { atlasCue } from './atlasSound';
 import './planetAtlas.css';
 import './atlasGlobes.css';
@@ -35,6 +36,8 @@ export class PlanetAtlas {
   private route: AtlasRoute;
   private departure?: HTMLElement;
   private soundOn = true;
+  private readonly radio = new MissionAudio();
+  private lang: PickerFrame['lang'] = 'en';
   private soundRequest = 0;
   private entered = false;
   private scanned = false;
@@ -68,6 +71,7 @@ export class PlanetAtlas {
       const request = ++this.soundRequest;
       this.soundOn = this.sound.getAttribute('aria-pressed') !== 'true';
       if (!this.soundOn) {
+        this.missionAudio(null, this.lang);
         this.syncSound();
         return;
       }
@@ -177,7 +181,12 @@ export class PlanetAtlas {
   }
 
   gestureCue(cue: 'lock' | 'back' | 'launch') {
-    if (this.entered && this.soundOn) atlasCue(cue);
+    if (cue === 'launch') this.missionAudio(3, this.lang);
+    else if (this.entered && this.soundOn) atlasCue(cue);
+  }
+
+  missionAudio(cue: MissionCue, lang: PickerFrame['lang']) {
+    this.radio.update(cue, lang, this.entered && this.soundOn);
   }
 
   update(f: PickerFrame) {
@@ -192,6 +201,7 @@ export class PlanetAtlas {
     }
     this.base = f.currentBase!;
     const lang = f.lang;
+    this.lang = lang;
     const words = copy[lang];
     const selected = this.preview ?? f.selected ?? (this.base === 'jezero' ? 'cape' : 'jezero');
     const idx = worlds.findIndex(w => this.id(w) === selected);

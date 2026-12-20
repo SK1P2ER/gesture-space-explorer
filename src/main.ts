@@ -80,6 +80,8 @@ import { ChromeUi } from './ui/chrome';
 import { CleanView } from './ui/cleanView';
 import './ui/experience.css';
 import './ui/spaceLine.css';
+import { LaunchIgnition } from './scene/launchIgnition';
+import { LaunchExperience } from './ui/launchExperience';
 import { MissionHud } from './ui/missionHud';
 import { PassportPanel, type PassportMoonShortcut } from './ui/passportPanel';
 import { JezeroPostcard } from './ui/jezeroPostcard';
@@ -489,7 +491,17 @@ if (pickerEnabled) {
   void pickerFlow.load().catch(console.error);
 }
 // Every route into countdown hands input to the mission immediately, even between rendered frames.
-modes.onChange((to) => pickerFlow.launchStarted(to));
+const ignition = new LaunchIgnition(system.scene);
+const launchExperience = new LaunchExperience();
+let boardingFlight = false;
+modes.onChange((to) => {
+  if (to === 'launch') {
+    boardingFlight = pickerFlow.flow?.screen === 'confirm' && !!pickerFlow.picker?.view.usesAtlas &&
+      !planetarium && !guided?.session.active;
+  } else if (to !== 'travel') boardingFlight = false;
+  document.body.classList.toggle('sl-launch', boardingFlight && to === 'launch');
+  pickerFlow.launchStarted(to);
+});
 const jezeroLandmarksComplete = () => nextJezeroLandmark(state.jezeroVisits) === undefined;
 function canPlanJourney(route: JourneyRoute, fromExplore = false) {
   return !shellCode && !guided?.session.active && !checkpointPending && !spaceport.active && !!mission.horizon === fromExplore &&
@@ -567,7 +579,7 @@ attachPageLifecycle({
   // Keep the controls/listeners, but resume in manual mode rather than restoring a stale camera lease.
   // TrackingSession stops on every pagehide and whenever the page is hidden; pageshow deliberately never reopens the camera.
   resume: cancelCinematic,
-  dispose: () => { guided?.dispose(); journeyView.dispose(); saveCheckpoint();localSpaceport.dispose();japanViewControls.dispose();japanDetail.dispose();cancelCinematic(); cinematic.dispose(); cinematicControls.dispose(); spaceport.dispose(); },
+  dispose: () => { ignition.dispose(); guided?.dispose(); journeyView.dispose(); saveCheckpoint();localSpaceport.dispose();japanViewControls.dispose();japanDetail.dispose();cancelCinematic(); cinematic.dispose(); cinematicControls.dispose(); spaceport.dispose(); },
 });
 showcases.operationsEnabled = FLAGS.has('operations');
 showcases.operationsAt = (id) => {
@@ -1133,6 +1145,9 @@ renderer.setAnimationLoop((now) => {
     const dt = frameSeconds(now - lastNow);
     lastNow = now;
     spaceport.update(dt, reducedMotion.matches);
+    if (boardingFlight && spaceport.viewer?.departureShot === 'follow') {
+      pickerFlow.picker?.view.atlas.missionAudio('liftoff', state.lang);
+    }
     if (spaceport.active) {
       updateJourney(now);
       lastCpuMs = performance.now() - cpuStart;
@@ -1168,6 +1183,12 @@ renderer.setAnimationLoop((now) => {
   pickerFlow.frameStart();
   const holdLanding=modes.mode==='docking'&&mission.base?.base.id==='cape'&&localSpaceport.requested&&localSpaceport.status==='loading';
   const view = mission.update(holdLanding?0:dt, rig.camera);
+  const flight = boardingFlight && modes.mode === 'travel' ? mission.trip : null;
+  const age = launchExperience.render(flight, state.lang, !reducedMotion.matches && state.quality !== 'low');
+  ignition.update(flight ? mission.rocket : null, age, reducedMotion.matches, state.quality === 'low');
+  if (boardingFlight && mission.presentingLaunch) document.body.classList.remove('sl-launch');
+  const cue = flight && age < 2 ? 'liftoff' : boardingFlight ? mission.countdown?.count ?? null : null;
+  pickerFlow.picker?.view.atlas.missionAudio(cue, state.lang);
   if (bookedJourney && !journeyOngoing(modes.mode, mission.base?.base.id ?? null, bookedJourney)) {
     restoreClock(clock, bookedJourney.saved);
     bookedJourney = null;

@@ -162,7 +162,11 @@ export class MissionOverlay {
       return e;
     };
     if (v.count !== null) {
-      this.root.replaceChildren(el('div', String(v.count), 'count'), el('p', t(v.byHand ? 'countdownByHand' : 'countdownAbort', lang), 'hint'));
+      // Sample the actual countdown. A hand-driven launch may pause on any number.
+      const count = el('div', String(v.count), 'count');
+      count.dataset.seconds = String(v.count);
+      count.dataset.caption = { en: 'Launch in', ja: '発進まで', my: 'ထွက်ခွာရန်' }[lang];
+      this.root.replaceChildren(count, el('p', t(v.byHand ? 'countdownByHand' : 'countdownAbort', lang), 'hint'));
       return;
     }
     if (v.horizon) {
