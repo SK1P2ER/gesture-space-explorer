@@ -110,6 +110,26 @@ async function gestureRoundTrip(page) {
     app.trackingFrame(time);
   }, { pointer, time });
   assert.equal(await page.evaluate(() => window.__app.picker.logic.hover), 'tranquility');
+  // A transient raw-pose mismatch must not undo the progress or the visual pull.
+  const edge = { ...pointer, x: pointer.x + .018 };
+  await feed('point', Array(8).fill(edge));
+  const cursor = page.locator('#pointer[data-atlas-state="scanning"]');
+  await cursor.waitFor();
+  const before = await cursor.boundingBox();
+  await page.evaluate(t => {
+    const app = window.__app;
+    app.gestures.lastObs.pose = 'none';
+    app.trackingFrame(t);
+  }, time + 50);
+  time += 50;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  assert.deepEqual(await cursor.boundingBox(), before);
+  await feed('point', [edge]);
+  // A detector stall must not book the planet on the first frame back.
+  time += 165;
+  await feed('point', [edge]);
+  assert.equal(await page.evaluate(() => window.__app.picker.logic.focusProgress), 0);
+  assert.equal(await page.evaluate(() => window.__app.flow.preview), 'jezero');
   // The hand stops off-centre, then curls above another planet.
   await feed('point', Array(13).fill({ ...pointer, x: pointer.x + .018 }));
   await page.locator('.sl-world[data-world="moon"][aria-pressed="true"]').waitFor();

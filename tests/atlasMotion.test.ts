@@ -92,6 +92,32 @@ describe('Atlas display cursor', () => {
     expect(draw(450).state).toBe('locked');
   });
 
+  it('does not pull the cursor back off a nearly scanned planet on one uncertain pose', () => {
+    const { picker, point, draw } = atlas();
+    for (let t = 0; t <= 400; t += 50) {
+      point(t, 140);
+      draw(t);
+    }
+    const before = draw(416).pointer!;
+    const progress = picker.focusProgress;
+    picker.observe({ t: 433, pose: 'point', rawPose: 'none', pointer: null, previewPoint: end,
+      hand: true, thumbsUp: false }, targets, view,
+      { active: true, selected: 'jezero', atlas: true, terminal: 'select', confirmByGesture: true });
+    expect(draw(449).pointer).toEqual(before);
+    expect(picker.focusProgress).toBe(progress);
+    expect(point(466, 140)).toEqual({});
+    expect(picker.focusProgress).toBe(progress);
+  });
+
+  it('requires fresh dwell after the camera stalls past the atlas grace period', () => {
+    const { picker, point, draw } = atlas();
+    for (let t = 0; t <= 400; t += 50) point(t, 160);
+    expect(draw(601).pointer).toBeNull();
+    expect(point(615, 160)).toEqual({});
+    expect(picker.focusProgress).toBe(0);
+    expect(picker.scanned).toBe(false);
+  });
+
   it('pins a curling fingertip immediately and releases on deliberate retargeting', () => {
     const { picker, point, draw } = atlas();
     for (let t = 0; t <= PICKER.selectMs; t += 50) {

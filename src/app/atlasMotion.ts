@@ -16,6 +16,10 @@ export class AtlasMotion {
     this.releasedAt = -Infinity;
   }
 
+  hold(point: Vec2, state: 'near' | 'scanning') {
+    return { pointer: this.shown ?? point, state };
+  }
+
   frame(now: number, point: Vec2 | null, phase: Phase, reduced: boolean) {
     if (!point) {
       this.reset();

@@ -268,6 +268,11 @@ export class DestinationPicker {
     const point = this.cursorAt(now, width, height);
     if (!point || this.lastSeen !== this.lastT) return this.motion.frame(now, point, 'lost', reduced);
     if (this.lockedCenter) return this.motion.frame(now, point, this.closing ? 'fist' : 'locked', reduced);
+    // A debounced point can survive one missing raw pose. Keep the last
+    // rendered magnet position instead of retreating to the fingertip.
+    if (this.hover && this.pointerSample?.t !== this.lastT) {
+      return this.motion.hold(point, this.focusProgress > 0 ? 'scanning' : 'near');
+    }
     const target = this.magnet;
     if (!target || this.outside) return this.motion.frame(now, point, 'idle', reduced);
     // Draw towards the hovered centre as dwell builds. Never feed that
@@ -386,9 +391,9 @@ export class DestinationPicker {
     const out: PickerAction = {};
     const atlasSelect = ctx.atlas === true && ctx.terminal === 'select';
     // Check the elapsed gap before refreshing lastSeen on reacquisition.
-    const expired = (atlasSelect || !i.hand) && i.t - this.lastSeen > PICKER.graceMs;
+    const expired = (atlasSelect || (this.scanned && !i.hand)) && i.t - this.lastSeen > PICKER.graceMs;
     if (i.hand) this.lastSeen = i.t;
-    if (!continuous || !ctx.terminal || (this.scannedId !== null && (this.scannedId !== ctx.selected || expired))) {
+    if (!continuous || !ctx.terminal || expired || (this.scanned && this.scannedId !== ctx.selected)) {
       this.clearTerminal();
       if (ctx.terminal) this.clearFocus();
     }
