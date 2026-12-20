@@ -71,6 +71,20 @@ test('SL-226 keeps Auto-land reachable through rotation and clears guidance at J
     assert.equal(await page.locator('.sl-guidance').isVisible(), false);
     assert.equal(await page.locator('body.sl-landing').count(), 0);
     assert.match(await page.locator('.journey-debrief').textContent(), /SL-226/);
+    for (const [width, height] of [[667, 375], [640, 304], [568, 232], [856, 226], [390, 664]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const blocked = await page.evaluate(() => {
+        const targets = ['#menu', '#base-panel > .close', '#plan-tanegashima-return', '#journey-explore', '#journey-view-passport'];
+        return targets.filter(selector => {
+          const button = document.querySelector(selector);
+          if (!button) return true;
+          const r = button.getBoundingClientRect();
+          return !button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        });
+      });
+      assert.deepEqual(blocked, [], `${width}x${height}: blocked controls ${blocked}`);
+    }
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

@@ -308,7 +308,9 @@ export class JourneyStatusView {
       const layout = journeyLayout(W, H);
       // A return recap can be much taller than a first arrival. Keep the sheet handle and
       // footer accessible, scrolling the recap inside the remaining space if necessary.
-      const sheet = layout !== 'desk' && visible('body.local-spaceport-view #base-panel[data-collapsed="true"]')[0];
+      const localSheet = layout !== 'desk' && visible('body.local-spaceport-view #base-panel[data-collapsed="true"]')[0];
+      const sheet = localSheet || (layout === 'land' && W <= 740 && document.body.classList.contains('sl-arrival')
+        && visible('#base-panel[data-collapsed="true"]')[0]);
       if (sheet) {
         const left = 16 + inset('sal');
         const right = layout === 'land' ? sheet.left - gap : W - 16 - inset('sar');

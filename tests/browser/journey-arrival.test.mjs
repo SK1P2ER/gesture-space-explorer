@@ -592,7 +592,7 @@ const mapButtonLook = (page) => page.evaluate(() => {
   const light = (color) => { const [r, g, b] = color.match(/[\d.]+/g).slice(0, 3).map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
   const { color, backgroundColor } = getComputedStyle(map), [dark, bright] = [light(color), light(backgroundColor)].sort((a, b) => a - b);
   const box = map.getBoundingClientRect();
-  const covers = ['#mission-overlay .mission-actions', '#mission-overlay .landing-help > summary', '#mission-overlay .auto-land', '#mission-overlay .steering', '#mission-hud', '#journey-status', '#hand-control', '#menu'].filter((selector) => {
+  const covers = ['#mission-overlay .mission-actions', '#mission-overlay .landing-help > summary', '#mission-overlay .auto-land', '#mission-overlay .steering', '#mission-hud', '#journey-status', '#hand-control', '#mission-camera', '#menu'].filter((selector) => {
     const r = document.querySelector(selector)?.getBoundingClientRect();
     return r?.width && r.height && r.left < box.right && box.left < r.right && r.top < box.bottom && box.top < r.bottom;
   });

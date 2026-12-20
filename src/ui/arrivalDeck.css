@@ -78,3 +78,44 @@ body.sl-arrival #journey-arrival #journey-view-passport:is(:hover,:focus-visible
 @keyframes sl-receipt {
   from { opacity: 0; transform: translateY(3px); }
 }
+
+/* Compact ground arrivals share two columns. The receipt already names the
+   destination, so yield the duplicate HUD slot rather than covering Settings. */
+@media (orientation: landscape) and (max-width: 740px) and (max-height: 500px) {
+  body.sl-arrival[data-journey-layout="land"] :is(#mission-hud, footer .focus-row) { display: none; }
+  body.sl-arrival[data-journey-layout="land"]:not(.local-spaceport-view) #base-panel[data-collapsed="true"] {
+    left: auto;
+    width: 43vw;
+    bottom: calc(12px + var(--sab));
+    max-height: calc(100dvh - 76px - var(--sat) - var(--sab));
+    padding-inline: 10px;
+    background-color: #081524;
+    opacity: 1;
+  }
+  body.sl-arrival[data-journey-layout="land"] #journey-arrival h2 { font-size: 1rem; }
+  body.sl-arrival[data-journey-layout="land"] #journey-arrival .journey-explore { font-size: .82rem; }
+}
+@media (orientation: landscape) and (max-width: 740px) and (max-height: 310px) {
+  body.sl-arrival #journey-arrival[data-outbound] :is(.journey-explore, #journey-view-passport:not([hidden])) {
+    grid-row: 1;
+  }
+  body.sl-arrival #journey-arrival[data-outbound] .journey-arrived {
+    position: static;
+    grid-row: 2;
+    grid-column: 2;
+    justify-self: end;
+  }
+  body.sl-arrival #journey-arrival[data-outbound] h2 {
+    grid-row: 2;
+    grid-column: 1;
+    padding-inline-end: 0;
+  }
+}
+
+/* The action already names the base. In very short windows leave a clean
+   edge below that row. The full receipt remains available by scrolling. */
+@media (orientation: landscape) and (max-width: 740px) and (max-height: 250px) {
+  body.sl-arrival #journey-arrival[data-outbound] :is(h2, .journey-arrived) {
+    margin-top: 24px;
+  }
+}

@@ -79,7 +79,7 @@ body[data-journey='arrived'] #base-panel .base-tabs { margin: 12px 0; }
   body[data-journey='arrived'] #base-panel[data-collapsed='true'] .base-view-actions { margin-top: 2px; padding-right: 36px; }
   body[data-journey='arrived'] #base-panel[data-collapsed='true'] > .close { top: 18px; }
   /* The ✓ badge moves to the card's top corner, so the card stays short beside the world. */
-  body[data-journey-layout='land'] #journey-arrival { padding: 5px 14px 8px; }
+  body[data-journey-layout='land'] #journey-arrival { padding: 4px 14px 5px; }
   body[data-journey-layout='land'] #journey-arrival .journey-arrived { position: absolute; top: 9px; inset-inline-end: 14px; }
   body[data-journey-layout='land'] #journey-arrival h2 { padding-inline-end: 6.5em; }
   body[data-journey-layout='land'] #journey-arrival:lang(my) { line-height: 1.6; }
@@ -191,7 +191,7 @@ body.journey-on #mission-overlay:not(.horizon) { top: max(16%, calc(var(--journe
 
 @media (max-width: 700px) {
   #journey-status { font-size: .82rem; padding: 6px 12px; }
-  #journey-arrival { padding: 12px 14px 14px; }
+  #journey-arrival { padding: 10px 14px 12px; }
   #journey-arrival h2 { font-size: 1.25rem; }
   #journey-arrival .journey-planet { margin-bottom: 10px; }
 }

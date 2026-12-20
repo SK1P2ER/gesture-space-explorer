@@ -35,7 +35,7 @@ header.hud.top h1 > .sl-brand:first-child {
 #focus { letter-spacing: -.025em; }
 #timebar input.speed { accent-color: var(--sl-cyan); }
 #timebar button, #clean-view, #menu, #info .chip, #hand-control, #camera-off,
-#mission-overlay .skip, #mission-overlay.is-landing button.steering {
+#mission-overlay .skip, #mission-overlay.is-landing button.steering, .spaceport-navigation button {
   border-radius: 6px;
   background-color: #102538;
   border-color: #75cddd55;
@@ -50,7 +50,7 @@ header.hud.top h1 > .sl-brand:first-child {
   font-weight: 700;
 }
 #info .chip:hover, #timebar button:hover, #clean-view:hover, #menu:hover,
-#hand-control:hover, #camera-off:hover, #mission-overlay button.chip:hover {
+#hand-control:hover, #camera-off:hover, #mission-overlay button.chip:hover, .spaceport-navigation button:hover {
   background: #ccfbff;
   color: #031426;
 }
@@ -221,7 +221,7 @@ body footer.hud.bottom #footer-menu .settings-options button[aria-pressed="true"
 #mission-overlay.explore :is(.landmarks-toggle,.explore-preset,.explore-landmark,.restore-time),
 #passport-panel .chip, #journey-arrival .chip, #weight-panel button,
 body footer.hud.bottom #footer-menu .settings-options > :is(button,a),
-body footer.hud.bottom #settings-close, .spaceport-navigation button {
+body footer.hud.bottom #settings-close {
   border-color: var(--sl-line);
   border-radius: 6px;
   background-color: var(--sl-key);
