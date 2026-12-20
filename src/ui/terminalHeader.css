@@ -1,3 +1,20 @@
+/* SpaceLine planet selector palette. Scope to the free terminal, keeping the
+   flight HUD, studio and other camera surfaces on the app theme. */
+body.destination-flow header.hud.top:not(:has(#tanegashima-views:not([hidden]))),
+#destination-picker[data-dock="false"] {
+  --sl-line: #355e70;
+  --sl-key: #091e29;
+  --sl-active: #11393e;
+  --sl-edge: 3px;
+  --sl-tick: linear-gradient(#84edf0 0 0);
+  --sl-shell:
+    var(--sl-tick) left top / 14px 2px no-repeat,
+    var(--sl-tick) left top / 2px 14px no-repeat,
+    var(--sl-tick) right bottom / 14px 2px no-repeat,
+    var(--sl-tick) right bottom / 2px 14px no-repeat,
+    linear-gradient(120deg, #091e29fa, #020711f5);
+}
+
 /* The picker hides the long app title. Keep the compact mark separate from
    the live region and retain the original camera controls and focus order. */
 body.destination-flow:not(.immersive) header.hud.top:not(:has(#tanegashima-views:not([hidden]))) {
@@ -35,6 +52,7 @@ body.destination-flow:not(.immersive) header.hud.top :is(#hand-control,#camera-o
   margin: 0;
   min-height: 44px;
   padding: 5px 9px;
+  border-radius: 3px;
 }
 body.destination-flow header.hud.top :is(#loading,#gesture) { grid-column: 1 / -1; }
 @media (max-width: 380px), (max-height: 500px) {

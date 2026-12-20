@@ -3,8 +3,8 @@
 // through the app's existing actions (chooseDestination / launch, or Guided's own choose and confirm).
 //
 // Mapping inside the picker: 👆 (the engine's stable 'point' pose and its pointer) focuses a destination, and a
-// briefly stable focus selects it (a preview: it never confirms or launches). ✋ does not select. 👍 held confirms,
-// through Guided's HoldConfirm (same 500 ms, release requirement and gap rule); in Guided, Guided confirms itself.
+// briefly stable focus selects it. Terminal uses ✊ to lock a scan, then 👍 to launch or a palm sweep to go back.
+// The dock retains 👍 confirmation, and Guided confirms itself.
 import { BASES } from '../data/bases';
 import type { Pose, Vec2 } from '../gestures/perception';
 import type { Intent } from '../intents';
@@ -13,6 +13,7 @@ import { HoldConfirm } from './guidedSession';
 export const PICKER = {
   /** Observed 👆 time on one target before it is selected. */
   selectMs: 450,
+  fistMs: 300,
   /** Two observations further apart than this are not continuous (as HoldConfirm and the countdown). */
   maxGapMs: 250,
   /** One observation adds at most this much focus time. */
@@ -56,6 +57,8 @@ export interface PickerInput {
   /** The engine's pointer, normalized to the screen (set only for 👆). */
   pointer: { x: number; y: number } | null;
   thumbsUp: boolean;
+  /** Normalized palm center, independent of the index pointer. */
+  palmX?: number;
   /** A controlling hand was observed in this detection. */
   hand: boolean;
 }
@@ -64,10 +67,11 @@ export interface PickerContext {
   active: boolean;
   /** The destination the mission (or Guided) currently has selected: the source of truth, never kept here. */
   selected: string | null;
-  /** Outside Guided the picker's 👍 hold confirms; in Guided, Guided's own 👍 does. */
+  terminal?: 'select' | 'confirm';
+  /** Guided handles its own confirmation. */
   confirmByGesture: boolean;
 }
-export interface PickerAction { select?: string; confirm?: true }
+export interface PickerAction { select?: string; confirm?: true; cancel?: true }
 
 /**
  * Outside Guided: the picker's outcome as the app's existing intents, exactly what a destination button
@@ -196,6 +200,18 @@ export class DestinationPicker {
   private viewportHeight = 0;
   private pointerSample: { position: Vec2; t: number } | null = null;
   private readonly hold = new HoldConfirm();
+  private scannedId: string | null = null;
+  private lastSeen = 0;
+  private fistMs = 0;
+  private wasFist = false;
+  private wave: { x: number; t: number }[] = [];
+  get scanned() { return this.scannedId !== null; }
+  private clearTerminal() {
+    this.scannedId = null;
+    this.fistMs = 0;
+    this.wasFist = false;
+    this.wave.length = 0;
+  }
   /** The last detection showed a 👍 (what the "release first" message and the hold fill are about). */
   private thumbSeen = false;
   /** The selection the last active detection saw (undefined: none seen yet). */
@@ -204,8 +220,7 @@ export class DestinationPicker {
   private lastHandThumb = false;
 
   get focusProgress() { return this.hover ? Math.min(1, this.focusMs / PICKER.selectMs) : 0; }
-  /** The 👍 hold toward the current action (0 while a release is owed: that 👍 is not making progress). */
-  get confirmProgress() { return this.hold.waitingRelease ? 0 : this.hold.progress; }
+  get confirmProgress() { return this.fistMs ? this.fistMs / PICKER.fistMs : this.hold.waitingRelease ? 0 : this.hold.progress; }
   /** A 👍 is up and owes a release (a hold that already confirmed, or one carried over a screen change). */
   get waitingRelease() { return this.hold.waitingRelease && this.thumbSeen; }
 
@@ -221,6 +236,7 @@ export class DestinationPicker {
    * can complete the next screen's action. Not tied to any animation or timer: a tap or reduced motion change nothing.
    */
   screenChanged(observedRelease = false) {
+    this.clearTerminal();
     this.clearFocus();
     this.pointerSample = null;
     this.lastT = null;
@@ -229,12 +245,12 @@ export class DestinationPicker {
   }
 
   /** Forget everything, including a 👍 still owed a release (a new page state that owes nothing). */
-  reset() { this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.reset(); this.lastSelected = undefined; this.lastHandThumb = false; }
+  reset() { this.clearTerminal(); this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.reset(); this.lastSelected = undefined; this.lastHandThumb = false; }
   /**
    * Not the picker's turn now (a launch it confirmed, another mode, a pending offer): no focus, no progress. A 👍 that
    * already confirmed stays owed a release, so coming back while it is still held confirms nothing.
    */
-  standDown() { this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.interrupt(); this.thumbSeen = false; }
+  standDown() { this.clearTerminal(); this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.interrupt(); this.thumbSeen = false; }
   /** The camera stopped or the hand was lost for good: progress is cancelled; a 👍 still owed a release stays owed. */
   trackingLost() { this.standDown(); }
 
@@ -243,6 +259,7 @@ export class DestinationPicker {
     if (width === this.viewportWidth && height === this.viewportHeight) return;
     this.viewportWidth = width;
     this.viewportHeight = height;
+    this.clearTerminal();
     this.pointerSample = null;
     this.clearFocus();
   }
@@ -295,10 +312,15 @@ export class DestinationPicker {
     const continuous = gap >= 0 && gap <= PICKER.maxGapMs;
     const step = continuous ? Math.min(gap, PICKER.stepCapMs) : 0;
     const out: PickerAction = {};
+    if (i.hand) this.lastSeen = i.t;
+    if (!continuous || !ctx.terminal || (this.scannedId !== null && (this.scannedId !== ctx.selected || i.t - this.lastSeen > PICKER.graceMs))) {
+      this.clearTerminal();
+      if (ctx.terminal) this.clearFocus();
+    }
 
     // Focus: 👆 only. Any other pose, or no pointer, is "no usable pointer" (✋ never focuses or selects).
     const px = this.observePointer(i);
-    if (px) {
+    if (px && ctx.terminal !== 'confirm') {
       const dist = (t: PickerTarget) => Math.hypot(px.x - t.x, px.y - t.y);
       const current = this.hover ? targets.find((t) => t.baseId === this.hover) : undefined;
       if (!current || dist(current) > PICKER.stickyPx(current.r)) {
@@ -306,6 +328,7 @@ export class DestinationPicker {
         for (const t of targets) if (dist(t) <= PICKER.hitPx(t.r) && (!best || dist(t) < dist(best))) best = t;
         if (best) {
           if (best.baseId !== this.hover) { this.clearFocus(); this.hover = best.baseId; }
+          if (best.baseId !== this.scannedId) this.clearTerminal();
         } else if (current && continuous) {
           this.outside = true;
           this.outsideMs += gap;
@@ -320,6 +343,7 @@ export class DestinationPicker {
       this.lostMs = 0;
       if (this.hover && !this.outside && !this.fired && this.focusMs >= PICKER.selectMs) {
         this.fired = true; // once per focus: it re-arms when the focus changes
+        if (ctx.terminal === 'select') this.scannedId = this.hover;
         if (ctx.selected !== this.hover) out.select = this.hover;
       }
     } else if (this.hover) {
@@ -331,6 +355,34 @@ export class DestinationPicker {
 
     // A 👆 selection made by this detection is a change too: the same detection's 👍 cannot confirm what it selects.
     if (out.select) { this.selectionChanged(); this.lastSelected = out.select; }
+
+    if (ctx.terminal === 'select') {
+      this.hold.update(i.t, false, i.hand && !i.thumbsUp);
+      const fist = ctx.confirmByGesture && this.scanned && this.scannedId === ctx.selected &&
+        i.hand && i.pose === 'fist' && !i.thumbsUp;
+      this.fistMs = fist && this.wasFist ? this.fistMs + step : 0;
+      this.wasFist = fist;
+      if (this.fistMs >= PICKER.fistMs) {
+        this.hold.requireObservedRelease();
+        this.clearTerminal();
+        this.clearFocus();
+        out.confirm = true;
+      }
+      return out;
+    }
+    // Match SpaceLine's palm sweep, excluding dropouts and stale samples.
+    if (ctx.terminal === 'confirm' && i.hand && i.pose === 'palm' && !i.thumbsUp && i.palmX !== undefined) {
+      this.wave.push({ x: i.palmX, t: i.t });
+      while (this.wave.length && i.t - this.wave[0]!.t > 850) this.wave.shift();
+      if (this.wave.length >= 4) {
+        const xs = this.wave.map(p => p.x);
+        if (Math.max(...xs) - Math.min(...xs) > 0.24) {
+          this.clearTerminal();
+          this.hold.interrupt();
+          return { cancel: true };
+        }
+      }
+    } else this.wave.length = 0;
 
     // Confirmation: a 👍 hold with a destination selected, outside Guided only.
     const present = ctx.confirmByGesture && ctx.selected !== null && i.hand && i.thumbsUp;

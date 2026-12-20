@@ -26,6 +26,70 @@ function run(p: DestinationPicker, inputs: PickerInput[], ctx = FREE) {
 }
 const series = (from: number, to: number, step: number, f: (t: number) => PickerInput) => { const r = []; for (let t = from; t <= to; t += step) r.push(f(t)); return r; };
 
+describe('SPACE LINE terminal gestures', () => {
+  const select = { ...FREE, terminal: 'select' as const, selected: 'jezero' };
+  const confirm = { ...select, terminal: 'confirm' as const };
+  const fist = (t: number): PickerInput => ({ ...thumb(t), thumbsUp: false });
+  const scan = (start: number, x: number) => series(start, start + 450, 50, t => point(t, x, 300));
+
+  it('keeps the latest completed scan through selection and locks only after a full fist hold', () => {
+    const p = new DestinationPicker();
+    expect(run(p, scan(0, 160), select)).toEqual([]);
+    expect(p.scanned).toBe(true);
+    expect(run(p, scan(500, 60), select)).toEqual([{ t: 950, select: 'tranquility' }]);
+    const moon = { ...select, selected: 'tranquility' };
+    expect(run(p, series(1000, 1250, 50, fist), moon)).toEqual([]);
+    expect(p.scanned).toBe(true);
+    expect(run(p, series(1300, 1800, 50, fist), moon)).toEqual([{ t: 1300, confirm: true }]);
+    expect(p.scanned).toBe(false);
+  });
+
+  it('rejects an unscanned fist, a thumb on the scan screen and a stale scan after dropout', () => {
+    const p = new DestinationPicker();
+    expect(run(p, series(0, 600, 50, fist), select)).toEqual([]);
+    run(p, scan(650, 160), select);
+    expect(run(p, series(1150, 1750, 50, thumb), select)).toEqual([]);
+    expect(p.scanned).toBe(true);
+    run(p, series(1800, 2050, 50, none), select);
+    expect(p.scanned).toBe(false);
+    expect(run(p, series(2100, 2600, 50, fist), select)).toEqual([]);
+  });
+
+  it('invalidates a partial lock on an external selection change', () => {
+    const p = new DestinationPicker();
+    run(p, scan(0, 160), select);
+    run(p, series(500, 750, 50, fist), select);
+    expect(p.confirmProgress).toBeGreaterThan(0);
+    expect(run(p, series(800, 1400, 50, fist), { ...select, selected: 'kraken' })).toEqual([]);
+    expect(p.scanned).toBe(false);
+  });
+
+  it('does not treat a dropout following a fist lock as an observed release', () => {
+    const p = new DestinationPicker();
+    run(p, scan(0, 160), select);
+    expect(run(p, series(500, 800, 50, fist), select)).toEqual([{ t: 800, confirm: true }]);
+    p.screenChanged();
+    run(p, [none(850)], confirm);
+    expect(run(p, series(900, 1500, 50, thumb), confirm)).toEqual([]);
+    run(p, [fist(1550)], confirm);
+    expect(run(p, series(1600, 2100, 50, thumb), confirm)).toEqual([{ t: 2100, confirm: true }]);
+  });
+
+  it('accepts a deliberate palm sweep only on the confirmation screen and launches once per thumb hold', () => {
+    const p = new DestinationPicker();
+    const sweep = (start: number, span: number, ctx: typeof select | typeof confirm) =>
+      [0, 1, 2, 3].map(n => p.observe({ ...palm(start + n * 50, 0, 0), palmX: 0.3 + span * n / 3 }, TARGETS, VIEW, ctx));
+    expect(sweep(0, 0.4, select)).toEqual([{}, {}, {}, {}]);
+    p.screenChanged();
+    expect(sweep(200, 0.05, confirm)).toEqual([{}, {}, {}, {}]);
+    expect(sweep(700, 0.3, confirm)).toEqual([{}, {}, {}, { cancel: true }]);
+    p.screenChanged();
+    expect(run(p, series(900, 1500, 50, thumb), confirm)).toEqual([]);
+    run(p, [fist(1550)], confirm);
+    expect(run(p, series(1600, 2600, 50, thumb), confirm)).toEqual([{ t: 2100, confirm: true }]);
+  });
+});
+
 describe('destinations and layout', () => {
   it('maps every picker object to one valid destination base (never the base you are at), by base id', () => {
     const fromCape = pickerDestinations('cape');

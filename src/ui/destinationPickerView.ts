@@ -36,6 +36,8 @@ export interface PickerFrame {
   selected: string | null;
   hover: string | null;
   focusProgress: number;
+  /** The free terminal's pointing dwell has completed for this destination. */
+  scanned?: boolean;
   confirmProgress: number;
   waitingRelease: boolean;
   confirmLabel: string;
@@ -616,14 +618,17 @@ export class DestinationPickerView {
     this.showTargets(f, listOpen);
 
     // The card. Guided (option A): the choice, its state, Guided's Confirm, All destinations (Back only from the ground
-    // view). Screen 2: Back, the preview, 👍 Confirm destination, All destinations. Screen 3: Back (change), the
+    // view). Screen 2: Back, the preview, ✊ Confirm destination, All destinations. Screen 3: Back (change), the
     // confirmed state, the greeting, From/To, 🚀 Launch.
     const s = f.screen, confirmScreen = s === 'confirm';
     const label = (id: string) => { const b = baseById(id); return `${b.name[f.lang]} · ${BODIES.find((x) => x.id === b.body)!.name[f.lang]}`; };
     const sel = f.selected ? baseById(f.selected) : null;
     const name = sel ? label(sel.id) : w.none;
     const showGestureStatus = sel && (!f.dock || f.handControl);
-    const gestureStatus = f.waitingRelease ? (confirmScreen ? w.release3 : w.release) : f.confirmProgress > 0 ? w.holding : '';
+    const freeSelect = s === 'select' && !f.dock;
+    const releaseHint = freeSelect ? w.fistRelease : confirmScreen ? w.release3 : w.release;
+    const holdHint = freeSelect ? w.fistHold : w.holding;
+    const gestureStatus = f.waitingRelease ? releaseHint : f.confirmProgress > 0 ? holdHint : '';
     const stateText = s === 'select' && f.refused ? w.refused : showGestureStatus ? gestureStatus : '';
     if (this.sheetDestination !== f.selected) {
       this.sheetDestination = f.selected;
@@ -645,8 +650,9 @@ export class DestinationPickerView {
     this.setText(this.inspect, f.inspecting ? dockWords.orbit : dockWords.inspect);
     const keyboard = !f.handControl && this.coarse && !this.coarse.matches;
     const tap = { en: 'Tap to choose', ja: 'タップして選択', my: 'ဂြိုဟ်ကို နှိပ်ရွေးပါ' };
-    const hint = confirmScreen ? (keyboard ? w.keyboard3 : f.handControl ? w.hint3 : '')
-      : keyboard ? w.keyboard : f.handControl ? w.gesture : tap[f.lang];
+    const selectionHint = freeSelect ? w.scanHint : w.gesture;
+    const hint = confirmScreen ? (keyboard ? w.keyboard3 : f.handControl ? w.departHint : '')
+      : keyboard ? w.keyboard : f.handControl ? selectionHint : tap[f.lang];
     this.setText(this.cardName, confirmScreen ? '' : name);
     // Screen 2 shows the info block instead (reserved before a choice too, so choosing never resizes the card).
     this.cardName.hidden = confirmScreen || s === 'select';
@@ -927,8 +933,17 @@ export class DestinationPickerView {
         const bodySpan = document.createElement('span'); bodySpan.className = 'picker-planet-name'; bodySpan.textContent = body.name[f.lang];
         this.infoName.replaceChildren(baseSpan, document.createTextNode(' · '), bodySpan);
         const g = f.lang === 'my' ? myDigits(String(body.gravity)) : String(body.gravity);
-        const li = (text: string) => { const e = document.createElement('li'); e.textContent = text; return e; };
-        this.facts.replaceChildren(li(`${i18n('gravityHere', f.lang)} ${g} m/s²`), li(`${i18n('day', f.lang)} ${body.facts.day[f.lang]}`));
+        const fact = (label: string, value: string) => {
+          const item = document.createElement('li');
+          const measurement = document.createElement('span');
+          measurement.textContent = value;
+          item.append(label + ' ', measurement);
+          return item;
+        };
+        this.facts.replaceChildren(
+          fact(i18n('gravityHere', f.lang), `${g} m/s²`),
+          fact(i18n('day', f.lang), body.facts.day[f.lang]),
+        );
         this.sheetTitle.textContent = this.infoName.textContent;
         const label = document.createElement('b'); label.textContent = w.see;
         this.sheetSee.replaceChildren(label, document.createTextNode(base.blurb[f.lang]));

@@ -2,22 +2,51 @@
 #destination-picker .terminal-origin,
 #destination-picker:not([data-dock="true"]) .picker-info > :is(.picker-thumb,.picker-image-description) { display: none; }
 #destination-picker:not([data-dock="true"]) .picker-sheet-info { display: grid; }
-#destination-picker:not([data-dock="true"]) .picker-step { color: #ffc073; font-weight: 650; }
-#destination-picker:not([data-dock="true"]) .picker-flight { color: #071727; background: #ffc073; }
+#destination-picker[data-dock="false"] .picker-step {
+  color: #91dde7;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+/* A three-segment route indicator below the localized step. */
+#destination-picker[data-dock="false"] .picker-step:not(:empty)::after {
+  content: '';
+  display: block;
+  height: 2px;
+  margin-top: 3px;
+  background: linear-gradient(to right, var(--sl-cyan) 66.67%, #41697a 0);
+  mask: repeating-linear-gradient(to right, #000 0 calc(100% / 3 - 2px), transparent 0 calc(100% / 3));
+}
+#destination-picker[data-dock="false"] [data-screen="confirm"] .picker-step::after {
+  background: var(--sl-cyan);
+}
+#destination-picker[data-dock="false"] .picker-flight { color: #020711; background: var(--sl-cyan); }
+#destination-picker[data-dock="false"] .picker-card :is(.picker-back,.picker-details,.picker-all,.picker-confirm) {
+  border-radius: 3px;
+}
+#destination-picker[data-dock="false"] .picker-card :is(.picker-back,.picker-details,.picker-all):is(:hover,:focus-visible) {
+  color: #cafff8;
+  border-color: #84edf0;
+  box-shadow: inset 3px 0 #84edf0;
+}
+#destination-picker[data-dock="false"] .picker-card .picker-confirm:disabled {
+  color: #a4c5cd;
+  background: #112a36;
+  box-shadow: inset 0 0 0 1px #345461;
+}
 @media (min-height: 501px) {
   #destination-picker:not([data-dock="true"]) .picker-info {
     min-height: 110px;
     grid-template-columns: minmax(70px, 28%) 1fr;
     align-content: center;
     gap: 9px 14px;
-    border-top: 1px dashed #70eaf451;
+    border-top: 1px solid #345461;
   }
   #destination-picker:not([data-dock="true"]) .terminal-origin {
     position: relative; display: grid; gap: 2px; padding-right: 14px;
     color: #c5deed; font-size: .85rem; font-weight: 600;
   }
   #destination-picker .terminal-origin strong {
-    color: #ffb75e; font: 700 .85rem/1.45 ui-monospace, monospace; white-space: nowrap;
+    color: #91fff0; font: 700 .85rem/1.45 ui-monospace, monospace; white-space: nowrap;
   }
   #destination-picker .terminal-origin::after {
     position: absolute; content: '→'; right: -5px; top: 50%; transform: translateY(-50%);
@@ -26,9 +55,10 @@
   #destination-picker:not([data-dock="true"]) .picker-info-name:lang(my) { line-height: 1.65; }
   #destination-picker:not([data-dock="true"]) .picker-facts { grid-column: 1 / -1; }
   #destination-picker:not([data-dock="true"]) .picker-facts li {
-    flex: 1 1 auto; color: #cde8f7; padding: 5px 7px; border-radius: 5px;
-    background: #10283a; border: 1px solid #75dce627;
+    flex: 1 1 auto; color: #a4c5cd; padding: 5px 7px; border-radius: 0;
+    background: #091e29; border-block: 1px solid #345461;
   }
+  #destination-picker[data-dock="false"] .picker-facts span { color: #91fff0; font-variant-numeric: tabular-nums; }
 }
 @media (max-width: 640px) and (min-height: 501px) {
   #destination-picker[data-dock="false"] .picker-card[data-screen="select"] .picker-info {
@@ -41,13 +71,13 @@
     grid-template-columns: auto minmax(0,1fr);
   }
   #destination-picker[data-dock="false"] .terminal-origin:has(strong:not(:empty)) {
-    display: inline; color: #ffb75e; font: 700 12px monospace;
+    display: inline; color: #91fff0; font: 700 12px monospace;
   }
   #destination-picker .terminal-origin span { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   #destination-picker .picker-card[data-motion="full"][data-screen="confirm"] .picker-route {
-    background-image: linear-gradient(90deg, #68eef5, #ffb75e);
+    background-image: linear-gradient(90deg, #41697a, #91fff0);
     background-repeat: no-repeat; background-position: left bottom;
     background-size: 100% 2px; animation: terminal-board .4s ease-out;
   }

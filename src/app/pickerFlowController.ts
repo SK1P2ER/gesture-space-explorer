@@ -741,6 +741,7 @@ export class PickerFlowController {
     return picker.logic.observe(input, picker.view.currentTargets, this.h.viewport(), {
       active: true,
       selected: this.selected(),
+      terminal: this.guidedStep() || this.h.planetarium ? undefined : this._flow?.screen === 'confirm' ? 'confirm' : 'select',
       confirmByGesture:
         !this.guidedStep() && (!this.h.planetarium || this._journeyOpen || this._flow?.screen === 'confirm'),
     });
@@ -807,6 +808,7 @@ export class PickerFlowController {
       currentBase: mission.base?.base.id ?? null,
       selected: this.selected(),
       hover: picker.logic.hover,
+      scanned: picker.logic.scanned,
       focusProgress: picker.logic.focusProgress,
       confirmProgress: this.guidedStep() ? guided!.holdProgress : picker.logic.confirmProgress,
       waitingRelease: this.guidedStep() ? guided!.holdWaitingRelease : picker.logic.waitingRelease,

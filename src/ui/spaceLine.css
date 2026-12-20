@@ -1,13 +1,9 @@
+@import './terminalPalette.css';
 @import './terminalHeader.css';
 
 /* SPACE LINE experiment. Keep mode visibility, touch targets, scrolling and
    safe-area placement under the existing HUD and journey layout owners. */
 :root {
-  --sl-cyan: #70f4fa;
-  --sl-line: #70eafa52;
-  --sl-surface: linear-gradient(115deg, #081a2bf7, #050d19f2);
-  --sl-shell: linear-gradient(var(--sl-cyan) 0 0) 16px 0 / 44px 2px no-repeat, var(--sl-surface);
-  --sl-edge: 4px 16px 4px 16px;
   --sl-key: #102538;
   --sl-active: #143949;
   --sl-ink: #041625;
@@ -313,4 +309,12 @@ body:has(:is(#passport-panel,#weight-panel):not([hidden])) :is(.japan-site-marke
 #destination-picker .picker-card[data-screen] .picker-confirm { border-radius: 6px; }
 #destination-picker:lang(my) .picker-card[data-phone][data-screen="confirm"] .picker-route-leg {
   line-height: 1.65;
+}
+
+/* Fit three lines of Burmese route text alongside the boarding pass and controls. */
+#destination-picker[data-dock="false"]:lang(my) .picker-card[data-phone="landscape"][data-screen="confirm"] .picker-route-leg {
+  line-height: 22px;
+}
+#destination-picker[data-dock="false"]:lang(my) .picker-card[data-phone="landscape"][data-screen="confirm"] .picker-route-base {
+  font-size: .9rem;
 }

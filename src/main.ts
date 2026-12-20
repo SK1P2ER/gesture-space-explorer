@@ -503,7 +503,7 @@ const practiceOwns = () => practiceAvailable() && practice.visible;
 /** One detection while the picker owns input: 👆 focus and selection, 👍 confirmation (Guided confirms itself). */
 function pickerObserve(t: number) {
   const o = gestures.lastObs;
-  return pickerFlow.observe({ t, pose: gestures.ui.pose, pointer: gestures.ui.pointer, thumbsUp: !!o?.thumbsUp, hand: !!o });
+  return pickerFlow.observe({ t, pose: gestures.ui.pose, pointer: gestures.ui.pointer, palmX: o?.center?.x, thumbsUp: !!o?.thumbsUp, hand: !!o });
 }
 type Director = Pick<MarsCinematicDirector, 'active' | 'animating' | 'selected' | 'eye' | 'validate' | 'start' | 'update' | 'cancel' | 'dispose'>;
 /** Never started, so never active: what the real director is without ?flags=cinematic. */
@@ -861,6 +861,7 @@ const trackingDeps: TrackingDeps = {
         return [];
       }
       const a = pickerObserve(t);
+      if (a.cancel) pickerFlow.back();
       if (a.select) pickerFlow.choose(a.select);
       if (a.confirm) pickerFlow.confirm();
       return [];
