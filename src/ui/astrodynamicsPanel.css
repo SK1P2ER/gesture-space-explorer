@@ -322,3 +322,21 @@ body:has(#preview:not([hidden])) #astro-lab-panel {
     max-height: calc(100dvh - var(--lab-top) - var(--lab-bottom));
   }
 }
+
+/* Short landscape: put the lab beside the live preview. Let the entire card
+ * scroll so even a wrapped camera header cannot squeeze the report to zero. */
+@media (max-height: 320px) and (orientation: landscape) {
+  body:has(#preview:not([hidden])) #astro-lab-panel {
+    --lab-bottom: calc(12px + var(--sab));
+    right: calc(24px + var(--sar) + var(--phone-preview-width));
+    max-width: calc(100vw - 36px - var(--sal) - var(--sar) - var(--phone-preview-width));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+
+  body:has(#preview:not([hidden])) #astro-lab-panel .astro-body {
+    flex: none;
+    overflow: visible;
+  }
+}

@@ -167,7 +167,21 @@ describe('runAstrodynamicsExperiment — all 4 built-in verification presets', (
     expect(rk4FinalDrift).toBeGreaterThan(1e-5);
     expect(yoshidaFinalDrift).toBeLessThan(1e-8);
     expect(rk4FinalDrift / yoshidaFinalDrift).toBeGreaterThan(10_000);
-    expect(report.anomalies.some((a) => a.code === 'RK4_SECULAR_DRIFT')).toBe(true);
+    expect(report.maxRelativeEnergyDrift).toBeCloseTo(2.54e-5, 7);
+    expect(report.maxRelativeEnergyDrift).toBeGreaterThan(yoshidaFinalDrift);
+
+    // The exact return is periapsis on the x-axis, a(1-e) = 7,500 km.
+    const rk4 = report.tracks.find((track) => track.id === 'rk4-track')!.positionsM;
+    const yoshida = report.tracks.find((track) => track.id === 'yoshida4-track')!.positionsM;
+    const finalRk4 = rk4[rk4.length - 1];
+    const errorKm = norm3(sub3(finalRk4, [7_500_000, 0, 0])) / 1000;
+    const separationKm = norm3(sub3(finalRk4, yoshida[yoshida.length - 1])) / 1000;
+    expect(errorKm).toBeCloseTo(412.16, 2);
+    expect(separationKm).toBeCloseTo(643.9, 1);
+    expect(report.anomalies.find((a) => a.code === 'RK4_SECULAR_DRIFT')?.message)
+      .toContain(`${errorKm.toFixed(1)} km of position error`);
+    expect(report.metrics.find((m) => m.label === 'Final Solver Separation')?.value)
+      .toBe(`${separationKm.toFixed(1)} km`);
     expect(report.anomalies.some((a) => a.code === 'SYMPLECTIC_ADVANTAGE')).toBe(true);
   });
 });

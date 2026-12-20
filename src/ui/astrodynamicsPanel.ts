@@ -226,11 +226,9 @@ export class AstrodynamicsPanel {
   }
 
   renderReport(report: ExperimentReport) {
-    if (this.disposed) return;
-    this.activeId = report.id;
+    // Tab selection owns the inputs. Replacing them here would drop keyboard focus on each Worker reply.
+    if (this.disposed || report.id !== this.activeId) return;
     this.reportHostBodyId = report.hostBodyId;
-    this.syncTabState();
-    this.rebuildControls();
     this.focusBtn.textContent = report.hostBodyId === 'sun' ? 'Focus Sun' : 'Focus Earth';
     this.controls.append(this.focusBtn);
 

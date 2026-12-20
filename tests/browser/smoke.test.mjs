@@ -804,6 +804,61 @@ test('Astrodynamics Lab leaves room for the webcam and yields to planet info', a
   await lab.waitFor();
 });
 
+test('Astrodynamics Lab remains scrollable beside a live camera in short landscape', async () => {
+  await open({ path: '/?flags=astrodynamics&lang=en', phone: true, camera: 'fake', viewport: { width: 856, height: 226 } });
+  const panel = page.locator('#astro-lab-panel');
+  const toggle = panel.locator('[aria-controls="astro-lab-body"]');
+  const preview = page.locator('#preview');
+  await preview.waitFor();
+  await panel.locator('.astro-badge[data-state="worker"]').waitFor();
+  for (const [width, height] of [[856, 226], [568, 232]]) {
+    await page.setViewportSize({ width, height });
+    await toggle.tap();
+    await frames(3);
+    const box = await panel.boundingBox();
+    const camera = await preview.boundingBox();
+    assert.ok(box.x + box.width + 10 <= camera.x, `lab clears the camera column at ${width}`);
+    assert.ok(box.y >= 0 && box.y + box.height <= height && box.height >= 44);
+    await panel.getByRole('button', { name: 'SSO J₂' }).tap();
+    await panel.locator('.astro-badge[data-state="worker"]').waitFor();
+    assert.match(await panel.locator('.astro-subtitle').textContent(), /J₂/);
+    const footer = panel.locator('.astro-footer');
+    await footer.scrollIntoViewIfNeeded();
+    assert.ok(await footer.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 2));
+    }), `last metric is reachable at ${width}`);
+    // Wake the idle HUD after scrolling, then hit-test both controls in the same frame.
+    await page.mouse.move(width / 2, height / 2);
+    await page.waitForFunction(() => !document.body.classList.contains('immersive'));
+    assert.ok(await page.evaluate(() => ['#preview .preview-toggle', '#camera-off'].every(selector => {
+      const el = document.querySelector(selector);
+      const r = el.getBoundingClientRect();
+      return r.height > 0 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })), `camera controls remain reachable at ${width}`);
+    await toggle.tap();
+    assert.ok(await panel.locator('.astro-body').isHidden());
+  }
+});
+
+test('Astrodynamics Lab keeps keyboard focus across successive flight-time reports', async () => {
+  await open({ path: '/?flags=astrodynamics&date=2026-11-15&lang=en' });
+  const lab = page.locator('#astro-lab-panel');
+  const slider = lab.getByRole('slider');
+  const ready = lab.locator('.astro-badge[data-state="worker"]');
+  await ready.waitFor();
+  assert.equal(await slider.inputValue(), '200');
+  await slider.focus();
+  for (const days of [205, 210]) {
+    // Press via the page so Playwright cannot refocus a replacement input between results.
+    await page.keyboard.press('ArrowRight');
+    await lab.locator('.astro-metric').filter({ hasText: `${days} d TOF` }).waitFor();
+    await ready.waitFor();
+    assert.equal(await slider.inputValue(), String(days));
+    assert.ok(await slider.evaluate(el => document.activeElement === el), `slider lost focus at ${days} days`);
+  }
+});
+
 test('Astrodynamics Lab clears a previous result on Worker timeout and restores only the retried report', async () => {
   await open({ path: '/?flags=astrodynamics&lang=en' });
   const lab = page.locator('#astro-lab-panel');
