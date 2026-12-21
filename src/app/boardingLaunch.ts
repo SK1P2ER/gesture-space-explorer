@@ -23,10 +23,10 @@ export class BoardingLaunch {
     this.wasThumb = false;
   }
 
-  observe(i: PickerInput) {
+  observe(i: PickerInput, maxGapMs = 250) {
     if (this.fired) return false;
     const gap = this.previous === null ? 0 : i.t - this.previous;
-    if (gap < 0 || gap > 250 || !i.hand) this.reset();
+    if (gap < 0 || gap > maxGapMs || !i.hand) this.reset();
     if (!i.hand) return false;
     this.previous = i.t;
     const raw = i.rawPose ?? i.pose;

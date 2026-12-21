@@ -12,7 +12,7 @@ tilted.landmarks[4][1] -= .05;
 const up = fixtureHand('thumb_up');
 const palm = fixtureHand('right_hands');
 
-function session() {
+function session(mobile = false) {
   const p = new DestinationPicker();
   const engine = new GestureEngine(config.gestures, config.smoothing, () => null);
   let t = 0;
@@ -26,7 +26,7 @@ function session() {
         t, pose: engine.ui.pose, rawPose: obs?.pose, hand: !!obs, pointer: null, palmX: obs?.center.x,
         thumbsUp: !!obs?.thumbsUp, boardingThumb: obs?.boardingThumb,
       };
-      if (p.observe(input, [], view, ctx).confirm) n++;
+      if (p.observe(input, [], view, { ...ctx, mobile }).confirm) n++;
     }
     return n;
   }
@@ -56,6 +56,14 @@ describe('Free boarding from recorded landmarks', () => {
     expect(feed(up, 16)).toBe(0);
     expect(feed(up, 1)).toBe(1);
     expect(feed(up, 30)).toBe(0);
+  });
+  it('arms and launches once from recorded hand landmarks at 328 ms on mobile', () => {
+    const {p, feed} = session(true);
+    expect(feed(up, 12, 328)).toBe(0);
+    expect(feed(palm, 6, 328)).toBe(0);
+    expect(p.waitingRelease).toBe(false);
+    expect(feed(up, 16, 328)).toBe(1);
+    expect(feed(up, 10, 328)).toBe(0);
   });
   for (const reason of ['stall', 'dropout', 'stop', 'new pass']) {
     it('requires a new palm after ' + reason, () => {

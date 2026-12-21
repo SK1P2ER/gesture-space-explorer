@@ -361,7 +361,7 @@ async function gestureRoundTrip(page) {
   assert.deepEqual(await page.evaluate(() => window.cues.notes), [440, 660, 880], 'launch chord');
 }
 
-test('Redmi cadence: a stationary point and a curling fist book Mars without launching', async t => {
+test('Redmi cadence: Mars booking waits for a palm and a full 328 ms cadence thumb hold', async t => {
   const context = await browser.newContext({
     viewport: {width: 392, height: 784}, isMobile: true, hasTouch: true,
     userAgent: 'Mozilla/5.0 (Linux; Android 14; Redmi 12 5G) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36',
@@ -405,5 +405,30 @@ test('Redmi cadence: a stationary point and a curling fist book Mars without lau
   assert.equal(await card.locator('.picker-flight').textContent(), 'SL-226');
   assert.match(await card.innerText(), /Jezero/i);
   assert.equal(await page.evaluate(() => !!window.__app.mission.countdown), false);
+  await page.locator('.sl-preflight').waitFor();
+  const launch = await page.evaluate(() => {
+    const app = window.__app;
+    app.state.status = {kind: 'tracking', delegate: 'GPU'};
+    let time = 110000;
+    function feed(pose, count) {
+      for (let n = 0; n < count; n++) {
+        const thumb = pose === 'fist';
+        app.gestures.ui = {pose, action: null, pointer: null, hoverId: null, progress: 0};
+        app.gestures.lastObs = {
+          pose, center: {x: .5, y: .5}, thumbsUp: thumb, boardingThumb: thumb,
+          fingers: {thumb, index: !thumb, middle: !thumb, ring: !thumb, pinky: !thumb},
+        };
+        time += 328;
+        app.trackingFrame(time);
+      }
+      return app.modes.mode;
+    }
+    const beforePalm = feed('fist', 12);
+    feed('palm', 4);
+    const partial = feed('fist', 8);
+    const progress = app.picker.logic.confirmProgress;
+    return {beforePalm, partial, progress, after: feed('fist', 1)};
+  });
+  assert.deepEqual(launch, {beforePalm: 'baseView', partial: 'baseView', progress: .875, after: 'launch'});
   assert.deepEqual(errors, []);
 });

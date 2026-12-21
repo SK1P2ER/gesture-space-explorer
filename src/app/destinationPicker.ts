@@ -406,9 +406,14 @@ export class DestinationPicker {
     const mobileAtlas = atlasSelect && ctx.mobile === true;
     // Judge continuity against the previous cadence so a stall cannot grant
     // itself extra time. Learn only from consecutive hand detections.
-    const limit = mobileAtlas ? this.lockGraceMs : PICKER.maxGapMs;
+    const mobileBoarding = ctx.mobile === true && ctx.boarding === true && ctx.terminal === 'confirm';
+    // Allow the first pair of palm samples to establish a slow camera's cadence.
+    // Once armed, a stall cannot widen its own deadline or earn extra thumb time.
+    const boardingLimit = this.mobileIntervalMs === 0 && this.boarding.waiting
+      ? 400 : Math.max(PICKER.maxGapMs, this.lockGraceMs);
+    const limit = mobileAtlas ? this.lockGraceMs : mobileBoarding ? boardingLimit : PICKER.maxGapMs;
     const continuous = gap >= 0 && gap <= limit;
-    if (!mobileAtlas || !i.hand || !previousHand || gap <= 0 || gap > 400) this.mobileIntervalMs = 0;
+    if ((!mobileAtlas && !mobileBoarding) || !i.hand || !previousHand || gap <= 0 || gap > 400) this.mobileIntervalMs = 0;
     else this.mobileIntervalMs = Math.max(gap, this.mobileIntervalMs * .8 + gap * .2);
     this.motion.mobileIntervalMs = this.mobileIntervalMs;
     // Require at least four pointing and three fist observations even at 3 Hz.
@@ -508,7 +513,9 @@ export class DestinationPicker {
     // Match SpaceLine's palm sweep, excluding dropouts and stale samples.
     if (ctx.terminal === 'confirm' && i.hand && i.pose === 'palm' && !i.thumbsUp && i.palmX !== undefined) {
       this.wave.push({ x: i.palmX, t: i.t });
-      while (this.wave.length && i.t - this.wave[0]!.t > 850) this.wave.shift();
+      // Four samples span three intervals. Keep the desktop window unchanged.
+      const waveMs = mobileBoarding ? Math.max(850, 3 * limit) : 850;
+      while (this.wave.length && i.t - this.wave[0]!.t > waveMs) this.wave.shift();
       if (this.wave.length >= 4) {
         const xs = this.wave.map(p => p.x);
         if (Math.max(...xs) - Math.min(...xs) > 0.24) {
@@ -523,7 +530,7 @@ export class DestinationPicker {
     if (ctx.boarding && ctx.terminal === 'confirm') {
       this.boardingActive = true;
       if (!ctx.confirmByGesture || !ctx.selected) this.boarding.reset();
-      else if (this.boarding.observe(i)) out.confirm = true;
+      else if (this.boarding.observe(i, limit)) out.confirm = true;
       return out;
     }
     // Confirmation: a 👍 hold with a destination selected, outside Guided only.

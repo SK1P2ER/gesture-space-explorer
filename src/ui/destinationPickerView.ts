@@ -44,6 +44,7 @@ export interface PickerFrame {
   scanned?: boolean;
   confirmProgress: number;
   waitingRelease: boolean;
+  mobileDevice?: boolean;
   confirmLabel: string;
   reducedMotion: boolean;
   /** The picker was opened from the Tanegashima ground view: the card offers Back. */
@@ -684,7 +685,7 @@ export class DestinationPickerView {
     const keyboard = !f.handControl && this.coarse && !this.coarse.matches;
     const tap = { en: 'Tap to choose', ja: 'タップして選択', my: 'ဂြိုဟ်ကို နှိပ်ရွေးပါ' };
     const selectionHint = freeSelect ? w.scanHint : w.gesture;
-    const hint = boardingHand ? boardingGestures[f.lang].hint :
+    const hint = boardingHand ? boardingGestures[f.lang][f.mobileDevice ? 'mobileHint' : 'hint'] :
       confirmScreen ? (keyboard ? w.keyboard3 : f.handControl ? w.departHint : '')
       : keyboard ? w.keyboard : f.handControl ? selectionHint : tap[f.lang];
     this.setText(this.cardName, confirmScreen ? '' : name);

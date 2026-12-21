@@ -819,6 +819,7 @@ export class PickerFlowController {
       inspecting: this._inspecting,
       journeyOpen: this._journeyOpen,
       handControl: f.handControl,
+      mobileDevice: this.h.mobileDevice,
       lang: state.lang,
       marker: f.marker,
       currentBase: mission.base?.base.id ?? null,

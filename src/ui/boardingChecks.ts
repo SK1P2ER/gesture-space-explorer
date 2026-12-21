@@ -12,9 +12,9 @@ const copy = {
 };
 
 export const boardingGestures = {
-  en: { release: '✋ Hold your open palm still', hint: '👍 Hold 0.8 s to launch · ✋ Wave to go back' },
-  ja: { release: '✋ 手を開いて少し静止してください', hint: '👍 0.8秒キープで出発 · ✋ 振って戻る' },
-  my: { release: '✋ လက်ဖဝါးကို ခဏငြိမ်ငြိမ်ပြပါ', hint: '👍 ၀.၈ စက္ကန့် ထောင်ပါ · ✋ ဝှေ့ပြီး ပြန်ရွေးပါ' },
+  en: { mobileHint: '👍 Hold until launch · ✋ Wave to go back', release: '✋ Hold your open palm still', hint: '👍 Hold 0.8 s to launch · ✋ Wave to go back' },
+  ja: { mobileHint: '👍 出発までキープ · ✋ 振って戻る', release: '✋ 手を開いて少し静止してください', hint: '👍 0.8秒キープで出発 · ✋ 振って戻る' },
+  my: { mobileHint: '👍 ခရီးစသည်အထိ ထောင်ပါ · ✋ ဝှေ့ပြီး ပြန်ရွေးပါ', release: '✋ လက်ဖဝါးကို ခဏငြိမ်ငြိမ်ပြပါ', hint: '👍 ၀.၈ စက္ကန့် ထောင်ပါ · ✋ ဝှေ့ပြီး ပြန်ရွေးပါ' },
 };
 
 /** Display only. The mission remains the authority for launching. */
