@@ -93,6 +93,7 @@ export interface PickerContext {
   selected: string | null;
   terminal?: 'select' | 'confirm';
   atlas?: boolean;
+  mobile?: boolean;
   boarding?: boolean;
   /** Guided handles its own confirmation. */
   confirmByGesture: boolean;
@@ -222,6 +223,11 @@ export class DestinationPicker {
   private outside = false;
   private fired = false;
   private lastT: number | null = null;
+  private mobileIntervalMs = 0;
+  private get pointerGraceMs() {
+    return Math.max(PICKER.pointerGraceMs, Math.min(400, 1.7 * this.mobileIntervalMs));
+  }
+  private get lockGraceMs() { return Math.max(PICKER.graceMs, this.pointerGraceMs); }
   private viewportWidth = 0;
   private viewportHeight = 0;
   private pointerSample: { position: Vec2; raw: Vec2; t: number } | null = null;
@@ -261,11 +267,11 @@ export class DestinationPicker {
   /** A completed scan pins only the HUD. Hit testing still sees deliberate movement. */
   cursorAt(now: number, width: number, height: number): Vec2 | null {
     if (width !== this.viewportWidth || height !== this.viewportHeight) return null;
-    if (this.lockedCenter && now - this.lastSeen <= PICKER.graceMs) {
+    if (this.lockedCenter && now - this.lastSeen <= this.lockGraceMs) {
       return { x: this.lockedCenter.x / width, y: this.lockedCenter.y / height };
     }
     const sample = this.pointerSample;
-    if (!sample || now - sample.t > PICKER.pointerGraceMs) return null;
+    if (!sample || now - sample.t > this.pointerGraceMs) return null;
     return { x: sample.position.x / width, y: sample.position.y / height };
   }
 
@@ -298,7 +304,7 @@ export class DestinationPicker {
    */
   screenChanged(observedRelease = false) {
     this.resetBoarding();
-    this.motion.reset();
+    this.motion.reset(); this.mobileIntervalMs = 0;
     this.clearTerminal();
     this.clearFocus();
     this.pointerSample = null;
@@ -308,19 +314,19 @@ export class DestinationPicker {
   }
 
   /** Forget everything, including a 👍 still owed a release (a new page state that owes nothing). */
-  reset() { this.resetBoarding(); this.motion.reset(); this.clearTerminal(); this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.reset(); this.lastSelected = undefined; this.lastHandThumb = false; }
+  reset() { this.resetBoarding(); this.motion.reset(); this.mobileIntervalMs = 0; this.clearTerminal(); this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.reset(); this.lastSelected = undefined; this.lastHandThumb = false; }
   /**
    * Not the picker's turn now (a launch it confirmed, another mode, a pending offer): no focus, no progress. A 👍 that
    * already confirmed stays owed a release, so coming back while it is still held confirms nothing.
    */
-  standDown() { this.resetBoarding(); this.motion.reset(); this.clearTerminal(); this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.interrupt(); this.thumbSeen = false; }
+  standDown() { this.resetBoarding(); this.motion.reset(); this.mobileIntervalMs = 0; this.clearTerminal(); this.clearFocus(); this.pointerSample = null; this.lastT = null; this.hold.interrupt(); this.thumbSeen = false; }
   /** The camera stopped or the hand was lost for good: progress is cancelled; a 👍 still owed a release stays owed. */
   trackingLost() { this.standDown(); }
 
   /** A change of viewport invalidates screen-space pointing. The thumb hold uses no coordinates. */
   setViewport(width: number, height: number) {
     if (width === this.viewportWidth && height === this.viewportHeight) return;
-    this.motion.reset();
+    this.motion.reset(); this.mobileIntervalMs = 0;
     this.viewportWidth = width;
     this.viewportHeight = height;
     this.clearTerminal();
@@ -339,7 +345,7 @@ export class DestinationPicker {
 
   private observePointer(i: PickerInput, atlas = false): Vec2 | null {
     const previous = this.pointerSample;
-    const recent = previous && i.t >= previous.t && i.t - previous.t <= PICKER.pointerGraceMs;
+    const recent = previous && i.t >= previous.t && i.t - previous.t <= this.pointerGraceMs;
     const pointing = i.pose === 'point' && !!i.pointer;
     const tip = pointing ? i.pointer : atlas ? i.previewPoint : undefined;
     if (!recent || !atlas || !pointing || !i.hand) this.advancingSteps = 0;
@@ -392,14 +398,26 @@ export class DestinationPicker {
     this.lastSelected = ctx.selected;
     this.thumbSeen = i.hand && i.thumbsUp;
     if (i.hand) this.lastHandThumb = i.thumbsUp;
+    const previousHand = this.lastT === this.lastSeen;
     const gap = this.lastT === null ? 0 : i.t - this.lastT;
     this.lastT = i.t;
-    const continuous = gap >= 0 && gap <= PICKER.maxGapMs;
-    const step = continuous ? Math.min(gap, PICKER.stepCapMs) : 0;
     const out: PickerAction = {};
     const atlasSelect = ctx.atlas === true && ctx.terminal === 'select';
+    const mobileAtlas = atlasSelect && ctx.mobile === true;
+    // Judge continuity against the previous cadence so a stall cannot grant
+    // itself extra time. Learn only from consecutive hand detections.
+    const limit = mobileAtlas ? this.lockGraceMs : PICKER.maxGapMs;
+    const continuous = gap >= 0 && gap <= limit;
+    if (!mobileAtlas || !i.hand || !previousHand || gap <= 0 || gap > 400) this.mobileIntervalMs = 0;
+    else this.mobileIntervalMs = Math.max(gap, this.mobileIntervalMs * .8 + gap * .2);
+    this.motion.mobileIntervalMs = this.mobileIntervalMs;
+    // Require at least four pointing and three fist observations even at 3 Hz.
+    const step = continuous ? Math.min(gap, mobileAtlas ? 150 : PICKER.stepCapMs) : 0;
     // Check the elapsed gap before refreshing lastSeen on reacquisition.
-    const expired = (atlasSelect || (this.scanned && !i.hand)) && i.t - this.lastSeen > PICKER.graceMs;
+    const expired = mobileAtlas
+      ? !i.hand || !previousHand
+      : (atlasSelect || (this.scanned && !i.hand)) && i.t - this.lastSeen > PICKER.graceMs;
+    if (mobileAtlas && (!continuous || expired)) this.pointerSample = null;
     if (i.hand) this.lastSeen = i.t;
     if (!continuous || !ctx.terminal || expired || (this.scanned && this.scannedId !== ctx.selected)) {
       this.clearTerminal();

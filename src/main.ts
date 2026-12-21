@@ -19,6 +19,7 @@ import {readCheckpoint,writeCheckpoint} from './app/checkpoint';
 import {ResumeMission} from './ui/resumeMission';
 import { updateBoardingDebug } from './ui/boardingDebug';
 import { StudioStage } from './scene/studioStage';
+import { drawBehindAtlas } from './performance/atlasRender';
 import {JapanDetail} from './scene/japanDetail';
 import {LocalSpaceport} from './scene/localSpaceport';
 import {ActiveVehicle} from './ui/activeVehicle';
@@ -464,7 +465,7 @@ const pickerEnabled = !shellCode && (planetarium || FLAGS.has('picker3d') || (ta
  * further down reaches it as getters and callbacks, read only when used.
  */
 const pickerFlow = new PickerFlowController({
-  planetarium, pickerEnabled, guided, state, modes, mission, spaceport, localSpaceport, system,
+  mobileDevice, planetarium, pickerEnabled, guided, state, modes, mission, spaceport, localSpaceport, system,
   checkpointPending: () => !!checkpointPending, buildActive: () => build.active, cinematicActive: () => cinematic.active,
   previewCamera: () => previewCamera, photoMode: () => document.body.classList.contains('photo-mode'),
   emit: (intent) => bus.emit(intent), saveCheckpoint: () => saveCheckpoint(), flash: (text) => gestureHud.flash(text),
@@ -1337,10 +1338,14 @@ renderer.setAnimationLoop((now) => {
   debug.frameStats?.beginGpu();
   pipeline.bloomEnabled=PROFILES[state.quality].bloom;pipeline.exposureScale=1;
   // SPIKE: one view is drawn per frame: the studio, or the ground view, or the solar-system pipeline.
-  if (studioOn) studioStage!.render(renderer, config.render.exposure, innerWidth / innerHeight);
-  else if(localSpaceport.active&&atJapan) {
-    localSpaceport.render({phase:modes.mode as 'baseView'|'launch'|'docking',stacked:mission.vehicleStacked,docking:mission.dock?.state??null},holdLanding?0:dt,state.quality==='low',japanNight,rig.viewInsets,reducedMotion.matches,governor.scale);
-  } else if (picker?.view.atlas.root.hidden !== false || photo.pending || sceneCopy) {
+  const atlasVisible = picker?.view.atlas.root.hidden === false;
+  const capturing = !!(photo.pending || sceneCopy || moonPostcardRequest);
+  const drawStage = drawBehindAtlas(mobileDevice, modes.mode === 'baseView', atlasVisible, capturing);
+  if (studioOn) {
+    if (drawStage) studioStage!.render(renderer, config.render.exposure, innerWidth / innerHeight);
+  } else if (localSpaceport.active && atJapan) {
+    if (drawStage) localSpaceport.render({phase:modes.mode as 'baseView'|'launch'|'docking',stacked:mission.vehicleStacked,docking:mission.dock?.state??null},holdLanding?0:dt,state.quality==='low',japanNight,rig.viewInsets,reducedMotion.matches,governor.scale);
+  } else if (!atlasVisible || photo.pending || sceneCopy) {
     // The opaque full-screen map covers the scene. Keep simulation and inputs live.
     pipeline.render();
   }

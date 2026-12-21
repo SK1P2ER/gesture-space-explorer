@@ -360,3 +360,50 @@ async function gestureRoundTrip(page) {
   assert.equal(await page.evaluate(() => window.__app.modes.mode), 'launch');
   assert.deepEqual(await page.evaluate(() => window.cues.notes), [440, 660, 880], 'launch chord');
 }
+
+test('Redmi cadence: a stationary point and a curling fist book Mars without launching', async t => {
+  const context = await browser.newContext({
+    viewport: {width: 392, height: 784}, isMobile: true, hasTouch: true,
+    userAgent: 'Mozilla/5.0 (Linux; Android 14; Redmi 12 5G) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36',
+  });
+  t.after(() => context.close());
+  await context.addInitScript(() => {
+    localStorage.setItem('gse.quality', 'low');
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no camera', 'NotAllowedError'); };
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.setDefaultTimeout(60000);
+  await page.goto(url + '?base=tanegashima&flight=SL-226&lang=en');
+  await page.locator('button.sl-world').first().waitFor();
+  const result = await page.evaluate(() => {
+    const app = window.__app;
+    const target = app.picker.view.currentTargets.find(t => t.baseId === 'jezero');
+    const center = {x: target.x / innerWidth, y: target.y / innerHeight};
+    let time = 100000;
+    const sample = (pose, gap) => {
+      time += gap;
+      const point = pose === 'point';
+      app.gestures.ui = {pose, action: null, pointer: point ? center : null, hoverId: null, progress: 0};
+      app.gestures.lastObs = {
+        pose, center, thumbsUp: false, boardingThumb: false,
+        indexTip: point ? {x: .15 + .7 * center.x, y: .15 + .7 * center.y} : {x: .8, y: .85},
+        fingers: {thumb: false, index: point, middle: false, ring: false, pinky: false},
+      };
+      app.trackingFrame(time);
+    };
+    for (const gap of [185, 232, 229, 168, 180, 164, 232, 328, 232, 260, 232, 232]) sample('point', gap);
+    const locked = app.picker.logic.scanned;
+    const visible = !!app.picker.logic.cursorAt(time + 210, innerWidth, innerHeight);
+    for (const gap of [232, 250, 328, 232, 232, 232, 232]) sample('fist', gap);
+    return {locked, visible, countdown: !!app.mission.countdown};
+  });
+  assert.deepEqual(result, {locked: true, visible: true, countdown: false});
+  const card = page.locator('.picker-card[data-screen="confirm"]');
+  await card.waitFor();
+  assert.equal(await card.locator('.picker-flight').textContent(), 'SL-226');
+  assert.match(await card.innerText(), /Jezero/i);
+  assert.equal(await page.evaluate(() => !!window.__app.mission.countdown), false);
+  assert.deepEqual(errors, []);
+});

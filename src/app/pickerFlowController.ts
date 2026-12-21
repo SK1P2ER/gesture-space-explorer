@@ -34,6 +34,7 @@ export interface Picker {
  * nothing here can meet a binding before its declaration.
  */
 export interface PickerFlowHost {
+  readonly mobileDevice?: boolean;
   /** ?flags=planetarium: the picker is a dock beside the globe, with inspect and the journey plan. */
   planetarium: boolean;
   /** The picker and the flow exist at all (the flags, or the Tanegashima ground link). */
@@ -748,6 +749,7 @@ export class PickerFlowController {
       active: true,
       selected: picker.view.atlas?.preview ?? this.selected(),
       boarding: picker.view.usesAtlas && !this.h.planetarium && !this.guidedStep() && this._flow?.screen === 'confirm',
+      mobile: this.h.mobileDevice === true,
       atlas: picker.view.atlas?.root.hidden === false,
       terminal: this.guidedStep() || this.h.planetarium ? undefined : this._flow?.screen === 'confirm' ? 'confirm' : 'select',
       confirmByGesture:
