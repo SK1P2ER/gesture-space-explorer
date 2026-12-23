@@ -12,7 +12,7 @@ export function createKit() {
     concrete: standard('Pale concrete', 0xb4b8b4, .92, 0),
     wood: standard('Cedar', 0xa8703f, .68, 0),
     /** Opaque, sky-reflecting glazing: no sorting and no overdraw. Glows warm from inside at night. */
-    glass: standard('Curved glass', 0x27495c, .12, .6, { emissive: 0xffc98a, emissiveIntensity: 0 }),
+    glass: standard('Curved glass', 0x27495c, .12, .6, { emissive: 0xffb066, emissiveIntensity: 0 }),
     cyan: standard('Cyan guidance', 0x7fe6ea, .5, 0, { emissive: 0x54dfe6, emissiveIntensity: .5 }),
     amber: standard('Amber navigation', 0xffc27a, .5, 0, { emissive: 0xffa040, emissiveIntensity: .6 }),
   };
@@ -20,7 +20,7 @@ export function createKit() {
     materials,
     /** 0 day … 1 night: windows and guidance lights come up as daylight goes. */
     setNight(night: number) {
-      materials.glass.emissiveIntensity = night * .55;
+      materials.glass.emissiveIntensity = night * .32;
       materials.cyan.emissiveIntensity = .5 + night * 1.3;
       materials.amber.emissiveIntensity = .6 + night * 1.6;
     },

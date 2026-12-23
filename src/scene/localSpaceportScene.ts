@@ -48,7 +48,10 @@ export class LocalSpaceportScene {
   private design:SpaceportDesign|null=null;
   private director:CameraDirector|null=null;
   private prep=0;
+  private baseSite:SpaceportSite|null=null;
   private shadowKey='';
+  /** The authored meshes as loaded: a design may hide or trim them, and is rebuilt from these for another quality. */
+  private readonly authored:{mesh:THREE.Mesh;index:THREE.BufferAttribute|null;visible:boolean}[]=[];
   constructor(private readonly host:HTMLElement,low:boolean,private readonly steer:(x:number,y:number)=>void,private readonly designModule:DesignModule|null=null) {
     this.low=low;
     this.renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});
@@ -103,8 +106,8 @@ export class LocalSpaceportScene {
       if (this.designModule) {
         // The curbside arrival (its passengers and pod) stays in the Launch Preview; from the air it is only triangles.
         gltf.scene.traverse(object => { if (object.name.startsWith('Arrival')) object.visible = false; });
-        this.design = new this.designModule.SpaceportDesign({ scene: this.scene, model: gltf.scene, site, low: this.low, host: 'ground' });
-        this.collision = new SpaceportCollision(this.design.site);
+        gltf.scene.traverse(object => { if (object instanceof THREE.Mesh) this.authored.push({ mesh: object, index: object.geometry.getIndex(), visible: object.visible }); });
+        this.installDesign(site);
         this.renderer.shadowMap.autoUpdate = false;
         this.reset();
       }
@@ -136,8 +139,22 @@ export class LocalSpaceportScene {
   rotate(dx:number,dy:number){if(this.docking)return;this.takeCamera();const offset=this.camera.position.clone().sub(this.controls.target),s=new THREE.Spherical().setFromVector3(offset);s.theta+=dx;s.phi=THREE.MathUtils.clamp(s.phi+dy,.15,Math.PI*.48);this.camera.position.copy(this.controls.target).add(new THREE.Vector3().setFromSpherical(s));this.controls.update();}
   zoom(factor:number){if(this.docking)return;this.takeCamera();const offset=this.camera.position.clone().sub(this.controls.target);offset.setLength(THREE.MathUtils.clamp(offset.length()*factor,35,1400));this.camera.position.copy(this.controls.target).add(offset);this.controls.update();}
   private readonly onPointer=(event:PointerEvent)=>{if(this.docking&&(event.pointerType==='mouse'||event.buttons)){const rect=this.renderer.domElement.getBoundingClientRect();this.steer((event.clientX-rect.left)/rect.width*2-1,(event.clientY-rect.top)/rect.height*2-1);}};
+  private installDesign(site:SpaceportSite){
+    if(!this.designModule||!this.model)return;
+    if(this.design){
+      this.design.dispose();
+      for(const {mesh,index,visible} of this.authored){
+        mesh.visible=visible;
+        // dispose() frees the trimmed index's buffer too; the geometry uploads again when next drawn.
+        if(mesh.geometry.getIndex()!==index){mesh.geometry.dispose();mesh.geometry.setIndex(index);}
+      }
+    }
+    this.design=new this.designModule.SpaceportDesign({scene:this.scene,model:this.model,site,low:this.low,host:'ground'});
+    this.collision=new SpaceportCollision(this.design.site);
+    this.baseSite=site;this.shadowKey='';
+  }
   private setQuality(low:boolean){
-    if(this.low===low)return;this.low=low;this.pendingVehicle?.dispose();
+    if(this.low===low)return;this.low=low;if(this.baseSite)this.installDesign(this.baseSite);this.pendingVehicle?.dispose();
     const next=this.pendingVehicle=this.makeVehicle(low);
     void next.ready.then(()=>{if(this.disposed||this.pendingVehicle!==next){next.dispose();return;}this.pendingVehicle=null;this.vehicle.dispose();this.vehicle=next;this.scene.add(next.group);});
   }
@@ -167,7 +184,7 @@ export class LocalSpaceportScene {
     const sky=P24_SKY.clone().lerp(new THREE.Color(0x101c2d),night);
     this.scene.background=sky;this.scene.fog=new THREE.Fog(sky,2500,9000);
     this.sun.intensity=3*(1-night)+.08;this.ambient.intensity=1.2-night*.55;this.stars.visible=night>.5;
-    this.waterTime+=dt;this.water?.update(this.waterTime,reduced);this.water?.setLighting(night>.5?'night':'day',0,this.sun.position);
+    this.waterTime+=dt;this.water?.update(this.waterTime,reduced);this.water?.setLighting(night>.5?'night':this.design&&sunElevation<9?'sunset':'day',0,this.sun.position);
     this.renderer.toneMappingExposure=P24_EXPOSURE+night*.15;
     if(this.design){
       // The bridge clears the vehicle while the mission is in its launch phase and returns when the launch is called off.
@@ -197,7 +214,7 @@ export class LocalSpaceportScene {
     this.model?.traverse(node=>{if(node instanceof THREE.Mesh){geometries.add(node.geometry);for(const material of Array.isArray(node.material)?node.material:[node.material])materials.add(material);}});
     for(const geometry of geometries)geometry.dispose();for(const material of materials){for(const value of Object.values(material))if(value instanceof THREE.Texture)textures.add(value);material.dispose();}
     for(const texture of textures){texture.dispose();if(typeof ImageBitmap!=='undefined'&&texture.image instanceof ImageBitmap)texture.image.close();}
-    this.model=null;this.authoredStack=null;
+    this.model=null;this.authoredStack=null;this.authored.length=0;
   }
   dispose(){
     if(this.disposed)return;this.disposed=true;this.resize.disconnect();this.controls.removeEventListener('start',this.takeCamera);this.controls.dispose();this.renderer.domElement.removeEventListener('pointermove',this.onPointer);
