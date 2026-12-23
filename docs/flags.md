@@ -19,6 +19,7 @@ unknown name is ignored without an error.
 | `cinematic` | Camera views at Jezero: presets, a flyover and a golden-hour panorama. Offered only in the base view at Jezero. | Experimental (CHANGELOG) | `src/ui/cinematicControls.ts`, `src/scene/marsCinematicDirector.ts` |
 | `build` | The Builder: base building at Jezero (modules on a grid, power over a sol, levels). | Experimental (CHANGELOG; the code calls it the v2.1 prototype) | `src/app/build.ts` |
 | `operations` | Base operations at Jezero: moving rovers, doors and panels. Only Jezero; the moving parts run only at High quality. | Experimental (CHANGELOG) | `src/scene/baseKit/operations.ts`, `src/scene/baseKit/showcases.ts` |
+| `spaceport2126` | **Tanegashima 2126**: the redesigned spaceport in the Ground View, the Launch Preview and the mission launch, with its terminal HUD. The rocket, flights and gestures are unchanged. Its code loads only with the flag; if it cannot load, the authored port opens. | Experimental, not reviewed for release | `src/scene/spaceport/index.ts`, `src/ui/spaceport/terminalHud.ts` |
 
 ### How flags combine
 
@@ -32,6 +33,7 @@ planetarium      = planetarium and not (AstroLife hub, Guided mission or studio)
 free mode        = (picker3d or planetarium) and not (Guided mission or AstroLife hub)
 studio stage     = picker3d and studio
 cinematic, build, operations: their own flag only, each at Jezero
+spaceport 2126   = spaceport2126 and not (AstroLife hub or Guided mission)
 ```
 
 What that means in practice:
@@ -67,6 +69,7 @@ and WebKit) and the hidden-tab, idle-return and fresh-document cases of `camera-
 | `cinematic` | `smoke`, `destination-picker` | — | `marsCinematic` |
 | `build` | `smoke`, `destination-picker` | — | `build`, `buildRules`, `buildGrab` |
 | `operations` | — | — | `marsOperations` |
+| `spaceport2126` | — | `spaceport-2126` | `spaceportDesign`, `spaceportDirector`, `spaceportHud` |
 
 `operations` has no browser test; `studio` has browser tests only outside CI.
 
