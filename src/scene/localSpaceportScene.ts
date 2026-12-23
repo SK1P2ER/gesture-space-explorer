@@ -11,6 +11,10 @@ import {applyLegacyArrivalVisibility, fetchSpceLineVehicle, loadSpceLineVehicle,
 import {spaceportPose,type SpaceportVehicle} from '../sim/spaceportView';
 import type {Insets} from './cameraRig';
 import {atmosphereOf} from '../data/atmosphere';
+import type {CameraDirector,SpaceportDesign,ViewpointId} from './spaceport';
+
+/** The optional redesign's module (?flags=spaceport2126). Absent: this scene is exactly the authored port. */
+export type DesignModule=typeof import('./spaceport');
 
 const ROOT=`${import.meta.env.BASE_URL}spaceport/`;
 /** Metre-coordinate gameplay scene. It never owns a timer, trip, docking attempt or RAF. */
@@ -41,7 +45,11 @@ export class LocalSpaceportScene {
   private readonly stars:THREE.Points;
   private water:CoastalWaterController|null=null;
   private waterTime=0;
-  constructor(private readonly host:HTMLElement,low:boolean,private readonly steer:(x:number,y:number)=>void) {
+  private design:SpaceportDesign|null=null;
+  private director:CameraDirector|null=null;
+  private prep=0;
+  private shadowKey='';
+  constructor(private readonly host:HTMLElement,low:boolean,private readonly steer:(x:number,y:number)=>void,private readonly designModule:DesignModule|null=null) {
     this.low=low;
     this.renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});
     this.renderer.domElement.id='spaceport-ground-canvas';this.renderer.domElement.tabIndex=0;
@@ -56,6 +64,8 @@ export class LocalSpaceportScene {
     this.controls=new OrbitControls(this.camera,this.renderer.domElement);
     this.controls.minDistance=35;this.controls.maxDistance=1400;this.controls.maxPolarAngle=Math.PI*.48;
     this.controls.enableDamping=true;
+    this.controls.addEventListener('start',this.takeCamera);
+    if(designModule)this.director=new designModule.CameraDirector();
     this.vehicle=this.makeVehicle(low);this.scene.add(this.vehicle.group);
     const points=new Float32Array(600*3);
     for(let i=0;i<600;i++){const a=i*2.399963,b=(i+.5)/600,y=.1+.9*b,r=Math.sqrt(1-y*y);points.set([6500*r*Math.cos(a),6500*y,6500*r*Math.sin(a)],i*3);}
@@ -67,7 +77,7 @@ export class LocalSpaceportScene {
   private makeVehicle(low:boolean){return new Rocket({design:'shuttle',engines:5,quality:low?'low':'high',textureSize:low?64:512});}
   async load(signal:AbortSignal) {
     try {
-      const [asset,metadata,vehicleData]=await Promise.all([fetch(`${ROOT}tanegashima-m03.glb`,{signal}),fetch(`${ROOT}site.json`,{signal}),fetchSpceLineVehicle(ROOT,signal)]);
+      const [asset,metadata,vehicleData]=await Promise.all([fetch(`${ROOT}tanegashima-m03.glb`,{signal}),fetch(`${ROOT}site.json`,{signal}),this.designModule?null:fetchSpceLineVehicle(ROOT,signal)]);
       if(!asset.ok||!metadata.ok)throw new Error('Spaceport assets unavailable');
       const site=await metadata.json() as SpaceportSite;
       const gltf=await new GLTFLoader().setDRACOLoader(this.draco).parseAsync(await asset.arrayBuffer(),ROOT);
@@ -90,7 +100,15 @@ export class LocalSpaceportScene {
         for(const material of sourceMaterials)if(material.name==='Web open ocean')this.water??=enhanceCoastalWater(material,this.sun.position);
       });
       this.scene.add(gltf.scene);
-      this.spceLine = await loadSpceLineVehicle(ROOT, this.draco, signal, vehicleData);
+      if (this.designModule) {
+        // The curbside arrival (its passengers and pod) stays in the Launch Preview; from the air it is only triangles.
+        gltf.scene.traverse(object => { if (object.name.startsWith('Arrival')) object.visible = false; });
+        this.design = new this.designModule.SpaceportDesign({ scene: this.scene, model: gltf.scene, site, low: this.low, host: 'ground' });
+        this.collision = new SpaceportCollision(this.design.site);
+        this.renderer.shadowMap.autoUpdate = false;
+        this.reset();
+      }
+      this.spceLine = vehicleData && await loadSpceLineVehicle(ROOT, this.draco, signal, vehicleData);
       if (this.spceLine && !signal.aborted && !this.disposed) {
         applyLegacyArrivalVisibility(gltf.scene, this.spceLine);
         this.spceLine.setTime(P24_REVIEW_ARRIVAL_TIME);
@@ -103,22 +121,27 @@ export class LocalSpaceportScene {
   /** The ground camera's pose (eye and orbit target, which also fix the zoom), so a view that covers it can hand it back. */
   viewPose():GroundPose{return {eye:this.camera.position.toArray() as GroundPose['eye'],target:this.controls.target.toArray() as GroundPose['target']};}
   /** Back to a saved pose. Any leftover drag momentum (damping) is spent first, so the camera doesn't drift off it. */
-  restoreView(pose:GroundPose){if(this.docking)return;const damping=this.controls.enableDamping;this.controls.enableDamping=false;this.controls.update();this.camera.position.fromArray(pose.eye);this.controls.target.fromArray(pose.target);this.controls.update();this.controls.enableDamping=damping;}
+  restoreView(pose:GroundPose){if(this.docking)return;this.takeCamera();const damping=this.controls.enableDamping;this.controls.enableDamping=false;this.controls.update();this.camera.position.fromArray(pose.eye);this.controls.target.fromArray(pose.target);this.controls.update();this.controls.enableDamping=damping;}
+  private readonly takeCamera=()=>{this.director?.cancel();};
+  /** The viewpoint on screen or being approached; null without the redesign or once the visitor has moved. */
+  get activeView():ViewpointId|null{return this.director?.active??null;}
+  goTo(id:ViewpointId,reduced:boolean){if(!this.director||this.docking)return;const damping=this.controls.enableDamping;this.controls.enableDamping=false;this.controls.update();this.controls.enableDamping=damping;this.director.goTo(id,this.camera,this.controls.target,reduced);}
   reset(){
+    if(this.director){this.goTo('coast',true);this.controls.update();return;}
     const eye=new THREE.Vector3(),target=new THREE.Vector3();
     p24CameraPose(P24_CAMERAS.overview,eye,target);
     this.restoreView({eye:eye.toArray(),target:target.toArray()});
 
   }
-  rotate(dx:number,dy:number){if(this.docking)return;const offset=this.camera.position.clone().sub(this.controls.target),s=new THREE.Spherical().setFromVector3(offset);s.theta+=dx;s.phi=THREE.MathUtils.clamp(s.phi+dy,.15,Math.PI*.48);this.camera.position.copy(this.controls.target).add(new THREE.Vector3().setFromSpherical(s));this.controls.update();}
-  zoom(factor:number){if(this.docking)return;const offset=this.camera.position.clone().sub(this.controls.target);offset.setLength(THREE.MathUtils.clamp(offset.length()*factor,35,1400));this.camera.position.copy(this.controls.target).add(offset);this.controls.update();}
+  rotate(dx:number,dy:number){if(this.docking)return;this.takeCamera();const offset=this.camera.position.clone().sub(this.controls.target),s=new THREE.Spherical().setFromVector3(offset);s.theta+=dx;s.phi=THREE.MathUtils.clamp(s.phi+dy,.15,Math.PI*.48);this.camera.position.copy(this.controls.target).add(new THREE.Vector3().setFromSpherical(s));this.controls.update();}
+  zoom(factor:number){if(this.docking)return;this.takeCamera();const offset=this.camera.position.clone().sub(this.controls.target);offset.setLength(THREE.MathUtils.clamp(offset.length()*factor,35,1400));this.camera.position.copy(this.controls.target).add(offset);this.controls.update();}
   private readonly onPointer=(event:PointerEvent)=>{if(this.docking&&(event.pointerType==='mouse'||event.buttons)){const rect=this.renderer.domElement.getBoundingClientRect();this.steer((event.clientX-rect.left)/rect.width*2-1,(event.clientY-rect.top)/rect.height*2-1);}};
   private setQuality(low:boolean){
     if(this.low===low)return;this.low=low;this.pendingVehicle?.dispose();
     const next=this.pendingVehicle=this.makeVehicle(low);
     void next.ready.then(()=>{if(this.disposed||this.pendingVehicle!==next){next.dispose();return;}this.pendingVehicle=null;this.vehicle.dispose();this.vehicle=next;this.scene.add(next.group);});
   }
-  render(state:SpaceportVehicle,dt:number,low:boolean,night:number,insets:Readonly<Insets>,reduced:boolean,resolutionScale=1) {
+  render(state:SpaceportVehicle,dt:number,low:boolean,night:number,insets:Readonly<Insets>,reduced:boolean,resolutionScale=1,sunElevation=40) {
     if(this.disposed||!this.collision)return;
     this.resolutionScale=Math.max(.6,resolutionScale);
     this.setQuality(low);this.fit();this.renderer.shadowMap.enabled=!low;this.sun.castShadow=!low;this.vehicle.setShadows(!low);
@@ -133,15 +156,28 @@ export class LocalSpaceportScene {
     this.vehicle.group.position.set(pose.x,pose.y,pose.z);this.vehicle.setThrust(pose.thrust,state.docking?.t??0,atmosphereOf('earth'),reduced);this.vehicle.update(dt);
     this.previousEye.copy(this.camera.position);
     const wasDocking=this.docking;this.docking=state.phase==='docking';this.controls.enabled=!this.docking;
+    if(this.docking)this.director?.cancel();
+    const directed=!this.docking&&this.director?.update(dt,this.camera,this.controls.target);
     if(this.docking){const height=(state.docking?.alt??0)*landing.radius,look=new THREE.Vector3(landing.center[0],landing.center[1]+height*.62+12,landing.center[2]);this.camera.position.copy(look).add(new THREE.Vector3(-.6*(180+height*.5),95+height*.45,.8*(180+height*.5)));this.controls.target.copy(look);}
     else if(wasDocking)this.controls.target.set(pose.x,pose.y+15,pose.z);
     this.controls.enableDamping=!reduced;this.controls.update();
-    this.camera.position.copy(this.collision.constrain(this.previousEye,this.camera.position));
+    // A scripted move clears buildings on its own path; only the visitor's motion is swept against walls.
+    if(directed)this.camera.position.y=Math.max(this.camera.position.y,this.collision.floorAt(this.camera.position.x,this.camera.position.z));
+    else this.camera.position.copy(this.collision.constrain(this.previousEye,this.camera.position));
     const sky=P24_SKY.clone().lerp(new THREE.Color(0x101c2d),night);
     this.scene.background=sky;this.scene.fog=new THREE.Fog(sky,2500,9000);
     this.sun.intensity=3*(1-night)+.08;this.ambient.intensity=1.2-night*.55;this.stars.visible=night>.5;
     this.waterTime+=dt;this.water?.update(this.waterTime,reduced);this.water?.setLighting(night>.5?'night':'day',0,this.sun.position);
     this.renderer.toneMappingExposure=P24_EXPOSURE+night*.15;
+    if(this.design){
+      // The bridge clears the vehicle while the mission is in its launch phase and returns when the launch is called off.
+      this.prep=reduced?Number(state.phase==='launch'):THREE.MathUtils.clamp(this.prep+(state.phase==='launch'?dt:-dt)/3,0,1);
+      this.design.update({dt,time:reduced?0:this.waterTime,low,reduced,night,sunElevation,prep:this.prep,camera:this.camera});
+      // The Sun and the port stand still: redraw the shadow map only when something that casts one has moved.
+      const key=`${low}|${sunElevation.toFixed(0)}|${state.phase}|${state.stacked}|${this.prep.toFixed(2)}`;
+      if(this.docking||key!==this.shadowKey)this.renderer.shadowMap.needsUpdate=true;
+      this.shadowKey=key;
+    }
     const {width,height}=this.host.getBoundingClientRect();
     if (!width || !height) return;
     // Widen the source lens before shifting it into the unobscured part of Ground View.
@@ -154,6 +190,7 @@ export class LocalSpaceportScene {
   }
   get vehicleObject(){return this.vehicle.group;}
   private disposeModel(){
+    this.design?.dispose();this.design=null;
     this.spceLine?.dispose();this.spceLine=null;
     this.mixer?.stopAllAction();if(this.model)this.mixer?.uncacheRoot(this.model);
     const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>();
@@ -163,7 +200,7 @@ export class LocalSpaceportScene {
     this.model=null;this.authoredStack=null;
   }
   dispose(){
-    if(this.disposed)return;this.disposed=true;this.resize.disconnect();this.controls.dispose();this.renderer.domElement.removeEventListener('pointermove',this.onPointer);
+    if(this.disposed)return;this.disposed=true;this.resize.disconnect();this.controls.removeEventListener('start',this.takeCamera);this.controls.dispose();this.renderer.domElement.removeEventListener('pointermove',this.onPointer);
     this.vehicle.dispose();this.pendingVehicle?.dispose();this.disposeModel();
     this.stars.geometry.dispose();(this.stars.material as THREE.Material).dispose();this.renderer.dispose();this.renderer.forceContextLoss();this.renderer.domElement.remove();
   }

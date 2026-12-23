@@ -458,6 +458,9 @@ if (import.meta.env.DEV) Object.assign((window as unknown as {__app:object}).__a
 // The Tanegashima ground link includes the picker. Other entries can opt in with ?flags=picker3d.
 const entryBase = entryQuery.get('base')?.toLowerCase();
 const tanegashimaGroundEntry = entryQuery.get('site') === 'ground' && (entryBase === 'tanegashima' || entryBase === 'cape');
+// Tanegashima 2126: the redesigned port. Without the flag the loaders stay null and its code is never fetched.
+const spaceport2126 = FLAGS.has('spaceport2126') && !shellCode && !guided;
+if (spaceport2126) localSpaceport.loadDesign = spaceport.loadDesign = () => import('./scene/spaceport');
 const planetarium = !shellCode && !guided && FLAGS.has('planetarium') && !FLAGS.has('studio');
 const pickerEnabled = !shellCode && (planetarium || FLAGS.has('picker3d') || (tanegashimaGroundEntry && !guided));
 /**
@@ -1281,6 +1284,7 @@ renderer.setAnimationLoop((now) => {
   system.setHorizon(mission.horizon ? state.focus : null);
   if(atJapan&&!localSpaceport.active&&!previewCamera?.active)mission.japanMapCamera(rig.camera);
   const japanNight=atJapan?skyFor('cape').local.night:0;
+  if(spaceport2126&&atJapan)localSpaceport.sunElevation=skyFor('cape').local.sunElevation;
   japanDetail.update();
   const siteView=localSpaceport.active?'ground':atJapan?'globe':'none';
   if(canvas.dataset.siteView!==siteView)canvas.dataset.siteView=siteView;

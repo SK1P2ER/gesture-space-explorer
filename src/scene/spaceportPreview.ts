@@ -17,6 +17,9 @@ import { terminalPoints } from './terminalFraming';
 import { RocketShadow } from './rocketShadow';
 import { applyLegacyArrivalVisibility, fetchSpceLineVehicle, loadSpceLineVehicle, type SpceLineVehicle } from './spceLineVehicle';
 
+import type { DesignModule } from './localSpaceportScene';
+import type { SpaceportDesign } from './spaceport';
+
 /** Launch shadow states (see the shadow note in the constructor). */
 type ShadowState = 'rest' | 'retracted' | 'launched';
 /** The service arms swing 0 -> 88 deg over 3.0-6.0 s: the rest map holds until mid-swing, the retracted one from then. */
@@ -69,6 +72,7 @@ export class SpaceportPreview {
   private readonly apronFill = new THREE.SpotLight(0xa6ccff, 0, 185, Math.PI / 3.4, .68, 1.85);
   private water: CoastalWaterController | null = null;
   private waterTime = 0;
+  private design: SpaceportDesign | null = null;
   private deckBaseTargetY = 48;
   /** The moving rocket's shadow (High quality): a flat outline on the deck instead of a shadow-map redraw. */
   private rocketShadow: RocketShadow | null = null;
@@ -97,7 +101,7 @@ export class SpaceportPreview {
   /** A preset owns the camera only until the user starts an orbit/zoom. */
   private presetActive = true;
 
-  constructor(private readonly host: HTMLElement, low: boolean, private readonly onInspect: (id: LandmarkId) => void = () => {}) {
+  constructor(private readonly host: HTMLElement, low: boolean, private readonly onInspect: (id: LandmarkId) => void = () => {}, private readonly designModule: DesignModule | null = null) {
     this.ratioCap = Math.min(devicePixelRatio, low ? 1 : 1.5);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, logarithmicDepthBuffer: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.5));
@@ -247,6 +251,11 @@ export class SpaceportPreview {
       for (const material of authoredMaterials) {
         if (material.name === 'PAL_Glass') this.daylight.reflect(material);
         if (material.name === 'Web open ocean') this.water = enhanceCoastalWater(material, this.sun.position);
+      }
+      if (this.designModule) {
+        this.design = new this.designModule.SpaceportDesign({ scene: this.scene, model: gltf.scene, site, low: !this.renderer.shadowMap.enabled, host: 'preview' });
+        this.collision = new SpaceportCollision(this.design.site);
+        this.terminalCollision = new SpaceportCollision(this.design.site, .2);
       }
       this.mixer = new THREE.AnimationMixer(gltf.scene);
       for (const clip of gltf.animations) {
@@ -516,6 +525,12 @@ export class SpaceportPreview {
       else this.camera.position.copy(collision.constrain(this.previousEye, this.camera.position));
     }
     this.spceLine?.updateLod(this.camera);
+    this.design?.update({
+      dt, time: reducedMotion ? 0 : this.waterTime, low: !this.renderer.shadowMap.enabled, reduced: reducedMotion,
+      night: this.lighting === 'night' ? 1 : this.lighting === 'sunset' ? .35 : 0,
+      sunElevation: this.lighting === 'night' ? -20 : this.lighting === 'sunset' ? 4 : 40,
+      prep: THREE.MathUtils.smoothstep(this.time, 3, 6), camera: this.camera, // with the authored service arms
+    });
     if (this.shadowQueue.length) { // this frame draws one shadow map only
       this.renderShadowState(this.shadowQueue.shift()!);
       if (!this.shadowQueue.length) { this.shadowsReady?.(); this.shadowsReady = null; }
@@ -651,6 +666,7 @@ export class SpaceportPreview {
     for (const map of this.shadowMaps.values()) map.dispose();
     this.shadowMaps.clear(); this.sun.shadow.map = null;
     if (this.model) this.mixer?.uncacheRoot(this.model);
+    this.design?.dispose(); this.design = null;
     this.daylight.dispose();
     disposeTree(this.scene);
     if (!this.loading) this.draco.dispose();

@@ -1,6 +1,7 @@
 import type { P24CameraName } from '../scene/p24BlenderLook';
 import type { Lang } from '../data/bodies';
 import type { SpaceportPreview, SpaceportCamera } from '../scene/spaceportPreview';
+import type { DesignModule } from '../scene/localSpaceportScene';
 import type { LandmarkId } from '../scene/spaceportCollision';
 import { isShownPlace, shownPlaces } from '../scene/spaceportPlaces';
 import { SpaceportGestures, type GestureInput, type GestureTarget } from '../app/spaceportGestures';
@@ -144,7 +145,7 @@ export class SpaceportView {
   private pulseUntil = 0;
   private pulsed: HTMLElement | null = null;
 
-  constructor() {
+  constructor(private readonly loadDesign: (() => Promise<DesignModule>) | null = null) {
     this.dialog.id = 'spaceport-view';
     this.dialog.dataset.ui = 'spaceport-dialog';
     this.dialog.setAttribute('aria-labelledby', 'spaceport-title');
@@ -628,9 +629,12 @@ export class SpaceportView {
     this.retry.hidden = true;
     for (const element of this.controls.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button,input')) element.disabled = true;
     try {
-      const { SpaceportPreview } = await import('../scene/spaceportPreview');
+      const [{ SpaceportPreview }, design] = await Promise.all([
+        import('../scene/spaceportPreview'),
+        this.loadDesign?.().catch((error) => { console.warn('Tanegashima 2126 unavailable; showing the authored port', error); return null; }) ?? null,
+      ]);
       if (request.signal.aborted || !this.active) return;
-      this.viewer = new SpaceportPreview(this.stage, this.low, id => this.inspect(id));
+      this.viewer = new SpaceportPreview(this.stage, this.low, id => this.inspect(id), design);
       this.setLightingMode(this.lightingMode);
       this.layoutBands();
       await this.viewer.load(request.signal);
