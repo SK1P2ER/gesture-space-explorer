@@ -118,6 +118,7 @@ export function createTransport({ site, low, kit }: DesignContext): DesignPart {
   }
   for (const side of [-1, 1]) cars.box('cyan', [TRAIN_LENGTH - 9, .1, .06], [0, 1.55, side * (TRAIN.width / 2 + .01)]);
   const train = cars.build('T26 | train', paint.material);
+  train.traverse((node) => { node.castShadow = false; }); // it moves, and the shadow map is only redrawn when the port changes
   train.position.set(STATION, DECK + .3, LINE_Z);
   root.add(train);
 

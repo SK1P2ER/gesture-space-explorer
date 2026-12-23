@@ -462,7 +462,10 @@ const entryBase = entryQuery.get('base')?.toLowerCase();
 const tanegashimaGroundEntry = entryQuery.get('site') === 'ground' && (entryBase === 'tanegashima' || entryBase === 'cape');
 // Tanegashima 2126: the redesigned port. Without the flag the loaders stay null and its code is never fetched.
 const spaceport2126 = FLAGS.has('spaceport2126') && !shellCode && !guided;
-if (spaceport2126) localSpaceport.loadDesign = spaceport.loadDesign = () => import('./scene/spaceport');
+// A download that never answers must leave the authored port time to open (its own deadline is 20 s).
+const within = <T>(ms: number, work: Promise<T>) =>
+  Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`No answer within ${ms} ms`)), ms))]);
+if (spaceport2126) localSpaceport.loadDesign = spaceport.loadDesign = () => within(8000, import('./scene/spaceport'));
 const planetarium = !shellCode && !guided && FLAGS.has('planetarium') && !FLAGS.has('studio');
 const pickerEnabled = !shellCode && (planetarium || FLAGS.has('picker3d') || (tanegashimaGroundEntry && !guided));
 /**

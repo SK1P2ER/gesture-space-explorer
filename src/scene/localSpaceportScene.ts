@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {rememberMeshes} from './authoredMeshes';
 import {Rocket} from './rocketKit';
 import {SpaceportCollision,type SpaceportSite} from './spaceportCollision';
 import {isRegionalSurface} from './japanSiteStyle';
@@ -18,7 +19,7 @@ export type DesignModule=typeof import('./spaceport');
 
 const ROOT=`${import.meta.env.BASE_URL}spaceport/`;
 /** Metre-coordinate gameplay scene. It never owns a timer, trip, docking attempt or RAF. */
-export interface GroundPose { eye: [number, number, number]; target: [number, number, number] }
+export interface GroundPose { eye: [number, number, number]; target: [number, number, number]; /** The redesign's viewpoint this pose belongs to. */ view?: ViewpointId }
 
 export class LocalSpaceportScene {
   readonly scene=new THREE.Scene();
@@ -50,9 +51,9 @@ export class LocalSpaceportScene {
   private prep=0;
   private baseSite:SpaceportSite|null=null;
   private shadowKey='';
-  /** The authored meshes as loaded: a design may hide or trim them, and is rebuilt from these for another quality. */
-  private readonly authored:{mesh:THREE.Mesh;index:THREE.BufferAttribute|null;visible:boolean}[]=[];
-  constructor(private readonly host:HTMLElement,low:boolean,private readonly steer:(x:number,y:number)=>void,private readonly designModule:DesignModule|null=null) {
+  /** Puts the authored model back as loaded: a design may hide or trim it, and is rebuilt for another quality. */
+  private restoreAuthored:(()=>void)|null=null;
+  constructor(private readonly host:HTMLElement,low:boolean,private readonly steer:(x:number,y:number)=>void,private designModule:DesignModule|null=null) {
     this.low=low;
     this.renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});
     this.renderer.domElement.id='spaceport-ground-canvas';this.renderer.domElement.tabIndex=0;
@@ -80,7 +81,7 @@ export class LocalSpaceportScene {
   private makeVehicle(low:boolean){return new Rocket({design:'shuttle',engines:5,quality:low?'low':'high',textureSize:low?64:512});}
   async load(signal:AbortSignal) {
     try {
-      const [asset,metadata,vehicleData]=await Promise.all([fetch(`${ROOT}tanegashima-m03.glb`,{signal}),fetch(`${ROOT}site.json`,{signal}),this.designModule?null:fetchSpceLineVehicle(ROOT,signal)]);
+      let [asset,metadata,vehicleData]=await Promise.all([fetch(`${ROOT}tanegashima-m03.glb`,{signal}),fetch(`${ROOT}site.json`,{signal}),this.designModule?null:fetchSpceLineVehicle(ROOT,signal)]);
       if(!asset.ok||!metadata.ok)throw new Error('Spaceport assets unavailable');
       const site=await metadata.json() as SpaceportSite;
       const gltf=await new GLTFLoader().setDRACOLoader(this.draco).parseAsync(await asset.arrayBuffer(),ROOT);
@@ -104,13 +105,11 @@ export class LocalSpaceportScene {
       });
       this.scene.add(gltf.scene);
       if (this.designModule) {
-        // The curbside arrival (its passengers and pod) stays in the Launch Preview; from the air it is only triangles.
-        gltf.scene.traverse(object => { if (object.name.startsWith('Arrival')) object.visible = false; });
-        gltf.scene.traverse(object => { if (object instanceof THREE.Mesh) this.authored.push({ mesh: object, index: object.geometry.getIndex(), visible: object.visible }); });
+        this.restoreAuthored = rememberMeshes(gltf.scene);
         this.installDesign(site);
-        this.renderer.shadowMap.autoUpdate = false;
-        this.reset();
       }
+      // Without a design to load (or when it failed), the authored port shows its own curbside vehicle.
+      if (!vehicleData && !this.design) vehicleData = await fetchSpceLineVehicle(ROOT, signal);
       this.spceLine = vehicleData && await loadSpceLineVehicle(ROOT, this.draco, signal, vehicleData);
       if (this.spceLine && !signal.aborted && !this.disposed) {
         applyLegacyArrivalVisibility(gltf.scene, this.spceLine);
@@ -120,11 +119,13 @@ export class LocalSpaceportScene {
       await this.vehicle.ready;
     } finally {this.draco.dispose();if(signal.aborted||this.disposed)this.dispose();}
   }
-  private fit(){const {width,height}=this.host.getBoundingClientRect(),ratio=Math.min(devicePixelRatio,this.low?1:1.5)*this.resolutionScale;if(!width||!height||(width===this.width&&height===this.height&&ratio===this.ratio))return;this.width=width;this.height=height;this.ratio=ratio;this.camera.aspect=width/height;this.camera.fov=p24VerticalFov(P24_CAMERAS.overview,this.camera.aspect);this.camera.updateProjectionMatrix();this.renderer.setPixelRatio(ratio);this.renderer.setSize(width,height,false);}
+  private fit(){const {width,height}=this.host.getBoundingClientRect(),ratio=Math.min(devicePixelRatio,this.low?1:1.5)*this.resolutionScale;if(!width||!height||(width===this.width&&height===this.height&&ratio===this.ratio))return;this.width=width;this.height=height;this.ratio=ratio;this.camera.aspect=width/height;this.camera.fov=p24VerticalFov(P24_CAMERAS.overview,this.camera.aspect);this.camera.updateProjectionMatrix();this.renderer.setPixelRatio(ratio);this.renderer.setSize(width,height,false);this.reframe();}
+  /** A viewpoint is framed for the shape of the screen: take it again when the first real size, a rotation or a resize arrives. */
+  private reframe(){const view=this.director?.active;if(view)this.goTo(view,!this.director!.moving);}
   /** The ground camera's pose (eye and orbit target, which also fix the zoom), so a view that covers it can hand it back. */
-  viewPose():GroundPose{return {eye:this.camera.position.toArray() as GroundPose['eye'],target:this.controls.target.toArray() as GroundPose['target']};}
+  viewPose():GroundPose{return {eye:this.camera.position.toArray() as GroundPose['eye'],target:this.controls.target.toArray() as GroundPose['target'],...(this.activeView&&{view:this.activeView})};}
   /** Back to a saved pose. Any leftover drag momentum (damping) is spent first, so the camera doesn't drift off it. */
-  restoreView(pose:GroundPose){if(this.docking)return;this.takeCamera();const damping=this.controls.enableDamping;this.controls.enableDamping=false;this.controls.update();this.camera.position.fromArray(pose.eye);this.controls.target.fromArray(pose.target);this.controls.update();this.controls.enableDamping=damping;}
+  restoreView(pose:GroundPose){if(this.docking)return;this.takeCamera();const damping=this.controls.enableDamping;this.controls.enableDamping=false;this.controls.update();this.camera.position.fromArray(pose.eye);this.controls.target.fromArray(pose.target);this.controls.update();this.controls.enableDamping=damping;if(pose.view)this.goTo(pose.view,true);}
   private readonly takeCamera=()=>{this.director?.cancel();};
   /** The viewpoint on screen or being approached; null without the redesign or once the visitor has moved. */
   get activeView():ViewpointId|null{return this.director?.active??null;}
@@ -141,17 +142,23 @@ export class LocalSpaceportScene {
   private readonly onPointer=(event:PointerEvent)=>{if(this.docking&&(event.pointerType==='mouse'||event.buttons)){const rect=this.renderer.domElement.getBoundingClientRect();this.steer((event.clientX-rect.left)/rect.width*2-1,(event.clientY-rect.top)/rect.height*2-1);}};
   private installDesign(site:SpaceportSite){
     if(!this.designModule||!this.model)return;
-    if(this.design){
-      this.design.dispose();
-      for(const {mesh,index,visible} of this.authored){
-        mesh.visible=visible;
-        // dispose() frees the trimmed index's buffer too; the geometry uploads again when next drawn.
-        if(mesh.geometry.getIndex()!==index){mesh.geometry.dispose();mesh.geometry.setIndex(index);}
-      }
+    const rebuilt=this.design!==null;
+    this.design?.dispose();this.design=null;this.restoreAuthored?.();
+    try{
+      this.design=new this.designModule.SpaceportDesign({scene:this.scene,model:this.model,site,low:this.low,host:'ground'});
+    }catch(error){
+      // The visitor keeps a working port: the authored one, with its own camera.
+      console.warn('Tanegashima 2126 could not be built; showing the authored port',error);
+      this.restoreAuthored?.();this.designModule=null;this.director=null;this.baseSite=null;
+      this.collision=new SpaceportCollision(site);this.renderer.shadowMap.autoUpdate=true;this.reset();
+      return;
     }
-    this.design=new this.designModule.SpaceportDesign({scene:this.scene,model:this.model,site,low:this.low,host:'ground'});
+    // The curbside arrival (its passengers and pod) stays in the Launch Preview; from the air it is only triangles.
+    this.model.traverse(object=>{if(object instanceof THREE.Mesh&&object.name.includes('Arrival'))object.visible=false;});
     this.collision=new SpaceportCollision(this.design.site);
+    this.renderer.shadowMap.autoUpdate=false;
     this.baseSite=site;this.shadowKey='';
+    if(!rebuilt)this.reset();
   }
   private setQuality(low:boolean){
     if(this.low===low)return;this.low=low;if(this.baseSite)this.installDesign(this.baseSite);this.pendingVehicle?.dispose();
@@ -214,7 +221,7 @@ export class LocalSpaceportScene {
     this.model?.traverse(node=>{if(node instanceof THREE.Mesh){geometries.add(node.geometry);for(const material of Array.isArray(node.material)?node.material:[node.material])materials.add(material);}});
     for(const geometry of geometries)geometry.dispose();for(const material of materials){for(const value of Object.values(material))if(value instanceof THREE.Texture)textures.add(value);material.dispose();}
     for(const texture of textures){texture.dispose();if(typeof ImageBitmap!=='undefined'&&texture.image instanceof ImageBitmap)texture.image.close();}
-    this.model=null;this.authoredStack=null;this.authored.length=0;
+    this.model=null;this.authoredStack=null;this.restoreAuthored=null;
   }
   dispose(){
     if(this.disposed)return;this.disposed=true;this.resize.disconnect();this.controls.removeEventListener('start',this.takeCamera);this.controls.dispose();this.renderer.domElement.removeEventListener('pointermove',this.onPointer);
