@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ARM, armPose, createBoardingBridge, HATCH_DECK, STACK_AT_HATCH } from '../src/scene/spaceport/boardingBridge';
 import { CameraDirector } from '../src/scene/spaceport/cameraDirector';
 import { createKit } from '../src/scene/spaceport/kit';
+import { SpaceportDesign } from '../src/scene/spaceport';
 import { PLAN } from '../src/scene/spaceport/layout';
 import { createLighting } from '../src/scene/spaceport/lighting';
 import { P24_SUN_DIRECTION } from '../src/scene/p24BlenderLook';
@@ -191,6 +192,23 @@ describe('light, sky and railway', () => {
     expect(day.horizon).toEqual(noon.haze.toArray()); expect(day.zenith).toEqual(noon.zenith.toArray());
     expect(day.horizon[2]).toBeGreaterThan(day.horizon[0]); // blue, not dusk
     expect(day.sun).toEqual(P24_SUN_DIRECTION);
+  });
+
+  it('no part draws with a sky reflection that has been let go', () => {
+    const { kit: _, ...input } = context(false, 'ground'), design = new SpaceportDesign(input);
+    const gone = new Set<THREE.Texture>(), watched = new Set<THREE.Texture>();
+    for (const sunElevation of [40, 12, 4, -6, -20, 30]) {
+      design.update(frame({ dt: 1, sunElevation }));
+      design.root.traverse((node) => {
+        const map = ((node as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined)?.envMap;
+        if (!map) return;
+        expect(gone.has(map), `${node.name} at ${sunElevation}°`).toBe(false);
+        if (!watched.has(map)) { watched.add(map); map.addEventListener('dispose', () => gone.add(map)); }
+      });
+    }
+    expect(gone.size).toBeGreaterThan(2);
+    design.dispose();
+    expect(gone.size).toBe(watched.size);
   });
 
   it('the covered walkway runs from the platform into the terminal wall, on legs', () => {

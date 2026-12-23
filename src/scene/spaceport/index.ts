@@ -33,7 +33,8 @@ export class SpaceportDesign {
     const context: DesignContext = { ...input, kit: this.kit };
     this.root.name = 'Tanegashima 2126';
     try {
-      for (const create of [createEnvironment, createTerminal, createLaunchComplex, createBoardingBridge, createMissionControl, createTransport, createLighting]) {
+      // Lighting first: it replaces the sky's reflection, and a part still holding the old one would upload it again.
+      for (const create of [createLighting, createEnvironment, createTerminal, createLaunchComplex, createBoardingBridge, createMissionControl, createTransport]) {
         const part = create(context);
         this.parts.push(part);
         this.root.add(part.root);
