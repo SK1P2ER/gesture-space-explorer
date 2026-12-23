@@ -8,6 +8,8 @@ export const PLAN = {
     center: [-154, 10.3, -137] as const,
     /** Keep the whole building inside this box: P24_CAMERAS.pad looks at the launch pad from (-152, 82, -108). */
     bounds: { min: [-246, 6, -206] as const, max: [-64, 48, -84] as const },
+    /** Its north wall stands at this z, under the eaves. */
+    northWall: -186,
     /** The authored kerbside doors. The Launch Preview plays its passenger arrival here: leave this opening clear. */
     entrance: { x: [-160, -146] as const, z: -111, floor: 10.3 },
   },

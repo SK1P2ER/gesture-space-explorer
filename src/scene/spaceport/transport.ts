@@ -8,6 +8,8 @@ import type { DesignContext, DesignPart } from './types';
  * The line ends at the port: the assembly building (x -107…-33, z -277…-211) stands across its eastward path, and an
  * arrival station beside the terminal needs no through track.
  */
+/** The terminal's north wall (terminal.ts), where the station's covered walkway goes in. */
+const TERMINAL_WALL = PLAN.terminal.northWall;
 const { z: LINE_Z, deck: DECK, stationX: STATION } = PLAN.maglev;
 const WEST = -745, EAST = -119, PORTAL = -690;
 const PLATFORM = 62;
@@ -93,9 +95,16 @@ export function createTransport({ site, low, kit }: DesignContext): DesignPart {
     line.box('warm', [6, .08, .16], [x, DECK + 6.5 - .3 * i * i, platformZ - 2]);
   }
   // Covered way to the terminal.
-  const walkFrom = platformZ + 4, walkTo = PLAN.terminal.bounds.min[2] + 4;
+  const walkFrom = platformZ + 4, walkTo = TERMINAL_WALL + .4;
   line.box('ceramic', [5, .7, walkTo - walkFrom], [STATION, DECK + .15, (walkFrom + walkTo) / 2]).box('ceramic', [6, .3, walkTo - walkFrom], [STATION, DECK + 4.2, (walkFrom + walkTo) / 2]);
   for (const side of [-1, 1]) line.box('glass', [.12, 3.4, walkTo - walkFrom], [STATION + side * 2.4, DECK + 2.3, (walkFrom + walkTo) / 2]);
+  for (const z of [walkFrom + 11, walkTo - 11]) for (const side of [-1, 1]) {
+    line.strut('ceramic', new THREE.Vector3(STATION + side * 2, groundAt(site, STATION + side * 2, z) - .5, z), new THREE.Vector3(STATION + side * 2, DECK, z), .4, .34, 8);
+  }
+  // Where it enters the terminal's upper floor.
+  for (const side of [-1, 1]) line.box('ceramic', [.7, 5.4, 1.6], [STATION + side * 3.1, DECK + 2.2, TERMINAL_WALL - .6]);
+  line.box('ceramic', [6.9, .7, 1.6], [STATION, DECK + 4.8, TERMINAL_WALL - .6]);
+  colliders.push({ min: [STATION - 3.5, DECK - 1, LINE_Z + 13], max: [STATION + 3.5, DECK + 5.2, TERMINAL_WALL] });
   colliders.push({ min: [STATION - PLATFORM / 2 - 5, 3, LINE_Z - 5], max: [STATION + PLATFORM / 2 + 5, DECK + 9, LINE_Z + 13] });
 
   // Service vehicles parked on the apron, part of the same mesh.

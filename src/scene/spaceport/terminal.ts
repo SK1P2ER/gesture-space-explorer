@@ -107,7 +107,7 @@ export function createTerminal({ kit, low }: DesignContext): DesignPart {
     const x = lerp(x0, x1, u), z = lerp(z0, z1, u);
     out.set(x, v ? roofHeight(roof, x, z) - thick + .1 : y0, z);
   }, true));
-  wall(-107, -186, -210, -186, 'ceramic', MAIN, FLOOR, deepMain);
+  wall(-107, PLAN.terminal.northWall, -210, PLAN.terminal.northWall, 'ceramic', MAIN, FLOOR, deepMain);
   wall(-210, -186, -210, frontage(-210), 'ceramic', MAIN, FLOOR, deepMain);
   wall(-107, frontage(-107), -107, -186, 'glass', MAIN, FLOOR, deepMain);
 
