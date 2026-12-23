@@ -53,7 +53,7 @@ import { SolarSystem } from './scene/solarSystem';
 import { MAX_TIME, MIN_TIME, SimClock } from './sim/clock';
 import { linkSearch, parseDeepLink } from './app/deepLink';
 import { afterStartFresh, idleAtCape, startPlan, type StartFacts } from './app/startPlan';
-import { readFlight } from './app/flightLink';
+import { flights, readFlight } from './app/flightLink';
 import { CreditsDialog } from './ui/credits';
 import { DebugOverlay } from './ui/debugOverlay';
 import { GestureHud } from './ui/gestureHud';
@@ -106,6 +106,7 @@ import { gestureMessage } from './app/gestureMessage';
 import { miniMap } from './app/miniMap';
 import { DestinationPreviewCamera } from './scene/destinationPreviewCamera';
 import { PickerFlowController } from './app/pickerFlowController';
+import type { TerminalHud } from './ui/spaceport/terminalHud';
 import { localHours, presetTimes, type TimePreset } from './app/timePresets';
 import { nextJezeroLandmark } from './app/jezeroLandmarks';
 
@@ -322,7 +323,8 @@ const journeyView = new JourneyStatusView(() => {
   if (journeyTracker.phase !== 'arrived') return;
   journeyTracker.end();
   basePanel.showOverview();
-  requestAnimationFrame(() => document.querySelector<HTMLElement>('#base-tab-overview')?.focus({ preventScroll: true }));
+  if (terminalHud && mission.base?.base.id === 'cape') terminalHud.focus();
+  else requestAnimationFrame(() => document.querySelector<HTMLElement>('#base-tab-overview')?.focus({ preventScroll: true }));
 });
 const returnJourneyButton = document.createElement('button');
 returnJourneyButton.type = 'button';
@@ -479,6 +481,20 @@ const pickerFlow = new PickerFlowController({
   dev: import.meta.env.DEV ? (exposed) => Object.assign((window as unknown as { __app: object }).__app, exposed) : undefined,
 });
 addEventListener('resize', () => pickerFlow.picker?.logic.setViewport(innerWidth, innerHeight));
+// Tanegashima 2126: the terminal HUD replaces the ground view's cards. If it cannot load, they simply stay.
+let terminalHud: TerminalHud | null = null;
+if (spaceport2126) void import('./ui/spaceport/terminalHud').then(({ TerminalHud }) => {
+  terminalHud = new TerminalHud({
+    startJourney: (button) => void pickerFlow.planJourney(JOURNEY_ROUTE, button),
+    openFlight: (number, button) => {
+      const route = flights.find((f) => f.number === number)?.route;
+      if (route) void pickerFlow.planJourney(route, button, route === MOON_ROUTE ? { guidedMoon: false } : {});
+    },
+    goTo: (view) => localSpaceport.goTo(view, reducedMotion.matches),
+    openPassport: () => bus.emit({ type: 'togglePassport', open: true }),
+    openSettings: () => bus.emit({ type: 'toggleMenu', open: true }),
+  });
+}).catch((error: unknown) => console.warn('Terminal HUD unavailable; the base panel stays', error));
 /**
  * SPIKE (?flags=picker3d,studio): free mode's screens 2–3 are drawn as a studio of their own (scene/studioStage.ts) by
  * this renderer in this loop, instead of the solar-system scene. Without the flag nothing below is created or changed.
@@ -520,6 +536,7 @@ modes.onChange((to) => {
     boardingFlight = pickerFlow.flow?.screen === 'confirm' && !!pickerFlow.picker?.view.usesAtlas &&
       !planetarium && !guided?.session.active;
   } else if (to !== 'travel' && to !== 'docking') boardingFlight = false;
+  if (to !== 'baseView') terminalHud?.collapse();
   document.body.classList.toggle('sl-landing', boardingFlight && to === 'docking');
   document.body.classList.toggle('sl-arrival', arrived);
   document.body.classList.toggle('sl-launch', boardingFlight && to === 'launch');
@@ -603,7 +620,7 @@ attachPageLifecycle({
   // Keep the controls/listeners, but resume in manual mode rather than restoring a stale camera lease.
   // TrackingSession stops on every pagehide and whenever the page is hidden; pageshow deliberately never reopens the camera.
   resume: cancelCinematic,
-  dispose: () => { ignition.dispose(); guided?.dispose(); journeyView.dispose(); saveCheckpoint();localSpaceport.dispose();japanViewControls.dispose();japanDetail.dispose();cancelCinematic(); cinematic.dispose(); cinematicControls.dispose(); spaceport.dispose(); },
+  dispose: () => { terminalHud?.dispose(); ignition.dispose(); guided?.dispose(); journeyView.dispose(); saveCheckpoint();localSpaceport.dispose();japanViewControls.dispose();japanDetail.dispose();cancelCinematic(); cinematic.dispose(); cinematicControls.dispose(); spaceport.dispose(); },
 });
 showcases.operationsEnabled = FLAGS.has('operations');
 showcases.operationsAt = (id) => {
@@ -1456,6 +1473,14 @@ renderer.setAnimationLoop((now) => {
     pickerFlow.openPortOverview = false;
     basePanel.showOverview();
   }
+  // Before the shortcut's focus: Back returns to a HUD button, which must be on screen again to take it.
+  terminalHud?.render({
+    visible: spaceportAvailable && localSpaceport.active && !owning && flowScreen === 'closed' && !checkpointPending && !mission.horizon && journeyPhase === null,
+    covered: state.menuOpen ? 'settings' : state.passportOpen ? 'passport' : state.weightOpen ? 'other' : null,
+    lang: state.lang, timeMs: clock.time, view: localSpaceport.activeView,
+    confirmed: flow?.confirmedFor(pickerFlow.flowMission()) ?? null,
+    flights: terminalHud.departures((route) => canPlanJourney(route)),
+  });
   if (pickerFlow.shortcutFocus) {
     pickerFlow.shortcutFocus.focus({ preventScroll: true });
     pickerFlow.shortcutFocus = null;
@@ -1554,6 +1579,7 @@ renderer.setAnimationLoop((now) => {
   if (document.body.dataset.mode !== modes.mode) document.body.dataset.mode = modes.mode;
   cleanView.update(state.lang, modes.mode);
   chrome.update(now, modes.mode, gestures.ui.pointer !== null);
+  if (terminalHud?.insets) rig.setInsets(terminalHud.insets);
   if (journeyFrameCut) { journeyFrameCut = false; rig.settleFraming(); }
   if (cleanView.active) rig.setInsets({ top: 0, right: 0, bottom: 0, left: 0 });
   // Optional warm-up must not retain programs belonging to replaceable base or
