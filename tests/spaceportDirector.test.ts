@@ -6,7 +6,8 @@ import { CameraDirector } from '../src/scene/spaceport/cameraDirector';
 import { createKit } from '../src/scene/spaceport/kit';
 import { PLAN } from '../src/scene/spaceport/layout';
 import { createLighting } from '../src/scene/spaceport/lighting';
-import { SkyState, sunDirection } from '../src/scene/spaceport/skyModel';
+import { P24_SUN_DIRECTION } from '../src/scene/p24BlenderLook';
+import { previewDay, SkyState, sunDirection } from '../src/scene/spaceport/skyModel';
 import { createTransport, trainOffset } from '../src/scene/spaceport/transport';
 import { type DesignContext, type DesignFrame, VIEWPOINTS } from '../src/scene/spaceport/types';
 import { groundAt, type SiteBox, type SpaceportSite } from '../src/scene/spaceportCollision';
@@ -172,12 +173,36 @@ describe('light, sky and railway', () => {
     expect(input.scene.children).toHaveLength(2);
   });
 
-  it('leaves the light of the Launch Preview alone', () => {
+  it('in the Launch Preview it shows its sky by day only, and leaves the light to the preview', () => {
     const input = context(false, 'preview'), sun = input.scene.children[0] as THREE.DirectionalLight;
-    const part = createLighting(input);
-    part.update!(frame({ night: 1, sunElevation: -20 }));
-    expect(input.scene.fog).toBeNull(); expect(sun.intensity).toBe(3);
-    expect(part.root.getObjectByName('T26 | sky')).toBeUndefined();
+    const hostSky = new THREE.Mesh(); hostSky.name = 'Preview daylight sky'; input.scene.add(hostSky);
+    const part = createLighting(input), sky = part.root.getObjectByName('T26 | sky')!;
+    for (const [sunElevation, night, day] of [[40, 0, true], [4, .35, false], [-20, 1, false], [40, 0, true]] as const) {
+      part.update!(frame({ night, sunElevation }));
+      expect([sky.visible, hostSky.visible]).toEqual([day, !day]);
+      expect(input.scene.fog).toBeNull(); expect(sun.intensity).toBe(3);
+    }
+    part.dispose();
+    expect(hostSky.visible).toBe(true);
+  });
+
+  it('the Launch Preview has the midday colours of the ground view, with the Sun where its shadows are drawn from', () => {
+    const day = previewDay(), noon = new SkyState().set(40);
+    expect(day.horizon).toEqual(noon.haze.toArray()); expect(day.zenith).toEqual(noon.zenith.toArray());
+    expect(day.horizon[2]).toBeGreaterThan(day.horizon[0]); // blue, not dusk
+    expect(day.sun).toEqual(P24_SUN_DIRECTION);
+  });
+
+  it('the covered walkway runs from the platform into the terminal wall, on legs', () => {
+    const part = createTransport(context(false, 'ground'));
+    const { stationX, deck, z } = PLAN.maglev, wall = PLAN.terminal.northWall;
+    expect(part.colliders!.some((c) => c.min[0] < stationX && c.max[0] > stationX && c.min[1] < deck && c.max[1] > deck + 4 && c.min[2] <= z + 13 && c.max[2] >= wall)).toBe(true);
+    const mesh = part.root.getObjectByName('T26 | railway') as THREE.Mesh;
+    mesh.updateMatrixWorld(true);
+    for (let at = z + 12; at < wall; at += 2) {
+      const hit = new THREE.Raycaster(new THREE.Vector3(stationX, deck + 2.5, at), new THREE.Vector3(0, -1, 0), 0, 4).intersectObject(mesh);
+      expect(hit.length, `floor at z ${at}`).toBeGreaterThan(0);
+    }
     part.dispose();
   });
 

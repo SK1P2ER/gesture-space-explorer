@@ -11,6 +11,7 @@ import { createTransport } from './transport';
 import type { DesignContext, DesignFrame, DesignPart } from './types';
 
 export { CameraDirector, PAD_SHOT } from './cameraDirector';
+export { previewDay } from './skyModel';
 export { VIEWPOINTS, type ViewpointId } from './types';
 
 /**

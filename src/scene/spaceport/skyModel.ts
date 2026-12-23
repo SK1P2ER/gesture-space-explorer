@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { P24_EXPOSURE, P24_SUN_DIRECTION } from '../p24BlenderLook';
+import type { LightingPreset } from '../previewDaylight';
 
 /**
  * The daylight of Tanegashima 2126 as pure data: everything the sky, haze, sun and fill light need for one
@@ -76,6 +78,26 @@ export class SkyState {
     else sunDirection(Math.max(elevation, 16), this.lightDirection);
     return this;
   }
+}
+
+/** The Sun's elevation (degrees) that stands for each light of the Launch Preview. */
+export const PREVIEW_ELEVATION = { day: 40, sunset: 4, night: -20 } as const;
+
+/**
+ * Day in the Launch Preview, in the ground view's midday colours. The Sun stays where the preview has it: its shadow
+ * maps are drawn once, for that direction, and the disc in the sky must agree with them.
+ */
+export function previewDay(): LightingPreset {
+  const sky = new SkyState().set(PREVIEW_ELEVATION.day);
+  const rgb = (color: THREE.Color): RGB => [color.r, color.g, color.b];
+  return {
+    sun: P24_SUN_DIRECTION, sunColor: rgb(sky.sun), sunIntensity: sky.sunIntensity,
+    horizon: rgb(sky.haze), mid: rgb(sky.middle), zenith: rgb(sky.zenith), sky: 1,
+    hemiGround: 0xffffff, hemi: 1, hemiWhite: 1, fill: { sky: sky.fill, ground: sky.bounce, intensity: sky.fillIntensity },
+    env: .72, exposure: P24_EXPOSURE,
+    // Linear, like the preview's other lights (another kind of fog would recompile every shader), about as thick as the ground's.
+    fog: [900, 7600], landFade: [sky.sea.r, sky.sea.g, sky.sea.b],
+  };
 }
 
 export const MOON = new THREE.Vector3(-.62, .56, .55).normalize();

@@ -259,6 +259,7 @@ export class SpaceportPreview {
           this.design = new this.designModule.SpaceportDesign({ scene: this.scene, model: gltf.scene, site, low: !this.renderer.shadowMap.enabled, host: 'preview' });
           this.collision = new SpaceportCollision(this.design.site);
           this.terminalCollision = new SpaceportCollision(this.design.site, .2);
+          this.daylight.setDay(this.designModule.previewDay());
         } catch (error) { // never cost the visitor the launch
           console.warn('Tanegashima 2126 could not be built; showing the authored port', error);
           restore();

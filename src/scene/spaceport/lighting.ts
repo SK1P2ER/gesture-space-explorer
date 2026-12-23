@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createSkyDome } from './skyDome';
-import { paintSkyReflection, SkyState } from './skyModel';
+import { P24_SUN_DIRECTION } from '../p24BlenderLook';
+import { paintSkyReflection, PREVIEW_ELEVATION, SkyState } from './skyModel';
 import { createPaintMaterial, PaintBatch } from './skyPaint';
 import { groundAt } from '../spaceportCollision';
 import type { DesignContext, DesignPart } from './types';
@@ -20,7 +21,12 @@ const FLOODS = [
 export function createLighting({ scene, kit, site, low, host }: DesignContext): DesignPart {
   const root = new THREE.Group();
   root.name = 'T26 | lighting';
-  const state = new SkyState().set(40);
+  const state = new SkyState(), ground = host === 'ground';
+  const setSky = (elevation: number) => {
+    state.set(elevation);
+    if (!ground && elevation === PREVIEW_ELEVATION.day) state.sunDirection.fromArray(P24_SUN_DIRECTION).normalize(); // see previewDay()
+  };
+  setSky(40);
 
   // Pad masts, lamp heads and amber beacons.
   const paint = createPaintMaterial(), masts = new PaintBatch(), up = new THREE.Vector3(0, 1, 0);
@@ -29,10 +35,10 @@ export function createLighting({ scene, kit, site, low, host }: DesignContext): 
   const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), at = new THREE.Vector3(), size = new THREE.Vector3(), aim = new THREE.Matrix4();
   let lamp = 0;
   for (const [x, z] of MASTS) {
-    const ground = groundAt(site, x, z);
-    masts.strut('titanium', at.set(x, ground - .5, z).clone(), size.set(x, MAST_TOP, z).clone(), .55, .24, 6);
+    const base = groundAt(site, x, z);
+    masts.strut('titanium', at.set(x, base - .5, z).clone(), size.set(x, MAST_TOP, z).clone(), .55, .24, 6);
     const yaw = Math.atan2(-x, -z);
-    masts.box('navy', [5.4, 2.5, .35], [x, MAST_TOP, z], yaw).box('concrete', [2.4, 1, 2.4], [x, ground + .3, z]);
+    masts.box('navy', [5.4, 2.5, .35], [x, MAST_TOP, z], yaw).box('concrete', [2.4, 1, 2.4], [x, base + .3, z]);
     aim.lookAt(at.set(0, 34, 0), size.set(x, MAST_TOP, z), up);
     turn.setFromRotationMatrix(aim);
     for (let i = 0; i < 4; i++) {
@@ -76,12 +82,13 @@ export function createLighting({ scene, kit, site, low, host }: DesignContext): 
   const reflect = () => { for (const material of mirrors) { material.envMap = reflection; material.envMapIntensity = material === ceramic || material === paint.material ? .35 : .9; } };
   reflect();
 
-  // The Launch Preview has its own sky, fog and lights.
-  const dome = host === 'ground' ? createSkyDome(low) : null;
+  // The Launch Preview has its own fog and lights, and its own sky at sunset and night; by day it shows this one.
+  const dome = createSkyDome(low);
+  root.add(dome.mesh);
+  const hostSky = ground ? null : scene.getObjectByName('Preview daylight sky');
   const fog = new THREE.FogExp2(0xffffff, state.fog);
   let sun: THREE.DirectionalLight | null = null, fill: THREE.HemisphereLight | null = null, hostStars: THREE.Points | null = null;
-  if (dome) {
-    root.add(dome.mesh);
+  if (ground) {
     for (const child of scene.children) {
       if (child instanceof THREE.DirectionalLight) sun = child;
       else if (child instanceof THREE.HemisphereLight) fill = child;
@@ -107,9 +114,12 @@ export function createLighting({ scene, kit, site, low, host }: DesignContext): 
     root,
     update(frame) {
       clock += frame.dt;
-      if (frame.sunElevation !== elevation) { state.set(elevation = frame.sunElevation); dome?.set(state); }
-      if (dome) {
-        dome.setTime(frame.time);
+      if (frame.sunElevation !== elevation) { setSky(elevation = frame.sunElevation); dome.set(state); }
+      dome.setTime(frame.time);
+      if (!ground) {
+        dome.mesh.visible = elevation === PREVIEW_ELEVATION.day;
+        if (hostSky) hostSky.visible = !dome.mesh.visible;
+      } else {
         fog.color.copy(state.haze); fog.density = state.fog;
         scene.fog = fog; scene.background = null;
         if (sun) { sun.color.copy(state.sun); sun.intensity = state.sunIntensity; sun.position.copy(state.lightDirection).multiplyScalar(800); }
@@ -132,13 +142,14 @@ export function createLighting({ scene, kit, site, low, host }: DesignContext): 
     },
     dispose() {
       root.removeFromParent();
-      dome?.dispose();
+      dome.dispose();
+      if (hostSky) hostSky.visible = true;
       for (const mesh of [root.children[0] as THREE.Mesh, lamps]) mesh.geometry.dispose();
       lamps.dispose(); (lamps.material as THREE.Material).dispose(); paint.material.dispose();
       for (const light of floods) light.dispose();
       for (const material of mirrors) material.envMap = null;
       reflection.dispose();
-      if (!dome) return;
+      if (!ground) return;
       if (scene.fog === fog) { scene.fog = before.fog; scene.background = before.background; }
       if (shadowBefore) setShadow(shadowBefore.size, shadowBefore.normalBias);
       if (sun && before.sun) { sun.color.copy(before.sun.color); sun.position.copy(before.sun.position); sun.intensity = before.sun.intensity; }
