@@ -369,7 +369,7 @@ export class SpaceportPreview {
       frameP24Camera(this.camera, P24_BOARDING_CAMERA, eye, target, this.bands, p24BoardingPoints(shortLandscape), shortLandscape ? 2.6 : 1.25);
     }
     else if (view === 'overview' || view === 'terminal' || view === 'pad' || view === 'deck') {
-      const shot = P24_CAMERAS[view];
+      const shot = view === 'pad' && this.designModule ? this.designModule.PAD_SHOT : P24_CAMERAS[view];
       p24CameraPose(shot, eye, target);
       if (view === 'terminal' || view === 'pad') {
         const phonePad = view === 'pad' && this.camera.aspect < .8;

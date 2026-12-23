@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PLAN } from './layout';
+import { P24_CAMERAS } from '../p24BlenderLook';
 import type { ViewpointId } from './types';
 
 type Point = readonly [number, number, number];
@@ -17,6 +18,12 @@ const SHOTS: Record<ViewpointId, { wide: Shot; tall: Shot }> = {
   vehicle: { wide: { eye: [-72, 47, 62], target: [-4, 39, -4] }, tall: { eye: [-62, 48, 66], target: [-5, 38, -4] } },
   bridge: { wide: { eye: [-112, 58, -30], target: [-33, 34, -36] }, tall: { eye: [-104, 54, -20], target: [-24, 37, -27] } },
 };
+
+/**
+ * The Launch Preview's and the mission departure's pad shot. The authored one looks past the new access tower, which
+ * would stand in front of the rocket; from the landing-zone side the tower and its arm are beside it.
+ */
+export const PAD_SHOT = { eye: [-150, 70, 40], forward: [.943, -.214, -.252], horizontalFov: P24_CAMERAS.pad.horizontalFov, orbitDistance: 159 } satisfies typeof P24_CAMERAS.pad;
 
 /** What a scripted move flies over: solid volumes of the master plan and the authored site, [min, max]. */
 const OBSTACLES: readonly (readonly [Point, Point])[] = [

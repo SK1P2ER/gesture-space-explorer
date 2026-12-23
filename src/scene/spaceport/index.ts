@@ -10,7 +10,7 @@ import { createTerminal } from './terminal';
 import { createTransport } from './transport';
 import type { DesignContext, DesignFrame, DesignPart } from './types';
 
-export { CameraDirector } from './cameraDirector';
+export { CameraDirector, PAD_SHOT } from './cameraDirector';
 export { VIEWPOINTS, type ViewpointId } from './types';
 
 /**
