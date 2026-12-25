@@ -23,6 +23,9 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
+// How long the app may take to answer. Without a graphics card (Linux CI) a frame takes half a second or more, and the
+// clock of a flight moves by a limited step each frame: the end of a skipped flight alone took up to 6 s there.
+const SOON = process.platform === 'win32' ? 5000 : 30000;
 const DESK = { width: 1280, height: 800 }, PHONE = { width: 390, height: 844 }, LAND = { width: 844, height: 390 };
 
 async function open(query, { viewport = DESK, reducedMotion = 'reduce', hasTouch = false } = {}) {
@@ -415,7 +418,7 @@ for (const lang of ['my', 'ja', 'en']) {
       await handle.tap();
       await page.locator('#base-tab-travel').tap();
       await handle.tap();
-      await page.locator('#journey-arrival').waitFor({ state: 'visible', timeout: 5000 });
+      await page.locator('#journey-arrival').waitFor({ state: 'visible', timeout: SOON });
       const panel = await rect(page, '#base-panel'), close = await rect(page, '#base-panel > .close');
       assert.ok(close.top >= panel.top && close.bottom <= panel.bottom, `the × inside the folded panel ${JSON.stringify({ panel, close })}`);
       await page.locator('#journey-explore').tap();
@@ -478,8 +481,12 @@ test('phone flight keeps the spacecraft clear on both legs and puts Skip at the 
       assert.ok(!overlaps(hud, flash), JSON.stringify({ hud, flash }));
       if (flash) assert.ok(flash.bottom < viewport.height * .25, JSON.stringify(flash));
       assert.ok(bar.top > viewport.height * .75 && bar.bottom <= viewport.height, JSON.stringify(bar));
-      await skip.tap({ timeout: 5000 });
-      await skip.waitFor({ state: 'hidden', timeout: 5000 });
+      const before = await page.evaluate(() => { const t = window.__app.mission.trip; return t.elapsed / t.seconds; });
+      assert.ok(before < .7, `the tap must do the skipping, not the flight's own end: ${before}`);
+      await skip.tap({ timeout: SOON });
+      // Skip goes to the last 12 % of the flight, then the button leaves with it.
+      await page.waitForFunction(() => { const t = window.__app.mission.trip; return !t || t.elapsed / t.seconds >= .88; }, null, { timeout: 5000 });
+      await skip.waitFor({ state: 'hidden', timeout: SOON });
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
@@ -554,7 +561,7 @@ for (const [lang, leg] of [['my', 'return'], ['ja', 'return'], ['en', 'return'],
       assert.ok(await page.evaluate(() => (document.querySelector('#journey-live')?.textContent ?? '').length > 0), 'screen-reader live announcement stays populated');
       const auto = await rect(page, '#mission-overlay .auto-land');
       await page.touchscreen.tap(auto.left + auto.width / 2, auto.top + auto.height / 2);
-      await page.locator('#mission-overlay .auto-land[aria-pressed="true"]').waitFor({ timeout: 5000 });
+      await page.locator('#mission-overlay .auto-land[aria-pressed="true"]').waitFor({ timeout: SOON });
       await page.evaluate((fall) => { window.__app.mission.dock.params = fall; }, fall);
       await page.waitForFunction((to) => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === to, to);
       assert.deepEqual(errors, []);
@@ -585,7 +592,7 @@ test('Europa → Tanegashima (no journey banner): Earth map clears Landing Help 
     await page.waitForTimeout(300);
     const auto = await rect(page, '#mission-overlay .auto-land');
     await page.touchscreen.tap(auto.left + auto.width / 2, auto.top + auto.height / 2);
-    await page.locator('#mission-overlay .auto-land[aria-pressed="true"]').waitFor({ timeout: 5000 });
+    await page.locator('#mission-overlay .auto-land[aria-pressed="true"]').waitFor({ timeout: SOON });
     await page.evaluate((fall) => { window.__app.mission.dock.params = fall; }, fall);
     await page.waitForFunction(() => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === 'cape');
     assert.deepEqual(errors, []);
@@ -691,7 +698,7 @@ test('Tanegashima return: opening the phone sheet hides the arrival card until f
     await card.waitFor({ state: 'visible' });
     await checkFolded();
     await handle.tap();
-    await card.waitFor({ state: 'hidden', timeout: 5000 });
+    await card.waitFor({ state: 'hidden', timeout: SOON });
     assert.equal(await handle.getAttribute('aria-expanded'), 'true');
     // A locator tap may scroll the sheet past an obstruction. Check the actual touch targets first.
     const tabs = await page.locator('#base-panel .base-tab').evaluateAll((buttons) => buttons.map((button) => {
@@ -701,29 +708,29 @@ test('Tanegashima return: opening the phone sheet hides the arrival card until f
     assert.deepEqual(tabs.filter((tab) => tab.hit).map((tab) => tab.id), ['base-tab-overview', 'base-tab-travel']);
     const travel = tabs.find((tab) => tab.id === 'base-tab-travel');
     await page.touchscreen.tap(travel.x, travel.y);
-    await page.locator('#base-tab-travel[aria-selected="true"]').waitFor({ timeout: 5000 });
+    await page.locator('#base-tab-travel[aria-selected="true"]').waitFor({ timeout: SOON });
     assert.equal(await card.isVisible(), false);
     await handle.tap();
-    await card.waitFor({ state: 'visible', timeout: 5000 });
+    await card.waitFor({ state: 'visible', timeout: SOON });
     await checkFolded();
     assert.deepEqual(await outOfReach(page), []);
     // A keyboard user can toggle the sheet twice without focus jumping to Explore.
     await handle.focus();
     await page.keyboard.press('Enter');
-    await card.waitFor({ state: 'hidden', timeout: 5000 });
+    await card.waitFor({ state: 'hidden', timeout: SOON });
     await page.keyboard.press('Enter');
-    await card.waitFor({ state: 'visible', timeout: 5000 });
+    await card.waitFor({ state: 'visible', timeout: SOON });
     assert.ok(await handle.evaluate((button) => button === document.activeElement));
     // A desktop panel can coexist with the card. Returning to a phone should fold it again.
     await page.setViewportSize(DESK);
-    await page.locator('.base-sheet-handle[aria-expanded="true"]').waitFor({ state: 'attached', timeout: 5000 });
+    await page.locator('.base-sheet-handle[aria-expanded="true"]').waitFor({ state: 'attached', timeout: SOON });
     assert.ok(await card.isVisible());
     await page.locator('#journey-explore').focus();
     await page.setViewportSize({ width: 390, height: 664 });
-    await page.locator('.base-sheet-handle[aria-expanded="false"]').waitFor({ timeout: 5000 });
-    await card.waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('.base-sheet-handle[aria-expanded="false"]').waitFor({ timeout: SOON });
+    await card.waitFor({ state: 'visible', timeout: SOON });
     await page.locator('#journey-view-passport').tap();
-    await page.locator('#passport-panel').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('#passport-panel').waitFor({ state: 'visible', timeout: SOON });
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
@@ -741,13 +748,13 @@ test('Tanegashima return after the picker was used: its button does not stick ou
     const choose = page.locator('#picker-open'), card = page.locator('#journey-arrival'), handle = page.locator('#base-panel .base-sheet-handle');
     for (const size of [{ width: 390, height: 664 }, { width: 750, height: 340 }]) {
       await page.setViewportSize(size);
-      await choose.waitFor({ state: 'hidden', timeout: 5000 });
+      await choose.waitFor({ state: 'hidden', timeout: SOON });
       assert.ok(await card.isVisible());
       await handle.click();
-      await card.waitFor({ state: 'hidden', timeout: 5000 });
-      await choose.waitFor({ state: 'visible', timeout: 5000 });
+      await card.waitFor({ state: 'hidden', timeout: SOON });
+      await choose.waitFor({ state: 'visible', timeout: SOON });
       await handle.click();
-      await card.waitFor({ state: 'visible', timeout: 5000 });
+      await card.waitFor({ state: 'visible', timeout: SOON });
     }
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
@@ -819,7 +826,7 @@ test('Redmi return: Burmese arrival survives rotation and Travel stays tappable 
     const card = page.locator('#journey-arrival');
     const shot = async (name) => { if (SHOTS) await page.screenshot({ path: SHOTS + '/redmi-' + name + '.png' }); };
     const checkCard = async () => {
-      await card.waitFor({ timeout: 5000 });
+      await card.waitFor({ timeout: SOON });
       assert.equal(await card.locator('button:visible').count(), 3);
       assert.equal(await card.evaluate(el => el.scrollTop), 0, 'actions visible before scrolling');
       assert.deepEqual(await cutOff(page), []);
@@ -864,9 +871,9 @@ test('Redmi return: Burmese arrival survives rotation and Travel stays tappable 
     assert.equal(await card.isVisible(), false);
     assert.ok(!overlaps(await rect(page, '#menu'), await rect(page, '#picker-open')));
     await page.locator('#base-tab-overview').tap(); // a covered button still fails: the tap waits, it does not go through
-    await page.locator('#base-tab-overview[aria-selected="true"]').waitFor({ timeout: 5000 });
+    await page.locator('#base-tab-overview[aria-selected="true"]').waitFor({ timeout: SOON });
     await page.locator('#base-tab-travel').tap();
-    await page.locator('#base-tab-travel[aria-selected="true"]').waitFor({ timeout: 5000 });
+    await page.locator('#base-tab-travel[aria-selected="true"]').waitFor({ timeout: SOON });
     await handle.tap();
     await checkCard();
     await page.setViewportSize(portrait);
@@ -874,7 +881,7 @@ test('Redmi return: Burmese arrival survives rotation and Travel stays tappable 
     await checkCard();
     await shot('portrait');
     await page.locator('#journey-view-passport').tap();
-    await page.locator('#passport-panel').waitFor({ timeout: 5000 });
+    await page.locator('#passport-panel').waitFor({ timeout: SOON });
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
