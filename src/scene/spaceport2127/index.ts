@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SharedLoad } from '../../net/sharedLoad';
 import type { DesignFrame, DesignInput, DesignModule, PortDesign } from '../portDesign';
 import { groundAt, type SpaceportSite } from '../spaceportCollision';
 import { City, createSky } from './city';
@@ -7,7 +8,7 @@ import { inPort } from './place';
 import { directorFor, FOLLOW, LANDING_SIDE, PAD_SHOT, SHOTS } from './shots';
 
 /** The kept data of the last city. The ground view and the launch share it, so a launch does not load it again. */
-let kept: { tier: Tier; data: Promise<CityData> } | null = null;
+const city = new SharedLoad<CityData>();
 
 function chooseTier(low: boolean): Tier {
   if (low) return 'low';
@@ -20,11 +21,9 @@ function chooseTier(low: boolean): Tier {
  * Tanegashima 2127 (?flags=spaceport2127): the city of the film in place of the authored campus, in the Ground View and
  * in the launch. It only draws. The rocket, its heading, the mission and its physics are read, never changed.
  */
-export async function openCity(low: boolean): Promise<DesignModule> {
+export async function openCity(low: boolean, signal?: AbortSignal): Promise<DesignModule> {
   const tier = chooseTier(low);
-  if (kept?.tier !== tier) kept = { tier, data: loadCity(tier) };
-  const mine = kept;
-  const data = await mine.data.catch((error) => { if (kept === mine) kept = null; throw error; });
+  const data = await city.get(tier, (end) => loadCity(tier, end), signal);
   const { values, start, step, size } = data.heights, terrain: SpaceportSite['terrain'] = { x: start, z: start, dx: step, dz: step, columns: size, rows: size, heights: values };
   const site = (authored: SpaceportSite): SpaceportSite => {
     const box = (min: THREE.Vector3, max: THREE.Vector3) => { const b = new THREE.Box3().setFromPoints([min, max]); return { min: b.min.toArray(), max: b.max.toArray() }; };

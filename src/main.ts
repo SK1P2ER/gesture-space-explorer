@@ -4,6 +4,7 @@ import { GuidedMission } from './app/guidedMission';
 // debug tools, settings and the phone info sheet.
 import * as THREE from 'three';
 import { initNativeNormalMap } from './native/normalMap';
+import { within } from './net/sharedLoad';
 import { frameSeconds } from './app/frameLoop';
 import { createIntentHandler } from './app/intentHandler';
 import { Mission } from './app/mission';
@@ -400,7 +401,7 @@ function updateJourney(now: number) {
 }
 /** Set while the saved-mission offer is unanswered: true refuses an intent that would start, redirect or replace a journey. */
 let missionLocked:((intent:Intent)=>boolean)|null=null;
-const japanViewControls=new JapanViewControls(()=>{if(mission.base?.base.id!=='cape'){if(missionLocked?.({type:'enterBase',baseId:'cape'}))return;mission.enter('cape');}localSpaceport.enter();},()=>localSpaceport.map(),()=>localSpaceport.active?localSpaceport.reset():mission.resetJapanView());
+const japanViewControls=new JapanViewControls(()=>{if(mission.base?.base.id!=='cape'){if(missionLocked?.({type:'enterBase',baseId:'cape'}))return;mission.enter('cape');}localSpaceport.enter();},()=>localSpaceport.leave(),()=>localSpaceport.active?localSpaceport.reset():mission.resetJapanView());
 spaceport.root.prepend(japanViewControls.root);
 // The launch preview covers the ground view: hand its camera back as it was when the preview closes.
 spaceport.groundView={save:()=>localSpaceport.viewPose(),restore:(pose)=>localSpaceport.restoreView(pose as ReturnType<LocalSpaceport['viewPose']>)};
@@ -472,12 +473,10 @@ const spaceport2126 = FLAGS.has('spaceport2126') && !FLAGS.has('spaceport2127') 
 const spaceport2127 = !spaceport2126 && (FLAGS.has('spaceport2127') || (!FLAGS.has('spaceport2125') && !cityTooHeavy)) && !shellCode && !guided;
 /** Either redesign: they share the terminal HUD and a sky that follows the Sun. */
 const newPort = spaceport2126 || spaceport2127;
-// A download that never answers must leave the authored port time to open (its own deadline is 20 s).
-const within = <T>(ms: number, work: Promise<T>) =>
-  Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`No answer within ${ms} ms`)), ms))]);
+// A download that never answers must leave the authored port time to open.
 // Tanegashima 2127 brings a whole city, so it may take longer; its files are kept between the ground view and the launch.
-if (spaceport2127) localSpaceport.loadDesign = spaceport.loadDesign = () => within(40_000, import('./scene/spaceport2127').then(({ openCity }) => openCity(state.quality === 'low')));
-else if (spaceport2126) localSpaceport.loadDesign = spaceport.loadDesign = () => within(8000, import('./scene/spaceport'));
+if (spaceport2127) localSpaceport.loadDesign = spaceport.loadDesign = (signal) => within(40_000, signal, (end) => import('./scene/spaceport2127').then(({ openCity }) => openCity(state.quality === 'low', end)));
+else if (spaceport2126) localSpaceport.loadDesign = spaceport.loadDesign = (signal) => within(8000, signal, () => import('./scene/spaceport'));
 const planetarium = !shellCode && !guided && FLAGS.has('planetarium') && !FLAGS.has('studio');
 const pickerEnabled = !shellCode && (planetarium || FLAGS.has('picker3d') || (tanegashimaGroundEntry && !guided));
 /**
@@ -789,7 +788,7 @@ bus.on(createIntentHandler({ state, modes, rig, clock, overlay, gestureHud, phot
       if(intent.type==='select'&&intent.bodyId)return true;
       if((modes.mode==='baseView'||modes.mode==='launch')&&intent.type==='rotate'){localSpaceport.rotate(intent.dx,intent.dy);return true;}
       if((modes.mode==='baseView'||modes.mode==='launch')&&intent.type==='zoom'){localSpaceport.zoom(intent.factor);return true;}
-      if(modes.mode==='baseView'&&intent.type==='dismiss'&&!state.menuOpen&&!state.passportOpen&&!state.weightOpen){localSpaceport.map();return true;}
+      if(modes.mode==='baseView'&&intent.type==='dismiss'&&!state.menuOpen&&!state.passportOpen&&!state.weightOpen){localSpaceport.leave();return true;}
     }
     if (!cinematic.active && !cinematicRequest) return false;
     if (intent.type === 'dismiss' && (state.menuOpen || state.passportOpen || state.weightOpen)) return false;

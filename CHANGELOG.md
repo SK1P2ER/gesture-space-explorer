@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 2.8.1 — 2026-12-26
+
+### Fixed
+
+- **Weak connections:** when the connection breaks while the app loads the spaceport, the rocket, the planets or the hand model, each broken file is tried again, up to three times, a little later each time. Before, a file that broke halfway was lost and the city could stay away. At most four of these files load at once, a file that does not exist is not asked for again, and leaving the port ends its downloads.
+- After a very slow city download, the simpler spaceport now gets its full time to open.
+
 ## 2.8.0 — 2026-12-26
 
 SPACE LINE and a new Tanegashima: the app opens at the spaceport of 2127, and every journey starts from its departure board.

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {loadAsset} from '../net/assetQueue';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {rememberMeshes} from './authoredMeshes';
@@ -79,10 +80,9 @@ export class LocalSpaceportScene {
   private makeVehicle(low:boolean){return new Rocket({design:'shuttle',engines:5,quality:low?'low':'high',textureSize:low?64:512});}
   async load(signal:AbortSignal) {
     try {
-      let [asset,metadata,vehicleData]=await Promise.all([fetch(`${ROOT}tanegashima-m03.glb`,{signal}),fetch(`${ROOT}site.json`,{signal}),this.designModule?null:fetchSpceLineVehicle(ROOT,signal)]);
-      if(!asset.ok||!metadata.ok)throw new Error('Spaceport assets unavailable');
-      const site=await metadata.json() as SpaceportSite;
-      const gltf=await new GLTFLoader().setDRACOLoader(this.draco).parseAsync(await asset.arrayBuffer(),ROOT);
+      let [asset,metadata,vehicleData]=await Promise.all([loadAsset(`${ROOT}tanegashima-m03.glb`,{signal}),loadAsset(`${ROOT}site.json`,{signal}),this.designModule?null:fetchSpceLineVehicle(ROOT,signal)]);
+      const site=JSON.parse(new TextDecoder().decode(metadata.data)) as SpaceportSite;
+      const gltf=await new GLTFLoader().setDRACOLoader(this.draco).parseAsync(asset.data,ROOT);
       this.model=gltf.scene;
       if(signal.aborted||this.disposed){this.disposeModel();return;}
       this.collision=new SpaceportCollision(site);

@@ -15,7 +15,7 @@ export class SpaceportEntry {
    */
   groundView: { save: () => unknown; restore: (pose: unknown) => void } | null = null;
   /** Set by ?flags=spaceport2126 or spaceport2127, so the launch leaves the same port the visitor explored. Null: the authored port. */
-  loadDesign: (() => Promise<DesignModule>) | null = null;
+  loadDesign: ((signal: AbortSignal) => Promise<DesignModule>) | null = null;
   private owner: SpaceportView | null = null;
   private loading: Promise<SpaceportView> | null = null;
   private pending: { kind:'preview'|'mission'; close:()=>void; cancel:()=>void; timer:ReturnType<typeof setTimeout>|null } | null = null;

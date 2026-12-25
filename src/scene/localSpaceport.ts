@@ -18,7 +18,7 @@ export class LocalSpaceport {
   status:'idle'|'loading'|'ready'|'failed'='idle';
   resolutionScale=1;
   /** Set by ?flags=spaceport2126 or spaceport2127: fetches the redesign. Null (the default): the authored port, and nothing extra is loaded. */
-  loadDesign:(()=>Promise<DesignModule>)|null=null;
+  loadDesign:((signal:AbortSignal)=>Promise<DesignModule>)|null=null;
   /** Elevation of the Sun over the port, degrees (the redesign's sky follows it). */
   sunElevation=40;
   private scene:LocalSpaceportScene|null=null;
@@ -41,7 +41,10 @@ export class LocalSpaceport {
   get renderer(){return this.active?this.scene?.renderer??null:null;}
   get vehicleObject(){return this.scene?.vehicleObject??null;}
   enter(){this.requested=true;this.suppressed=false;if(this.status==='failed')this.release();this.ensure();}
+  /** Hides the port behind another screen, such as the destination picker; a download goes on for the way back. */
   map(){this.requested=false;this.suppressed=true;this.host.hidden=true;}
+  /** The visitor chose to leave the port: what is still loading ends. */
+  leave(){if(this.status==='loading')this.release();this.map();}
   reset(){this.scene?.reset();}
   get activeView():ViewpointId|null{return this.scene?.activeView??null;}
   goTo(id:ViewpointId,reduced:boolean){this.scene?.goTo(id,reduced);}
@@ -63,11 +66,14 @@ export class LocalSpaceport {
   private ensure(){
     if(this.status!=='idle')return;
     const controller=this.controller=new AbortController();this.status='loading';
-    const deadline=setTimeout(()=>{if(this.controller===controller){controller.abort();this.loadingScene?.dispose();this.loadingScene=null;this.status='failed';}},this.loadDesign?45000:20000);
+    const limit=()=>setTimeout(()=>{if(this.controller===controller){controller.abort();this.loadingScene?.dispose();this.loadingScene=null;this.status='failed';}},this.loadDesign?45000:20000);
+    let deadline=limit();
     // A redesign that cannot be fetched must not cost the visitor the port: the authored one opens instead.
-    const design=this.loadDesign?.().catch(error=>{console.warn('The redesigned port is unavailable; opening the authored port',error);return null;})??null;
+    const design=this.loadDesign?.(controller.signal).catch(error=>{if(!controller.signal.aborted)console.warn('The redesigned port is unavailable; opening the authored port',error);return null;})??null;
     void Promise.all([import('./localSpaceportScene'),design]).then(async([{LocalSpaceportScene},designModule])=>{
       if(controller.signal.aborted)return;
+      // However long the design took, what opens now gets its full time.
+      clearTimeout(deadline);deadline=limit();
       const scene=this.loadingScene=new LocalSpaceportScene(this.host,this.low,this.steer,designModule);
       this.applyLabel(scene);
       try {

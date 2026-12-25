@@ -259,29 +259,34 @@ it('continues with the next queued upload after a renderer failure', async () =>
 });
 
 it('passes cancellation to fetch and stops before decoding a canceled response body', async () => {
-  const body = deferred<Blob>(), cancellation = new AbortController();
-  fetchImage.mockResolvedValue({ ok: true, blob: () => body.promise });
+  const cancellation = new AbortController();
+  let sent!: AbortSignal;
+  fetchImage.mockImplementation(async (_: string, init: RequestInit) => {
+    sent = init.signal!;
+    return new Response(new ReadableStream({ start(c) { sent.addEventListener('abort', () => c.error(sent.reason)); } }));
+  });
   const done = loader.loadTexture('test.webp', '1k', 'color', 1, cancellation.signal);
   const rejected = expect(done).rejects.toMatchObject({ name: 'AbortError' });
-  await settle(); cancellation.abort(); body.resolve(new Blob()); await rejected;
-  expect(fetchImage).toHaveBeenCalledWith(expect.stringContaining('1k/test.webp'), { signal: cancellation.signal });
+  await settle(); expect(sent.aborted).toBe(false); cancellation.abort(); await rejected;
+  expect(sent.aborted).toBe(true);
+  expect(fetchImage).toHaveBeenCalledWith(expect.stringContaining('1k/test.webp'), { signal: sent });
   expect(decode).not.toHaveBeenCalled();
 });
 
 it('closes a bitmap returned after cancellation during an unabortable decode', async () => {
   const decoding = deferred<ImageBitmap>(), cancellation = new AbortController(), bitmap = new FakeBitmap();
-  fetchImage.mockResolvedValue({ ok: true, blob: async () => new Blob() });
+  fetchImage.mockImplementation(async () => new Response('image'));
   decode.mockReturnValue(decoding.promise);
   const done = loader.loadTexture('test.webp', '1k', 'color', 1, cancellation.signal);
   const rejected = expect(done).rejects.toMatchObject({ name: 'AbortError' });
-  await settle(); expect(decode).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(decode).toHaveBeenCalledTimes(1));
   cancellation.abort(); decoding.resolve(bitmap as unknown as ImageBitmap); await rejected;
   expect(bitmap.close).toHaveBeenCalledTimes(1);
 });
 
 it('keeps a normally decoded bitmap open until its texture owner disposes it', async () => {
   const bitmap = new FakeBitmap();
-  fetchImage.mockResolvedValue({ ok: true, blob: async () => new Blob() });
+  fetchImage.mockImplementation(async () => new Response('image'));
   decode.mockResolvedValue(bitmap);
   const texture = await loader.loadTexture('test.webp', '2k', 'color', 8);
   expect(texture.image).toBe(bitmap);

@@ -1,0 +1,182 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AssetError, AssetQueue } from '../src/net/assetQueue';
+
+const ok = (text = 'data') => new Response(text, { headers: { 'content-type': 'text/plain' } });
+const reset = () => new TypeError('Failed to fetch');
+const text = (data: ArrayBuffer) => new TextDecoder().decode(data);
+/** An answer whose body breaks after the first bytes, as a connection reset does. */
+const broken = () => {
+  let sent = false;
+  return new Response(new ReadableStream<Uint8Array>({
+    pull(c) { if (sent) c.error(new TypeError('network error')); else { sent = true; c.enqueue(new Uint8Array([1, 2, 3])); } },
+  }, { highWaterMark: 0 }));
+};
+/** A request that stays open until the test answers it, or until it is aborted. */
+function hanging() {
+  const open: { url: string; signal: AbortSignal; answer(r: Response): void }[] = [];
+  const fetch = vi.fn((url: string, init?: RequestInit) => new Promise<Response>((answer, reject) => {
+    const signal = init!.signal!;
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    open.push({ url, signal, answer });
+  }));
+  return { fetch, open };
+}
+const settle = () => vi.advanceTimersByTimeAsync(0);
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('retries', () => {
+  it('loads a file whose connection breaks before the answer', async () => {
+    const fetch = vi.fn().mockRejectedValueOnce(reset()).mockResolvedValueOnce(ok());
+    const loading = new AssetQueue({ fetch }).load('a');
+    await vi.runAllTimersAsync();
+    const asset = await loading;
+    expect(text(asset.data)).toBe('data'); expect(asset.type).toBe('text/plain'); expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts again when the connection breaks in the middle of the file, and keeps no half of it', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(broken()).mockResolvedValueOnce(ok('whole'));
+    const loading = new AssetQueue({ fetch }).load('a');
+    await vi.runAllTimersAsync();
+    expect(text((await loading).data)).toBe('whole'); expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([408, 429, 500, 502, 503, 504])('tries HTTP %i three times, then gives up with its status', async (status) => {
+    const fetch = vi.fn(async () => new Response('', { status }));
+    const loading = new AssetQueue({ fetch }).load('a').catch((e: unknown) => e);
+    await vi.runAllTimersAsync();
+    const error = await loading;
+    expect(error).toBeInstanceOf(AssetError); expect((error as AssetError).status).toBe(status); expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([400, 401, 403, 404, 410])('never retries HTTP %i', async (status) => {
+    const fetch = vi.fn(async () => new Response('', { status }));
+    const loading = new AssetQueue({ fetch }).load('a').catch((e: unknown) => e);
+    await vi.runAllTimersAsync();
+    expect((await loading as AssetError).status).toBe(status); expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a request that stays silent, and tries again', async () => {
+    const { fetch, open } = hanging(), loading = new AssetQueue({ fetch, stallMs: 1000, random: () => 0 }).load('a');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(open[0].signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(open).toHaveLength(2);
+    open[1].answer(ok()); await settle();
+    expect(text((await loading).data)).toBe('data');
+  });
+});
+
+describe('backoff', () => {
+  it.each([[0, 250, 500], [1, 500, 1000]])('doubles, with jitter (random %d: %d ms, then %d ms)', async (random, first, second) => {
+    const fetch = vi.fn(async () => { throw reset(); });
+    const loading = new AssetQueue({ fetch, random: () => random, baseMs: 500 }).load('a').catch(() => 'failed');
+    await vi.advanceTimersByTimeAsync(first - 1); expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1); expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(second - 1); expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1); expect(fetch).toHaveBeenCalledTimes(3);
+    expect(await loading).toBe('failed');
+  });
+
+  it('waits as long as the server asks, within reason', async () => {
+    const answer = (after: string) => new Response('', { status: 429, headers: { 'retry-after': after } });
+    const fetch = vi.fn().mockResolvedValueOnce(answer('3')).mockResolvedValueOnce(answer('3600')).mockResolvedValueOnce(ok());
+    const loading = new AssetQueue({ fetch }).load('a');
+    await vi.advanceTimersByTimeAsync(2999); expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1); expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(10_000); expect(fetch).toHaveBeenCalledTimes(3);
+    await loading;
+  });
+});
+
+describe('concurrency', () => {
+  it('keeps at most four requests open and starts the next when one ends', async () => {
+    const { fetch, open } = hanging(), queue = new AssetQueue({ fetch });
+    const all = Promise.all(['a', 'b', 'c', 'd', 'e', 'f'].map((n) => queue.load(n)));
+    await settle(); expect(open.map((o) => o.url)).toEqual(['a', 'b', 'c', 'd']);
+    open[1].answer(ok()); await settle(); expect(open.map((o) => o.url)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    for (const o of open) o.answer(ok());
+    await settle(); open[5].answer(ok());
+    expect(await all).toHaveLength(6);
+  });
+
+  it('holds its place until the whole body has arrived', async () => {
+    let end = () => {};
+    const slow = new Response(new ReadableStream({ start(c) { end = () => c.close(); } }));
+    const fetch = vi.fn().mockResolvedValueOnce(slow).mockResolvedValueOnce(ok()), queue = new AssetQueue({ fetch, limit: 1 });
+    const both = [queue.load('a'), queue.load('b')];
+    await settle(); expect(fetch).toHaveBeenCalledTimes(1);
+    end(); await settle(); expect(fetch).toHaveBeenCalledTimes(2);
+    await Promise.all(both);
+  });
+
+  it('never exceeds the cap while many files are being retried', async () => {
+    let now = 0, most = 0; const tries = new Map<string, number>();
+    const fetch = vi.fn(async (url: string) => {
+      most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 20)); now--;
+      const n = (tries.get(url) ?? 0) + 1; tries.set(url, n);
+      if (n < 3) throw reset();
+      return ok();
+    });
+    const queue = new AssetQueue({ fetch }), all = Promise.all(Array.from({ length: 30 }, (_, i) => queue.load(`f${i}`)));
+    await vi.runAllTimersAsync();
+    expect(await all).toHaveLength(30); expect(most).toBe(4); expect(fetch).toHaveBeenCalledTimes(90);
+  });
+
+  it('gives its place away while it waits to retry', async () => {
+    const fetch = vi.fn().mockRejectedValueOnce(reset()).mockImplementation(async () => ok()), queue = new AssetQueue({ fetch, limit: 1 });
+    const both = [queue.load('a'), queue.load('b')];
+    await settle(); expect(fetch.mock.calls.map((c) => c[0])).toEqual(['a', 'b']);
+    await vi.runAllTimersAsync(); await Promise.all(both);
+  });
+
+  it('lets an urgent file pass those that wait', async () => {
+    const { fetch, open } = hanging(), queue = new AssetQueue({ fetch, limit: 1 });
+    const all = [queue.load('a'), queue.load('b'), queue.load('hand', { urgent: true })];
+    for (let i = 0; i < 3; i++) { await settle(); open[i].answer(ok()); }
+    await Promise.all(all);
+    expect(open.map((o) => o.url)).toEqual(['a', 'hand', 'b']);
+  });
+});
+
+describe('leaving', () => {
+  it('starts nothing for a signal that is already aborted', async () => {
+    const fetch = vi.fn(), left = AbortSignal.abort();
+    await expect(new AssetQueue({ fetch }).load('a', { signal: left })).rejects.toBe(left.reason);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('ends open requests, forgets waiting ones and does not retry', async () => {
+    const { fetch, open } = hanging(), queue = new AssetQueue({ fetch, limit: 1 }), leave = new AbortController();
+    const mine = Promise.allSettled([queue.load('a', { signal: leave.signal }), queue.load('b', { signal: leave.signal })]);
+    const other = queue.load('c');
+    await settle(); leave.abort(); await settle();
+    expect(open[0].signal.aborted).toBe(true); expect(open.map((o) => o.url)).toEqual(['a', 'c']);
+    expect((await mine).every((r) => r.status === 'rejected' && r.reason === leave.signal.reason)).toBe(true);
+    open[1].answer(ok()); await other;
+    await vi.runAllTimersAsync(); expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends a file that waits for its next try at once', async () => {
+    const fetch = vi.fn(async () => { throw reset(); }), leave = new AbortController();
+    const loading = new AssetQueue({ fetch }).load('a', { signal: leave.signal }).catch((e: unknown) => e);
+    await settle(); leave.abort();
+    expect(await loading).toBe(leave.signal.reason); expect(vi.getTimerCount()).toBe(0);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a body that is still arriving', async () => {
+    const leave = new AbortController();
+    const fetch = vi.fn(async (_: string, init?: RequestInit) => new Response(new ReadableStream({ start(c) { init!.signal!.addEventListener('abort', () => c.error(init!.signal!.reason)); } })));
+    const loading = new AssetQueue({ fetch }).load('a', { signal: leave.signal }).catch((e: unknown) => e);
+    await settle(); leave.abort();
+    expect(await loading).toBe(leave.signal.reason); await vi.runAllTimersAsync(); expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('reports progress up to the whole file', async () => {
+  const seen: number[] = [], body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(1)); c.enqueue(new Uint8Array(3)); c.close(); } });
+  await new AssetQueue({ fetch: async () => new Response(body, { headers: { 'content-length': '4' } }) }).load('a', { onProgress: (p) => seen.push(p) });
+  expect(seen).toEqual([.25, 1, 1]);
+});

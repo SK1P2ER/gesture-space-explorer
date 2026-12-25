@@ -51,8 +51,8 @@ export const DOWN = UP.clone().invert();
 const key = (name: string) => name.replace(/[^A-Za-z0-9]/g, '').toLowerCase();
 
 /** Loads the city once. Several views draw from it (city.ts); nothing here belongs to a renderer. */
-export async function loadCity(tier: Tier): Promise<CityData> {
-  const source = createSource(), t = TIERS[tier];
+export async function loadCity(tier: Tier, signal?: AbortSignal): Promise<CityData> {
+  const source = createSource(signal), t = TIERS[tier];
   try {
     const [manifest, look] = await Promise.all([source.json<Manifest>('manifest.json'), source.json<Look>('look.json')]);
     const surfaces = manifest.materials;

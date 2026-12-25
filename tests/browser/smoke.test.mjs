@@ -709,15 +709,14 @@ test('Launch Preview recovers after connectivity drops during the model download
 test('opt-in Launch Preview loads and retries only the lite model from the globe', async () => {
   const models = [];
   const variant = '**/spaceport/tanegashima-m03-lite.glb';
-  let abortFirst = true;
+  let drops = 3; // each file is tried three times before the passenger is asked
   await open({ path: '/?base=tanegashima&lang=en&previewModel=lite', setup: page => {
     page.on('request', request => {
       const path = new URL(request.url()).pathname;
       if (/\/spaceport\/tanegashima-m03(?:-lite)?\.glb$/.test(path)) models.push(path);
     });
     return page.route(variant, route => {
-      if (!abortFirst) return route.continue();
-      abortFirst = false;
+      if (drops-- <= 0) return route.continue();
       return route.abort('internetdisconnected');
     });
   } });
@@ -735,7 +734,7 @@ test('opt-in Launch Preview loads and retries only the lite model from the globe
   await page.waitForFunction(() => Number(document.querySelector('#spaceport-timeline')?.value) > 0.5);
   await preview.locator('[data-ui="spaceport-close"]').click();
   await preview.waitFor({ state: 'hidden' });
-  assert.deepEqual(models, ['/spaceport/tanegashima-m03-lite.glb', '/spaceport/tanegashima-m03-lite.glb']);
+  assert.deepEqual(models, Array(4).fill('/spaceport/tanegashima-m03-lite.glb'));
 });
 
 test('Builder (?flags=build): opens at Jezero and closes again', async () => {

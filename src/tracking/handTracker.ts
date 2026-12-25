@@ -1,5 +1,6 @@
 import { FilesetResolver, HandLandmarker, type HandLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { Config } from '../config';
+import { loadAsset } from '../net/assetQueue';
 import type { HandFrame } from './types';
 
 const BASE = import.meta.env.BASE_URL;
@@ -46,13 +47,13 @@ export async function createHandTracker(
   signal?.throwIfAborted();
   const [fileset, model] = await Promise.all([
     FilesetResolver.forVisionTasks(WASM_PATH),
-    fetchWithProgress(MODEL_PATH, onProgress, signal),
+    loadAsset(MODEL_PATH, { signal, onProgress, urgent: true }),
   ]);
   signal?.throwIfAborted();
 
   const create = (delegate: Delegate) =>
     HandLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetBuffer: model, delegate },
+      baseOptions: { modelAssetBuffer: new Uint8Array(model.data), delegate },
       runningMode: 'VIDEO',
       numHands: cfg.numHands,
       minHandDetectionConfidence: cfg.minHandDetectionConfidence,
@@ -162,28 +163,4 @@ function toFrame(result: HandLandmarkerResult, t: number): HandFrame {
       };
     }),
   };
-}
-
-async function fetchWithProgress(url: string, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<Uint8Array> {
-  const res = await fetch(url, { signal });
-  if (!res.ok || !res.body) throw new Error(`Failed to load ${url}: HTTP ${res.status}`);
-  const total = Number(res.headers.get('content-length')) || 0;
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.length;
-    if (total) onProgress(received / total);
-  }
-  onProgress(1);
-  const out = new Uint8Array(received);
-  let offset = 0;
-  for (const c of chunks) {
-    out.set(c, offset);
-    offset += c.length;
-  }
-  return out;
 }

@@ -57,8 +57,13 @@ describe('MediaPipe task and inference loop ownership', () => {
   });
 
   it('rejects an HTTP 503 model load without allocating a task', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(new Response('Unavailable', { status: 503 }));
-    await expect(createHandTracker(config.tracking, vi.fn())).rejects.toThrow('HTTP 503');
+    vi.useFakeTimers(); // the download is tried three times first
+    try {
+      vi.mocked(fetch).mockImplementation(async () => new Response('Unavailable', { status: 503 }));
+      const rejected = expect(createHandTracker(config.tracking, vi.fn())).rejects.toThrow('HTTP 503');
+      await vi.runAllTimersAsync(); await rejected;
+    } finally { vi.useRealTimers(); }
+    expect(fetch).toHaveBeenCalledTimes(3);
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -71,7 +76,7 @@ describe('MediaPipe task and inference loop ownership', () => {
     const active = new AbortController();
     const task = await createHandTracker(config.tracking, vi.fn(), active.signal);
     owned.push(task);
-    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('hand_landmarker.v1.task'), { signal: active.signal });
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('hand_landmarker.v1.task'), { signal: expect.any(AbortSignal) });
   });
 
   it('closes a task returned after initialization was cancelled', async () => {
