@@ -10,8 +10,7 @@ export const TIERS: Record<Tier, { plants: readonly [number, number, number]; ke
   high: { plants: [110, 420, 1e9], keep: 1, lod: {}, base: 0, shadow: 2048, crowd: true },
   medium: { plants: [45, 200, 2600], keep: .8, lod: { terminal: 0, launch: 0 }, base: 1, shadow: 1024, crowd: true },
   // Phones: the walkers and the wakes of the boats alone are 19 MB, so they stay out.
-  // Their graphics cards draw few triangles: they get models of their own (*_phone.glb; the sea keeps its
-  // own, whose colours are in its triangles), and what is smaller than
+  // Their graphics cards draw few triangles: they get models of their own (*_phone.glb), and what is smaller than
   // `least` (radius by distance, about 3 pixels) is left out.
   low: { plants: [0, 70, 1000], keep: .4, lod: {}, base: 2, shadow: 0, crowd: false, phone: true, least: .004 },
 };
@@ -118,7 +117,7 @@ export async function loadCity(tier: Tier): Promise<CityData> {
 
     const [sky, sea, modules, plantData, actorData, people, wakes] = await Promise.all([
       source.hdr('sky.hdr').then((file) => prepareSky(file as Parameters<typeof prepareSky>[0])),
-      source.glb('ocean_lod0.glb'),
+      source.glb(t.phone ? 'ocean_phone.glb' : 'ocean_lod0.glb'),
       Promise.all(Object.keys(manifest.modules).filter((n) => n !== 'ocean').map(module)),
       plants(), actors(),
       t.crowd ? skin(manifest.people) : null, t.crowd ? skin(manifest.wakes) : null,
