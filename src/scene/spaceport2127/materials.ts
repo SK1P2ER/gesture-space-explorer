@@ -29,7 +29,7 @@ vec3 yup(vec3 p){return vec3(p.x,p.z,-p.y);}`;
 export type CityMaterials = ReturnType<typeof createMaterials>;
 
 /** One set for one renderer: the ground view and the launch have their own time, light and camera. */
-export function createMaterials(turn: THREE.Matrix3) {
+export function createMaterials(turn: THREE.Matrix3, lite = false) {
   const U = {
     time: { value: 0 }, night: { value: 0 }, lamp: { value: 1 }, wind: { value: 1 },
     /** The camera, in city metres. */
@@ -52,7 +52,13 @@ const patch = <M extends THREE.Material>(m: M, { plant, skin, ocean, flat }: Kin
  else if(vRM.w>.1)totalEmissiveRadiance+=vec3(1.,.74,.46)*uNight*lit;`)
       // window grid of the Blender facades: 2.4 m by 3.3 m, 7 % and 16 % frame. It fades to its average where it gets finer than a pixel.
       .replace('#include <color_fragment>',`#include <color_fragment>
- float lit=0.;{float n=n3(vW*.9)*.6+n3(vW*.11)*.4;diffuseColor.rgb*=.93+.14*n;
+ float lit=0.;{
+#ifdef LITE
+ float n=n3(vW*.11);
+#else
+ float n=n3(vW*.9)*.6+n3(vW*.11)*.4;
+#endif
+ diffuseColor.rgb*=.93+.14*n;
  // plaza joints 1.5 m, roof solar cells 1.15 by 0.95 m, laid out in world space because the export has no UVs. They fade to their average like the facades.
  if(vRM.w>.01&&vRM.w<.09){bool pv=vRM.w<.035;vec2 q=vW.xz/(pv?vec2(1.15,.95):vec2(1.5)),w=max(fwidth(q),1e-4),e=pv?vec2(.061,.074):vec2(.033),f=fract(q);vec2 b=clamp((e-f)/w+.5,0.,1.)+clamp((f-1.)/w+.5,0.,1.);float av=e.x+e.y-e.x*e.y,fr=mix(max(b.x,b.y),av,smoothstep(.35,.9,max(w.x,w.y)));
   if(pv)diffuseColor.rgb=mix(vec3(.022,.04,.085),vec3(.42,.47,.52),fr);else diffuseColor.rgb*=mix(1.,1.27,fr-av);}
@@ -78,7 +84,11 @@ const patch = <M extends THREE.Material>(m: M, { plant, skin, ocean, flat }: Kin
   };
   m.customProgramCacheKey=()=>'t27'+[!!plant,!!skin,!!ocean,!!flat].join();return m;
 };
-  const std = (o: THREE.MeshStandardMaterialParameters = {}, kind?: Kind) => patch(new THREE.MeshStandardMaterial({ vertexColors: true, ...o }), kind);
+  const std = (o: THREE.MeshStandardMaterialParameters = {}, kind?: Kind) => {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...o });
+    if (lite) m.defines = { ...m.defines, LITE: 1 };
+    return patch(m, kind);
+  };
   return {
     uniforms: U,
     solid: std({ side: THREE.DoubleSide, shadowSide: THREE.FrontSide }),
@@ -86,7 +96,7 @@ const patch = <M extends THREE.Material>(m: M, { plant, skin, ocean, flat }: Kin
     glass: std({ transparent: true, opacity: .35, depthWrite: false }),
     skinned: (skin: SkinUniforms) => std({ side: THREE.DoubleSide }, { skin }),
     skinnedDepth: (skin: SkinUniforms) => patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), { skin, flat: true }),
-    ocean(stops: readonly RampStop[], lite: boolean) {
+    ocean(stops: readonly RampStop[]) {
       const m = new THREE.MeshStandardMaterial({ vertexColors: true });
       m.userData.ramp = `vec3 ramp(float x){vec3 c=vec3(${stops[0].c});${stops.slice(1).map((s, i) => `c=mix(c,vec3(${s.c}),smoothstep(${stops[i].p.toFixed(4)},${s.p.toFixed(4)},x));`).join('')}return c;}`;
       if (lite) m.defines = { ...m.defines, LITE: 1 };

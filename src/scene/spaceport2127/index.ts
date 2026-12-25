@@ -54,7 +54,7 @@ export async function openCity(low: boolean): Promise<DesignModule> {
       this.site = site(input.site);
       this.city = new City(data, input.host === 'preview');
       this.sky = createSky(data, renderer);
-      this.light = new Light(input, data, this.sky);
+      this.light = new Light(input, data, this.sky, this.city.mirrors);
       model.traverse((node) => {
         if (!(node instanceof THREE.Mesh)) return;
         for (let up: THREE.Object3D | null = node; up; up = up.parent) if (/^CTRL[_ |]+Shuttle/.test(up.name)) return; // the rocket and its flames stay
@@ -106,7 +106,7 @@ class Light {
   private readonly mood = { ...DAY, haze: DAY.haze.clone(), tint: DAY.tint.clone() };
   private readonly before;
   private frame = 0;
-  constructor(private readonly input: DesignInput, private readonly data: CityData, private readonly sky: ReturnType<typeof createSky>) {
+  constructor(private readonly input: DesignInput, private readonly data: CityData, private readonly sky: ReturnType<typeof createSky>, private readonly mirrors: readonly THREE.MeshStandardMaterial[]) {
     const { scene, renderer } = input;
     for (const child of scene.children) {
       if (child instanceof THREE.DirectionalLight) this.sun = child;
@@ -122,10 +122,14 @@ class Light {
     };
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.shadowMap.type = THREE.PCFShadowMap; // what three draws for the hosts' soft type anyway; named here, the shaders built ahead are the ones used
-    scene.environment = this.sky.light;
+    // Reading the sky's light for every pixel took two thirds of a frame on a phone (Redmi 12 5G): there the sky and the
+    // ground light the city as two plain colours, and only water and glass mirror the picture.
+    scene.environment = this.plain ? null : this.sky.light;
+    if (this.plain) for (const m of mirrors) { m.envMap = this.sky.light; m.envMapRotation.copy(this.sky.turn); }
     scene.environmentRotation.copy(this.sky.turn); scene.backgroundRotation.copy(this.sky.turn);
     if (s && this.follows) { s.shadow.bias = -.0006; s.shadow.normalBias = .35; this.sizeShadow(TIERS[data.tier].shadow || s.shadow.mapSize.x); }
   }
+  private get plain() { return this.data.tier === 'low' && !!this.fill; }
   /** In the ground view the shadow map stays with the camera; the launch keeps its own maps, drawn once. */
   private get follows() { return this.input.host === 'ground'; }
   private sizeShadow(size: number) {
@@ -141,7 +145,10 @@ class Light {
     this.fog.color.copy(mood.haze);
     scene.fog = this.fog; scene.background = this.sky.background; scene.backgroundIntensity = scene.environmentIntensity = mood.env;
     renderer.toneMappingExposure = 2 ** data.look.exposure * mood.exposure;
-    if (fill) fill.intensity = 0;
+    if (fill && this.plain) {
+      fill.color.copy(this.sky.mean.sky); fill.groundColor.copy(this.sky.mean.ground); fill.intensity = Math.PI * mood.env;
+      for (const m of this.mirrors) m.envMapIntensity = mood.env;
+    } else if (fill) fill.intensity = 0;
     if (sun) {
       sun.intensity = data.look.sun.strength * mood.sun; sun.color.setRGB(...data.look.sun.color).multiply(mood.tint);
       if (this.follows) this.followCamera(sun, sunAt(data.look, day, night), camera, low, reduced);

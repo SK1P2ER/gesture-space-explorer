@@ -6,11 +6,13 @@ import { CITY_MATRIX } from './place';
 export type Tier = 'high' | 'medium' | 'low';
 
 /** Plant distances in metres (end of the near, middle and far model), share of far plants kept, and shadow map size. */
-export const TIERS: Record<Tier, { plants: readonly [number, number, number]; keep: number; lod: Readonly<Record<string, number>>; base: number; shadow: number; crowd: boolean }> = {
+export const TIERS: Record<Tier, { plants: readonly [number, number, number]; keep: number; lod: Readonly<Record<string, number>>; base: number; shadow: number; crowd: boolean; phone?: boolean; least?: number }> = {
   high: { plants: [110, 420, 1e9], keep: 1, lod: {}, base: 0, shadow: 2048, crowd: true },
   medium: { plants: [45, 200, 2600], keep: .8, lod: { terminal: 0, launch: 0 }, base: 1, shadow: 1024, crowd: true },
   // Phones: the walkers and the wakes of the boats alone are 19 MB, so they stay out.
-  low: { plants: [0, 70, 1300], keep: .5, lod: { terminal: 1 }, base: 2, shadow: 0, crowd: false },
+  // Their graphics cards draw few triangles: they get models of their own (*_phone.glb), and what is smaller than
+  // `least` (radius by distance, about 3 pixels) is left out.
+  low: { plants: [0, 70, 1000], keep: .4, lod: {}, base: 2, shadow: 0, crowd: false, phone: true, least: .004 },
 };
 
 interface PlantKind { count: number; offset: number; boulder?: boolean }
@@ -56,7 +58,7 @@ export async function loadCity(tier: Tier): Promise<CityData> {
     const surfaces = manifest.materials;
 
     const module = async (name: string) => {
-      const { lods } = manifest.modules[name], list = meshesOf(await source.glb(lods[Math.min(t.lod[name] ?? t.base, lods.length - 1)].file));
+      const { lods } = manifest.modules[name], list = meshesOf(await source.glb(t.phone ? `${name}_phone.glb` : lods[Math.min(t.lod[name] ?? t.base, lods.length - 1)].file));
       const result = { name, solid: merge(list.filter((m) => !isClear(m, surfaces)), surfaces), clear: merge(list.filter((m) => isClear(m, surfaces)), surfaces) };
       for (const m of list) m.material.dispose();
       return result;
@@ -94,7 +96,7 @@ export async function loadCity(tier: Tier): Promise<CityData> {
     };
 
     const actors = async () => {
-      const { list, files, tracks } = manifest.actors, [root, track] = await Promise.all([source.glb(files[0].file), source.bytes(tracks)]);
+      const { list, files, tracks } = manifest.actors, [root, track] = await Promise.all([source.glb(t.phone ? 'actors_phone.glb' : files[0].file), source.bytes(tracks)]);
       const found = parts(root, new Set(list.map((a) => key(`P_${a.proto}`)))), byKind = new Map<string, number[]>();
       list.forEach((a, i) => { const ids = byKind.get(a.proto); if (ids) ids.push(i); else byKind.set(a.proto, [i]); });
       const groups: CityData['actors']['groups'] = [];
@@ -115,7 +117,7 @@ export async function loadCity(tier: Tier): Promise<CityData> {
 
     const [sky, sea, modules, plantData, actorData, people, wakes] = await Promise.all([
       source.hdr('sky.hdr').then((file) => prepareSky(file as Parameters<typeof prepareSky>[0])),
-      source.glb('ocean_lod0.glb'),
+      source.glb(t.phone ? 'ocean_phone.glb' : 'ocean_lod0.glb'),
       Promise.all(Object.keys(manifest.modules).filter((n) => n !== 'ocean').map(module)),
       plants(), actors(),
       t.crowd ? skin(manifest.people) : null, t.crowd ? skin(manifest.wakes) : null,

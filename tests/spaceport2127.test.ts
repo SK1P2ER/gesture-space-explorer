@@ -1,6 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+
+import { meanLight } from '../src/scene/spaceport2127/city';
+import { TIERS } from '../src/scene/spaceport2127/cityData';
 import { CITY_MATRIX, inPort } from '../src/scene/spaceport2127/place';
 import { directorFor, FOLLOW, PAD_SHOT, SHOTS } from '../src/scene/spaceport2127/shots';
 import { VIEWPOINTS } from '../src/scene/spaceport/types';
@@ -32,5 +35,32 @@ describe('Tanegashima 2127 stands around the application\'s rocket', () => {
     expect(new THREE.Vector3(...PAD_SHOT.forward).length()).toBeCloseTo(1, 6);
     for (const [, x, , z] of FOLLOW) expect(Math.hypot(x, z)).toBeGreaterThan(120);
     expect(inPort(0, 0, 12.6).distanceTo(new THREE.Vector3(0, 13, 0))).toBeLessThan(.001);
+  });
+});
+
+describe('Tanegashima 2127 on phones', () => {
+  const triangles = (file: string) => {
+    const b = readFileSync(`public/spaceport2127/${file}`), json = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString()) as
+      { meshes: { primitives: { indices: number }[] }[]; accessors: { count: number }[] };
+    return json.meshes.flatMap((m) => m.primitives).reduce((sum, p) => sum + json.accessors[p.indices].count / 3, 0);
+  };
+  it('every part has a phone model, and together they stay under 180 000 triangles', () => {
+    const { modules } = JSON.parse(readFileSync('public/spaceport2127/manifest.json', 'utf8')) as { modules: Record<string, unknown> };
+    const names = [...new Set([...Object.keys(modules), 'ocean', 'actors'])];
+    const all = names.map((n) => triangles(`${n}_phone.glb`));
+    expect(Math.min(...all)).toBeGreaterThan(500);
+    expect(all.reduce((a, b) => a + b)).toBeLessThan(180_000);
+  });
+  it('the models the desktop tiers ask for are there', () => {
+    const { modules } = JSON.parse(readFileSync('public/spaceport2127/manifest.json', 'utf8')) as { modules: Record<string, { lods: { file: string }[] }> };
+    for (const tier of [TIERS.high, TIERS.medium]) for (const [name, { lods }] of Object.entries(modules)) if (name !== 'ocean')
+      expect(existsSync(`public/spaceport2127/${lods[Math.min(tier.lod[name] ?? tier.base, lods.length - 1)].file}`), name).toBe(true);
+  });
+  it('the plain light is the average of each half of the sky', () => {
+    const width = 16, height = 8, probe = new Float32Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) probe.set(i < width * height / 2 ? [1, 2, 3, 1] : [.5, .25, .125, 1], i * 4);
+    const { sky, ground } = meanLight({ width, height, type: THREE.FloatType, probe, picture: probe });
+    expect([sky.r, sky.g, sky.b].map((x) => +x.toFixed(4))).toEqual([1, 2, 3]);
+    expect([ground.r, ground.g, ground.b].map((x) => +x.toFixed(4))).toEqual([.5, .25, .125]);
   });
 });

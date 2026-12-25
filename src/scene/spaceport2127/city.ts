@@ -12,7 +12,9 @@ const HIDE = .35;
 export class City {
   readonly root = new THREE.Group();
   private readonly turn = new THREE.Matrix3().setFromMatrix4(CITY_MATRIX);
-  private readonly materials = createMaterials(this.turn);
+  private readonly materials: ReturnType<typeof createMaterials>;
+  /** What mirrors the sky: on phones only these get its picture (index.ts, Light). */
+  readonly mirrors: THREE.MeshStandardMaterial[];
   private readonly own: { dispose(): void }[] = [];
   private readonly instanced: THREE.InstancedMesh[] = [];
   private readonly plants: { data: CityData['plants'][number]; meshes: (THREE.InstancedMesh | null)[] }[] = [];
@@ -27,6 +29,7 @@ export class City {
 
   /** @param still the shadow map is drawn once, so nothing that moves may cast into it */
   constructor(private readonly data: CityData, still: boolean) {
+    this.materials = createMaterials(this.turn, data.tier === 'low');
     const { solid, clear } = { solid: this.materials.solid, clear: this.materials.glass };
     this.root.name = 'Tanegashima 2127';
     this.root.applyMatrix4(CITY_MATRIX);
@@ -42,8 +45,9 @@ export class City {
       return mesh;
     };
 
-    const water = this.materials.ocean(data.look.water_ramp, data.tier === 'low');
+    const water = this.materials.ocean(data.look.water_ramp);
     this.own.push(water);
+    this.mirrors = [water, this.materials.glass];
     add(new THREE.Mesh(shared(data.ocean), water), 'ocean', false, 1);
     for (const part of data.modules) {
       if (part.solid) add(new THREE.Mesh(shared(part.solid), solid), part.name, true);
@@ -111,6 +115,7 @@ export class City {
     for (const s of this.samples) s.value = Math.min(t * FPS, 239.999);
     if (t !== this.moved) { this.moveTraffic(t, this.moved < 0); this.moved = t; }
     this.cull(camera, u.eye.value);
+    if (TIERS[this.data.tier].least) this.cullTraffic(u.eye.value, TIERS[this.data.tier].least!);
   }
 
   private pose(a: Actor, t: number, out: THREE.Matrix4) {
@@ -120,6 +125,22 @@ export class City {
     Q.set(T[o + 4], T[o + 5], T[o + 6], T[o + 3]).slerp(R.set(T[q + 4], T[q + 5], T[q + 6], T[q + 3]), f);
     const size = a.samples > 1 && t > 0 ? THREE.MathUtils.smoothstep(Math.min(t, LOOP - t), 0, HIDE) : 1;
     return out.compose(P, Q, S.set(mix(7), mix(8), mix(9)).multiplyScalar(Math.max(size, 1e-3)));
+  }
+
+  /** Phones: only the vehicles, wheels and rotors in view and large enough to see. FRUSTUM is this frame's (cull). */
+  private cullTraffic(eye: THREE.Vector3, least: number) {
+    FRUSTUM.setFromProjectionMatrix(this.seen);
+    for (const { mesh, ids } of this.movers) {
+      const own = mesh.geometry.boundingSphere!;
+      let shown = 0;
+      for (const id of ids) {
+        M.multiplyMatrices(UP, this.poses[id]).multiply(DOWN);
+        SPHERE.copy(own).applyMatrix4(M);
+        if (SPHERE.radius < least * SPHERE.center.distanceTo(eye) || !FRUSTUM.intersectsSphere(SPHERE)) continue;
+        mesh.setMatrixAt(shown++, M);
+      }
+      mesh.count = shown; mesh.visible = shown > 0; mesh.instanceMatrix.needsUpdate = shown > 0;
+    }
   }
 
   private moveTraffic(t: number, all: boolean) {
@@ -138,6 +159,7 @@ export class City {
       }
       this.poses[i].multiplyMatrices(this.poses[parent], M);
     });
+    if (TIERS[this.data.tier].least) return; // cullTraffic writes the matrices
     for (const { mesh, ids, moving } of this.movers) {
       if (!all && !moving) continue;
       ids.forEach((id, k) => mesh.setMatrixAt(k, M.multiplyMatrices(UP, this.poses[id]).multiply(DOWN)));
@@ -159,6 +181,7 @@ export class City {
         if (d > far || (tier.keep < 1 && d > 9e4 && (i * 7919 % 100) / 100 > tier.keep)) continue;
         SPHERE.center.set(s[j], s[j + 1], s[j + 2]); SPHERE.radius = s[j + 3] + (d < 4e4 ? 25 : 0); // near ones still throw shadows into view
         if (!FRUSTUM.intersectsSphere(SPHERE)) continue;
+        if (tier.least && s[j + 3] ** 2 < (2 * tier.least) ** 2 * d) continue;
         const level = d < near ? 0 : d < middle ? 1 : 2, mesh = meshes[level];
         if (mesh) (mesh.instanceMatrix.array as Float32Array).set(matrices.subarray(i * 16, i * 16 + 16), shown[level]++ * 16);
       }
@@ -188,7 +211,20 @@ export function createSky({ sky }: CityData, renderer: THREE.WebGLRenderer) {
   };
   const background = texture(sky.picture), probe = texture(sky.probe), generator = new THREE.PMREMGenerator(renderer), light = generator.fromEquirectangular(probe);
   generator.dispose(); probe.dispose();
-  return { background, light: light.texture, turn: new THREE.Euler(0, CITY_TURN, 0), dispose() { background.dispose(); light.dispose(); } };
+  return { background, light: light.texture, mean: meanLight(sky), turn: new THREE.Euler(0, CITY_TURN, 0), dispose() { background.dispose(); light.dispose(); } };
+}
+
+/** The light of the sky's upper and lower half as two plain colours, for a hemisphere light. The picture's first row is its top. */
+export function meanLight({ width, height, type, probe }: CityData['sky']): { sky: THREE.Color; ground: THREE.Color } {
+  const read = type === THREE.HalfFloatType ? THREE.DataUtils.fromHalfFloat : (x: number) => x, half = (from: number, to: number) => {
+    const sum = [0, 0, 0]; let weight = 0;
+    for (let y = from; y < to; y += 4) {
+      const up = Math.PI * ((y + .5) / height - .5), w = Math.cos(up) * Math.abs(Math.sin(up)); // the area of the row, and how squarely it shines
+      for (let x = 0; x < width; x += 8) { const o = (y * width + x) * 4; for (let c = 0; c < 3; c++) sum[c] += read(probe[o + c]) * w; weight += w; }
+    }
+    return new THREE.Color().setRGB(sum[0] / weight, sum[1] / weight, sum[2] / weight);
+  };
+  return { sky: half(0, height / 2), ground: half(height / 2, height) };
 }
 
 const P = new THREE.Vector3(), Q = new THREE.Quaternion(), R = new THREE.Quaternion(), S = new THREE.Vector3(), M = new THREE.Matrix4(), N = new THREE.Matrix4();

@@ -44,7 +44,8 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
       assert.equal(await pass.isVisible(), false);
       for (const viewport of [{width:390,height:844},page.viewportSize()]) {
         await page.setViewportSize(viewport);
-        await dial.evaluate(el => Promise.all(el.parentElement.getAnimations().map(a => a.finished)));
+        // Each second draws a new dial: ask the page, not one element that may just have been replaced.
+        await page.waitForFunction(() => { const el = document.querySelector('#mission-overlay.is-countdown .count'); return el && el.parentElement.getAnimations().every(a => a.playState !== 'running'); });
         assert.equal(await dial.evaluate(el => {
           const box = el.getBoundingClientRect();
           return ['#journey-status','#mission-hud','.japan-site-marker'].every(id => {
