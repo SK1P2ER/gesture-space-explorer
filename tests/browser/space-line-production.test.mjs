@@ -33,6 +33,8 @@ test('production SL-226 from dashboard to Passport with an interruptible camera'
   await page.waitForFunction(() => document.querySelector('#status')?.dataset.kind === 'tracking');
   assert.equal(await page.evaluate(() => window.__app === undefined), true);
   await page.locator('.sl-book').tap();
+  // The pass is drawn with the next frame, flight number and all: wait for the card, then read it.
+  await page.locator('.picker-card[data-screen="confirm"]').waitFor();
   assert.equal(await page.locator('.picker-flight').textContent(), 'SL-226');
   await page.locator('.picker-card[data-screen="confirm"] .picker-confirm').tap();
 
