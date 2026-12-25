@@ -26,6 +26,8 @@ after(async () => { await browser?.close(); await server?.close(); });
 // How long the app may take to answer. Without a graphics card (Linux CI) a frame takes half a second or more, and the
 // clock of a flight moves by a limited step each frame: the end of a skipped flight alone took up to 6 s there.
 const SOON = process.platform === 'win32' ? 5000 : 30000;
+// A whole landing at Tanegashima is about 130 such steps: 73 s with software drawing here, up to 90 s and more there.
+const LONG = process.platform === 'win32' ? 90000 : 240000;
 const DESK = { width: 1280, height: 800 }, PHONE = { width: 390, height: 844 }, LAND = { width: 844, height: 390 };
 
 async function open(query, { viewport = DESK, reducedMotion = 'reduce', hasTouch = false } = {}) {
@@ -35,7 +37,7 @@ async function open(query, { viewport = DESK, reducedMotion = 'reduce', hasTouch
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('test: no camera', 'NotAllowedError'); };
   });
   const page = await context.newPage();
-  page.setDefaultTimeout(90000);
+  page.setDefaultTimeout(LONG);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`${url}/?${query}`);
@@ -318,7 +320,7 @@ for (const [vpName, viewport] of [['desk', DESK], ['phone', PHONE], ['land', LAN
         await launch(page); await flyAndLand(page);
         await page.waitForFunction(() => window.__app.journey.phase === 'arrived');
         // The passport stamp toast comes 1.6 s after touchdown (a fresh profile has no Jezero stamp).
-        await page.waitForFunction(() => /🛂/.test(document.querySelector('#gesture-flash').textContent) && !document.querySelector('#gesture-flash').hidden, null, { timeout: 10000 });
+        await page.waitForFunction(() => /🛂/.test(document.querySelector('#gesture-flash').textContent) && !document.querySelector('#gesture-flash').hidden, null, { timeout: 2 * SOON });
         await page.waitForTimeout(250); // the toast's entry animation
         const card = await rect(page, '#journey-arrival'), button = await rect(page, '#journey-explore'), toast = await rect(page, '#gesture-flash');
         assert.ok(card.left >= 0 && card.top >= 0 && card.right <= viewport.width && card.bottom <= viewport.height, `card in view ${JSON.stringify(card)}`);
