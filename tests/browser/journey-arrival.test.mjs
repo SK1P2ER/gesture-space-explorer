@@ -212,33 +212,30 @@ test('slow destination (?journeysim=slow): Mars and a readable "Preparing" statu
   const { page, context, errors } = await open('lang=en&journeysim=slow');
   try {
     await launch(page);
-    // Looked at from inside the page: the simulated 4 s can pass between a few questions from here on a slow machine.
+    // Looked at from inside the page, at every frame while it loads: on a slow machine the simulated 4 s are only a few frames.
     const watched = page.evaluate(async () => {
-      const a = window.__app, wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      while (a.journey.prep.state !== 'loading') await new Promise(requestAnimationFrame);
+      const a = window.__app, frame = () => new Promise(requestAnimationFrame);
+      while (a.journey.prep.state !== 'loading') await frame();
       const t0 = performance.now(), samples = [];
-      const look = () => {
+      await frame(); await frame(); // drawn
+      while (a.journey.prep.state === 'loading') {
         const r = document.querySelector('#journey-status').getBoundingClientRect();
         samples.push({ phase: a.journey.phase, mode: a.modes.mode, base: a.mission.base?.base.id, text: document.querySelector('#journey-status .journey-text').textContent,
-          route: document.querySelector('#journey-status .journey-route').textContent, top: r.top, bottom: r.bottom, height: r.height });
-      };
-      await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); // drawn
-      for (let i = 0; i < 3; i++) { look(); await wait(700); }
-      // The horizon view (exploring) is held until ready.
-      a.bus.emit({ type: 'toggleHorizon' });
-      await wait(200);
-      const held = { phase: a.journey.phase, horizon: a.mission.horizon, card: document.querySelector('#journey-arrival').getClientRects().length,
-        disabled: [...document.querySelectorAll('#base-panel :is(.horizon, .golden)')].map((b) => b.disabled) };
-      while (a.journey.phase !== 'arrived') await new Promise(requestAnimationFrame);
-      return { samples, held, took: performance.now() - t0 };
+          route: document.querySelector('#journey-status .journey-route').textContent, horizon: a.mission.horizon, card: document.querySelector('#journey-arrival').getClientRects().length,
+          disabled: [...document.querySelectorAll('#base-panel :is(.horizon, .golden)')].map((b) => b.disabled), top: r.top, bottom: r.bottom, height: r.height });
+        // The horizon view (exploring) is held until ready: asked for once, every later frame shows it was refused.
+        if (samples.length === 1) a.bus.emit({ type: 'toggleHorizon' });
+        await frame();
+      }
+      while (a.journey.phase !== 'arrived') await frame();
+      return { samples, took: performance.now() - t0 };
     });
-    const [{ samples, held, took }] = await Promise.all([watched, flyAndLand(page)]);
-    assert.equal(samples.length, 3);
+    const [{ samples, took }] = await Promise.all([watched, flyAndLand(page)]);
+    assert.ok(samples.length >= 3, `${samples.length} frames seen while loading`);
     for (const { top, bottom, height, ...s } of samples) {
-      assert.deepEqual(s, { phase: 'preparing', mode: 'baseView', base: 'jezero', text: 'Preparing Jezero Dome…', route: 'Tanegashima → Jezero Dome' });
+      assert.deepEqual(s, { phase: 'preparing', mode: 'baseView', base: 'jezero', text: 'Preparing Jezero Dome…', route: 'Tanegashima → Jezero Dome', horizon: null, card: 0, disabled: [true, true] });
       assert.ok(top >= 0 && bottom <= 800 && height >= 20, `status on screen ${JSON.stringify({ top, bottom, height })}`);
     }
-    assert.deepEqual(held, { phase: 'preparing', horizon: null, card: 0, disabled: [true, true] });
     assert.ok(took >= 3500, `arrived after ${took} ms (simulated 4 s)`);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
