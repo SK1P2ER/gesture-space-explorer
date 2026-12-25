@@ -44,12 +44,12 @@ describe('Tanegashima 2127 on phones', () => {
       { meshes: { primitives: { indices: number }[] }[]; accessors: { count: number }[] };
     return json.meshes.flatMap((m) => m.primitives).reduce((sum, p) => sum + json.accessors[p.indices].count / 3, 0);
   };
-  it('every part has a phone model, and together they stay under 180 000 triangles', () => {
+  it('every part has a phone model, and together they stay under 140 000 triangles', () => {
     const { modules } = JSON.parse(readFileSync('public/spaceport2127/manifest.json', 'utf8')) as { modules: Record<string, unknown> };
-    const names = [...new Set([...Object.keys(modules), 'ocean', 'actors'])];
+    const names = [...Object.keys(modules).filter((n) => n !== 'ocean'), 'actors'];
     const all = names.map((n) => triangles(`${n}_phone.glb`));
     expect(Math.min(...all)).toBeGreaterThan(500);
-    expect(all.reduce((a, b) => a + b)).toBeLessThan(180_000);
+    expect(all.reduce((a, b) => a + b)).toBeLessThan(140_000);
   });
   it('the models the desktop tiers ask for are there', () => {
     const { modules } = JSON.parse(readFileSync('public/spaceport2127/manifest.json', 'utf8')) as { modules: Record<string, { lods: { file: string }[] }> };

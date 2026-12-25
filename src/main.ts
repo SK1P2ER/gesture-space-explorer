@@ -435,7 +435,8 @@ const skyLabels = new SkyLabels();
 // The bare address opens at the spaceport. Any parameter (the address bar always names a language) opens what it names.
 // Where the processor draws the picture, the city would take seconds a frame: there the app starts at the solar system as before.
 const cityTooHeavy = softwareGl(renderer.getContext());
-if (!location.search && !cityTooHeavy) history.replaceState(history.state, '', `${location.pathname}?base=tanegashima&site=ground${location.hash}`);
+const bareAddress = !location.search && !cityTooHeavy;
+if (bareAddress) history.replaceState(history.state, '', `${location.pathname}?base=tanegashima&site=ground${location.hash}`);
 const entryQuery = new URLSearchParams(location.search);
 const FLAGS = new Set((entryQuery.get('flags') ?? '').split(',').filter(Boolean));
 // The combined AstroLife/Guided URL opens the passenger prototype directly.
@@ -1042,6 +1043,7 @@ if (savedMission?.phase === 'base' && savedMission.baseId === link.base && isOut
  * entry: one enterBase, then the ground view's own loading and error handling (no extra stamp, nothing launched).
  */
 const startFacts: StartFacts = {
+  bare: bareAddress, groundLink: link.base === 'cape' && entryQuery.get('site') === 'ground',
   freeMode: (FLAGS.has('picker3d') || planetarium) && !guided && !shellCode,
   guidedActive: !!guided?.session.active,
   // Bookings have their own store. Offer the SPCE-LINE checkpoint on the next explorer visit.

@@ -211,26 +211,35 @@ test('countdown cancelled: the message goes; no status for another route', async
 test('slow destination (?journeysim=slow): Mars and a readable "Preparing" status stay; exploring waits; then Arrived', async () => {
   const { page, context, errors } = await open('lang=en&journeysim=slow');
   try {
-    await launch(page); await flyAndLand(page);
-    const t0 = Date.now();
-    await page.waitForFunction(() => window.__app.journey.prep.state === 'loading');
-    for (let i = 0; i < 3; i++) {
-      const s = await page.evaluate(() => ({ phase: window.__app.journey.phase, mode: window.__app.modes.mode, base: window.__app.mission.base?.base.id, text: document.querySelector('#journey-status .journey-text').textContent, focus: window.__app.state.focus }));
-      assert.equal(s.phase, 'preparing'); assert.equal(s.mode, 'baseView'); assert.equal(s.base, 'jezero'); assert.equal(s.text, 'Preparing Jezero Dome…');
-      assert.equal(await page.locator('#journey-status .journey-route').textContent(), 'Tanegashima → Jezero Dome');
-      const r = await rect(page, '#journey-status');
-      assert.ok(r && r.top >= 0 && r.bottom <= 800 && r.height >= 20, `status on screen ${JSON.stringify(r)}`);
-      await page.waitForTimeout(700);
+    await launch(page);
+    // Looked at from inside the page: the simulated 4 s can pass between a few questions from here on a slow machine.
+    const watched = page.evaluate(async () => {
+      const a = window.__app, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      while (a.journey.prep.state !== 'loading') await new Promise(requestAnimationFrame);
+      const t0 = performance.now(), samples = [];
+      const look = () => {
+        const r = document.querySelector('#journey-status').getBoundingClientRect();
+        samples.push({ phase: a.journey.phase, mode: a.modes.mode, base: a.mission.base?.base.id, text: document.querySelector('#journey-status .journey-text').textContent,
+          route: document.querySelector('#journey-status .journey-route').textContent, top: r.top, bottom: r.bottom, height: r.height });
+      };
+      await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); // drawn
+      for (let i = 0; i < 3; i++) { look(); await wait(700); }
+      // The horizon view (exploring) is held until ready.
+      a.bus.emit({ type: 'toggleHorizon' });
+      await wait(200);
+      const held = { phase: a.journey.phase, horizon: a.mission.horizon, card: document.querySelector('#journey-arrival').getClientRects().length,
+        disabled: [...document.querySelectorAll('#base-panel :is(.horizon, .golden)')].map((b) => b.disabled) };
+      while (a.journey.phase !== 'arrived') await new Promise(requestAnimationFrame);
+      return { samples, held, took: performance.now() - t0 };
+    });
+    const [{ samples, held, took }] = await Promise.all([watched, flyAndLand(page)]);
+    assert.equal(samples.length, 3);
+    for (const { top, bottom, height, ...s } of samples) {
+      assert.deepEqual(s, { phase: 'preparing', mode: 'baseView', base: 'jezero', text: 'Preparing Jezero Dome…', route: 'Tanegashima → Jezero Dome' });
+      assert.ok(top >= 0 && bottom <= 800 && height >= 20, `status on screen ${JSON.stringify({ top, bottom, height })}`);
     }
-    // The horizon view (exploring) is held until ready.
-    await page.evaluate(() => window.__app.bus.emit({ type: 'toggleHorizon' }));
-    await page.waitForTimeout(200);
-    assert.equal(await page.evaluate(() => window.__app.mission.horizon), null);
-    assert.equal(await page.locator('#journey-arrival').isVisible(), false);
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#base-panel :is(.horizon, .golden)')].map((b) => b.disabled)), [true, true]);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/preparing-en-desk.png` });
-    await page.waitForFunction(() => window.__app.journey.phase === 'arrived');
-    assert.ok(Date.now() - t0 >= 3500, `arrived after ${Date.now() - t0} ms (simulated 4 s)`);
+    assert.deepEqual(held, { phase: 'preparing', horizon: null, card: 0, disabled: [true, true] });
+    assert.ok(took >= 3500, `arrived after ${took} ms (simulated 4 s)`);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
@@ -352,6 +361,7 @@ for (const [vpName, viewport] of [['desk', DESK], ['phone', PHONE], ['land', LAN
               const preview = document.querySelector('#preview');
               const toast = document.querySelector('#gesture-flash');
               preview.hidden = false;
+              toast.hidden = false; // its own few seconds may be over by now on a slow machine; its place is what is measured
               preview.classList.toggle('tucked', tucked);
               return { camera: preview.getBoundingClientRect().toJSON(), toast: toast.getBoundingClientRect().toJSON() };
             }, tucked);
@@ -828,7 +838,7 @@ test('Redmi return: Burmese arrival survives rotation and Travel stays tappable 
     assert.ok(recap.bottom > bounds.top && recap.bottom <= bounds.bottom, 'can read the end of the recap');
     await card.evaluate(el => { el.scrollTop = 0; });
     assert.ok(!overlaps(await rect(page, '#journey-arrival'), await rect(page, '#base-panel')));
-    await handle.tap({ timeout: 5000 });
+    await handle.tap();
     await page.waitForTimeout(500);
     await shot('sheet');
     const tabs = await page.locator('#base-panel .base-tab').evaluateAll((buttons) => buttons.map((b) => {
@@ -839,9 +849,9 @@ test('Redmi return: Burmese arrival survives rotation and Travel stays tappable 
     assert.ok(await page.locator('#picker-open').isVisible());
     assert.equal(await card.isVisible(), false);
     assert.ok(!overlaps(await rect(page, '#menu'), await rect(page, '#picker-open')));
-    await page.locator('#base-tab-overview').tap({ timeout: 5000 });
+    await page.locator('#base-tab-overview').tap(); // a covered button still fails: the tap waits, it does not go through
     await page.locator('#base-tab-overview[aria-selected="true"]').waitFor({ timeout: 5000 });
-    await page.locator('#base-tab-travel').tap({ timeout: 5000 });
+    await page.locator('#base-tab-travel').tap();
     await page.locator('#base-tab-travel[aria-selected="true"]').waitFor({ timeout: 5000 });
     await handle.tap();
     await checkCard();

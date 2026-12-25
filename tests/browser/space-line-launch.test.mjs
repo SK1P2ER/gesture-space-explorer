@@ -37,6 +37,15 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
       const pass = page.locator('.picker-card[data-screen="confirm"]');
       await pass.waitFor();
       assert.equal(await page.evaluate(() => window.__app.flow.confirmed), 'jezero');
+      // Every second the launch dial shows, noted in the page: on a slow machine one can pass between two questions from here.
+      await page.evaluate(() => {
+        const seen = window.__dialSeconds = [];
+        const note = () => {
+          const n = document.querySelector('body.sl-launch #mission-overlay .count[data-seconds]')?.dataset.seconds;
+          if (n && n !== seen.at(-1)) seen.push(n);
+        };
+        new MutationObserver(note).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-seconds', 'class'] });
+      });
       await pass.locator('.picker-confirm').click();
       const dial = page.locator('body.sl-launch #mission-overlay.is-countdown .count');
       await dial.waitFor();
@@ -62,10 +71,8 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
         assert.equal(await page.evaluate(() => window.__app.mission.trip), null);
       } else {
         assert.equal(await dial.evaluate(el => getComputedStyle(el).animationName), 'none');
-        for (const n of [3, 2, 1]) {
-          await page.locator('body.sl-launch #mission-overlay .count[data-seconds="' + n + '"]').waitFor();
-        }
         await page.waitForFunction(() => window.__app.modes.mode === 'travel');
+        assert.deepEqual((await page.evaluate(() => window.__dialSeconds)).filter((n) => Number(n) >= 1 && Number(n) <= 3), ['3', '2', '1'], 'counted down once');
         assert.equal(await page.evaluate(() => window.__app.mission.trip?.to.base.id), 'jezero');
         assert.match(await page.locator('.sl-flight-clock').textContent(), /T\+\d+s/);
         assert.equal(await page.locator('.sl-air-rim').isVisible(), false);

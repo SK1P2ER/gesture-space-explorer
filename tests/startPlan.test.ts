@@ -57,6 +57,26 @@ describe('the flag-off app and Guided keep their own start and recovery', () => 
   });
 });
 
+describe('the bare address (its link is only the app\'s own start at the port)', () => {
+  const bare = (saved: StartFacts['saved']): StartFacts => ({ ...other(saved, cape), bare: true });
+  it('nothing saved, or idle at the port: opens the port', () => {
+    expect(startPlan(bare(null))).toBe('link');
+    expect(startPlan(bare(atBase('cape')))).toBe('link');
+  });
+  it('a journey saved elsewhere or under way is still offered', () => {
+    expect(startPlan(bare(atBase('kraken')))).toBe('offer');
+    expect(startPlan(bare(atBase('cape', { destinationId: 'kraken' })))).toBe('offer');
+    expect(startPlan(bare({ phase: 'travel', baseId: 'cape', destinationId: 'kraken', trip: { fromId: 'cape', toId: 'kraken' } as never }))).toBe('offer');
+  });
+  it('a reload of the ground view, resting there: no offer; the plain link to the port is offered as before', () => {
+    expect(startPlan({ ...other(atBase('cape'), cape), groundLink: true })).toBe('link');
+    expect(startPlan(other(atBase('cape'), cape))).toBe('offer');
+  });
+  it('a real link to the port still wins over a journey saved elsewhere', () => {
+    expect(startPlan(other(atBase('kraken'), cape))).toBe('link');
+  });
+});
+
 describe('idle at Cape', () => {
   it('only the base phase at Cape with no destination, trip or landing', () => {
     expect(idleAtCape(atBase('cape'))).toBe(true);

@@ -69,6 +69,29 @@ test('the bare address opens the city, and the address bar then names it', async
   } finally { await context.close(); }
 });
 
+test('the bare address: a journey saved elsewhere is offered, a rest at the port is not, nor after a reload', async (t) => {
+  if (!CARD) return t.skip('needs a graphics card');
+  const { context, page, errors } = await open('/?base=kraken&lang=en', { ground: false });
+  const saved = (base) => page.waitForFunction((b) => JSON.parse(localStorage.getItem('gse.mission.v1') || 'null')?.baseId === b, base);
+  const offer = page.locator('#resume-mission');
+  try {
+    await saved('kraken');
+    await page.goto(url + '/');
+    await offer.waitFor(); // the port waits for the answer
+    await offer.locator('button').last().tap(); // Start fresh
+    await offer.waitFor({ state: 'detached' });
+    await grounded(page);
+    await saved('cape');
+    for (const again of [() => page.goto(url + '/'), () => page.reload()]) {
+      await again();
+      await grounded(page);
+      await page.waitForTimeout(500);
+      assert.equal(await offer.count(), 0);
+    }
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test('links to a planet, a language or the authored port load nothing of the city', async () => {
   for (const [address, ground] of [['/?body=mars&lang=en', false], ['/?lang=en', false], ['/?base=tanegashima&site=ground&flags=spaceport2125', true]]) {
     const { context, page, errors, requests } = await open(address, { ground });
