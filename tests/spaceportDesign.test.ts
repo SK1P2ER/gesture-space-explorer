@@ -335,7 +335,7 @@ describe('Tanegashima 2126 viewpoints', () => {
   });
 });
 
-describe('Tanegashima 2126 and 2127 stay out of the default app', () => {
+describe('Tanegashima 2126 and 2127 load on their own', () => {
   /** `import … from`, `export … from` and bare imports; type-only ones are erased by the build. import() is not static. */
   const statics = (file: string) => [...readFileSync(file, 'utf8').matchAll(/^\s*(?:import|export)\s+(?!type\b)(?:[^'"();]*?\sfrom\s*)?['"]([^'"]+)['"]/gm)].map((m) => m[1]);
   it('no module outside src/scene/spaceport and src/ui/spaceport imports the design statically, except as a type', () => {
@@ -346,10 +346,10 @@ describe('Tanegashima 2126 and 2127 stay out of the default app', () => {
     expect(bad).toEqual([]);
     expect(statics('src/scene/localSpaceport.ts')).toEqual([]); // every import there is a type or import()
   });
-  it('only the flag, and neither Guided nor the AstroLife hub, sets the loader', () => {
+  it('2127 is the default, and neither Guided nor the AstroLife hub sets a loader', () => {
     const main = readFileSync('src/main.ts', 'utf8');
-    expect(main).toMatch(/const spaceport2126 = FLAGS\.has\('spaceport2126'\) && !spaceport2127 && !shellCode && !guided;/);
-    expect(main).toMatch(/const spaceport2127 = FLAGS\.has\('spaceport2127'\) && !shellCode && !guided;/);
+    expect(main).toMatch(/const spaceport2126 = FLAGS\.has\('spaceport2126'\) && !FLAGS\.has\('spaceport2127'\) && !shellCode && !guided;/);
+    expect(main).toMatch(/const spaceport2127 = !spaceport2126 && \(FLAGS\.has\('spaceport2127'\) \|\| \(!FLAGS\.has\('spaceport2125'\) && !cityTooHeavy\)\) && !shellCode && !guided;/);
     // The HUD's loader is covered at run time: tests/browser/spaceport-2126.test.mjs, "flag off".
     const loaders = main.split('\n').filter((line) => /import\(['"]\.\/scene\/spaceport(2127)?['"/]/.test(line));
     expect(loaders.length).toBe(2);

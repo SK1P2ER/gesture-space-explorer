@@ -52,6 +52,7 @@ import { ScenePipeline } from './scene/postprocessing';
 import { SolarSystem } from './scene/solarSystem';
 import { MAX_TIME, MIN_TIME, SimClock } from './sim/clock';
 import { linkSearch, parseDeepLink } from './app/deepLink';
+import { softwareGl } from './scene/softwareGl';
 import { afterStartFresh, idleAtCape, startPlan, type StartFacts } from './app/startPlan';
 import { flights, readFlight } from './app/flightLink';
 import { CreditsDialog } from './ui/credits';
@@ -431,6 +432,10 @@ const skies = new Map<string, SkyReport>();
 const skyLabels = new SkyLabels();
 
 // ------------------------------------------------------------ building (?flags=build) ----
+// The bare address opens at the spaceport. Any parameter (the address bar always names a language) opens what it names.
+// Where the processor draws the picture, the city would take seconds a frame: there the app starts at the solar system as before.
+const cityTooHeavy = softwareGl(renderer.getContext());
+if (!location.search && !cityTooHeavy) history.replaceState(history.state, '', `${location.pathname}?base=tanegashima&site=ground${location.hash}`);
 const entryQuery = new URLSearchParams(location.search);
 const FLAGS = new Set((entryQuery.get('flags') ?? '').split(',').filter(Boolean));
 // The combined AstroLife/Guided URL opens the passenger prototype directly.
@@ -460,9 +465,10 @@ if (import.meta.env.DEV) Object.assign((window as unknown as {__app:object}).__a
 // The Tanegashima ground link includes the picker. Other entries can opt in with ?flags=picker3d.
 const entryBase = entryQuery.get('base')?.toLowerCase();
 const tanegashimaGroundEntry = entryQuery.get('site') === 'ground' && (entryBase === 'tanegashima' || entryBase === 'cape');
-// Tanegashima 2126: the redesigned port. Without the flag the loaders stay null and its code is never fetched.
-const spaceport2127 = FLAGS.has('spaceport2127') && !shellCode && !guided;
-const spaceport2126 = FLAGS.has('spaceport2126') && !spaceport2127 && !shellCode && !guided;
+// Tanegashima 2127 is the port of the app. ?flags=spaceport2126 opens the earlier redesign, ?flags=spaceport2125 the authored port,
+// which also stays where there is no graphics card.
+const spaceport2126 = FLAGS.has('spaceport2126') && !FLAGS.has('spaceport2127') && !shellCode && !guided;
+const spaceport2127 = !spaceport2126 && (FLAGS.has('spaceport2127') || (!FLAGS.has('spaceport2125') && !cityTooHeavy)) && !shellCode && !guided;
 /** Either redesign: they share the terminal HUD and a sky that follows the Sun. */
 const newPort = spaceport2126 || spaceport2127;
 // A download that never answers must leave the authored port time to open (its own deadline is 20 s).

@@ -6,6 +6,8 @@ The Tanegashima runtime export, including the procedural pad and gantry, is desc
 
 The shipped [SPCE-LINE vehicle](public/spaceport/spce-line.glb) and [terminal passengers](public/spaceport/spce-line-passengers.glb) are original Space Line assets by SK1P2ER under [CC BY 4.0](LICENSE-CC-BY-4.0.txt). See the [production asset notice](public/spaceport/NOTICE.txt).
 
+The Tanegashima 2127 city (`public/spaceport2127/`: models, moving people, traffic and the sky picture) is an original asset by SK1P2ER under [CC BY 4.0](LICENSE-CC-BY-4.0.txt), made with Blender scripts and exported without textures. Its Blender project is kept outside this repository.
+
 - [Draco decoder](public/spaceport/draco/LICENSE) — Apache 2.0.
 - [MediaPipe Hand Landmarker](assets/models/NOTICE.md) — Apache 2.0.
 - [Planet textures](public/textures/LICENSE.txt) — see the individual source credits.

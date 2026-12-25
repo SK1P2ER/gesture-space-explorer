@@ -5,7 +5,7 @@ Everything the address can switch on or point at, as the code reads it today. Ke
 
 ## Feature flags (`?flags=`)
 
-`?flags=` takes a comma-separated list, for example `?flags=picker3d,studio`. Every flag is **off by default**. Names
+`?flags=` takes a comma-separated list, for example `?flags=picker3d,studio`. Every flag is **off by default**; the spaceport flags choose another port than the default one, Tanegashima 2127. Names
 match exactly: they are case-sensitive, a space is not trimmed (`picker3d, studio` turns on only `picker3d`), and an
 unknown name is ignored without an error.
 
@@ -20,7 +20,8 @@ unknown name is ignored without an error.
 | `build` | The Builder: base building at Jezero (modules on a grid, power over a sol, levels). | Experimental (CHANGELOG; the code calls it the v2.1 prototype) | `src/app/build.ts` |
 | `operations` | Base operations at Jezero: moving rovers, doors and panels. Only Jezero; the moving parts run only at High quality. | Experimental (CHANGELOG) | `src/scene/baseKit/operations.ts`, `src/scene/baseKit/showcases.ts` |
 | `spaceport2126` | **Tanegashima 2126**: the redesigned spaceport in the Ground View, the Launch Preview and the mission launch, with its terminal HUD. The rocket, flights and gestures are unchanged. Its code loads only with the flag; if it cannot load, the authored port opens. | Experimental, not reviewed for release | `src/scene/spaceport/index.ts`, `src/ui/spaceport/terminalHud.ts` |
-| `spaceport2127` | **Tanegashima 2127**: the city of the film in place of the campus, in the Ground View, the Launch Preview and the mission launch, with the terminal HUD of `spaceport2126` (it wins over that flag). The rocket, flights and gestures are unchanged. Its files (`public/spaceport2127/`) load only with the flag; if they cannot load, the authored port opens. | Experimental, not reviewed for release | `src/scene/spaceport2127/index.ts` |
+| `spaceport2125` | The authored port of 2.7.0 in place of the default port, **Tanegashima 2127**. The app also opens it by itself when the city cannot load, or when the browser has no graphics card to draw it (then the bare address opens the solar system). | Fallback | `src/scene/localSpaceportScene.ts` |
+| `spaceport2127` | The default port by name (`public/spaceport2127/`); it wins over the two flags above. | Default | `src/scene/spaceport2127/index.ts` |
 
 ### How flags combine
 
@@ -34,8 +35,9 @@ planetarium      = planetarium and not (AstroLife hub, Guided mission or studio)
 free mode        = (picker3d or planetarium) and not (Guided mission or AstroLife hub)
 studio stage     = picker3d and studio
 cinematic, build, operations: their own flag only, each at Jezero
-spaceport 2127   = spaceport2127 and not (AstroLife hub or Guided mission)
-spaceport 2126   = spaceport2126 and not (spaceport 2127, AstroLife hub or Guided mission)
+spaceport 2126   = spaceport2126 and not (spaceport2127, AstroLife hub or Guided mission)
+spaceport 2127   = not (spaceport 2126, spaceport2125 or no graphics card, both without spaceport2127, AstroLife hub or Guided mission)
+authored port    = everything else, and whenever a design cannot load
 ```
 
 What that means in practice:
@@ -72,7 +74,7 @@ and WebKit) and the hidden-tab, idle-return and fresh-document cases of `camera-
 | `build` | `smoke`, `destination-picker` | — | `build`, `buildRules`, `buildGrab` |
 | `operations` | — | — | `marsOperations` |
 | `spaceport2126` | — | `spaceport-2126` | `spaceportDesign`, `spaceportDirector`, `spaceportHud` |
-| `spaceport2127` | — | — | `spaceport2127`, `spaceportDesign` |
+| `spaceport2127` | — | `spaceport-2127` | `spaceport2127`, `spaceportDesign` |
 
 `operations` has no browser test; `studio` has browser tests only outside CI.
 

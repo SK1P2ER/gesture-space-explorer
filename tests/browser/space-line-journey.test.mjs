@@ -31,7 +31,7 @@ test('SL-226 shows live mobile telemetry through rotation and clears the rail at
     });
     await page.goto(url + '?site=ground&base=tanegashima&lang=my');
     await page.waitForFunction(() => window.__app?.localSpaceport.active && document.querySelector('#status')?.dataset.kind === 'keyboard');
-    await page.locator('#picker-open').click();
+    await page.locator('#terminal-start:visible, #picker-open:visible').click();
     await page.locator('button.sl-world[data-world="mars"]').click();
     await page.locator('.sl-book').click();
     const pass = page.locator('.picker-card[data-screen="confirm"]');

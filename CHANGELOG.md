@@ -10,6 +10,8 @@ SPACE LINE release candidate. The date above records candidate preparation. Publ
 
 ### Added
 
+- **Tanegashima 2127:** the spaceport is now a coastal city with its terminal, launch complex, maglev, traffic and people, in the ground view, the Launch Preview and the mission launch. It follows the time of day in Japan. Phones load a lighter version. If it cannot load, or the browser has no graphics card, the earlier port opens.
+- The app opens at the spaceport (without a graphics card, at the solar system). Links to a planet, a base or a date open as before.
 - The departure board links to a nine-world selector and boarding pass. Passengers can preview destinations, check their flight and confirm with a sustained thumbs-up or a tap.
 - Countdown, route, landing guidance and arrival receipts follow the existing mission and Passport. The flight instruments show simulated values.
 

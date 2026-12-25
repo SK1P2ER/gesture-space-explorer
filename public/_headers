@@ -29,6 +29,9 @@
 /spaceport/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
+/spaceport2127/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
 /rocket/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 

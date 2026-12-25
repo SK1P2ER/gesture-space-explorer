@@ -657,6 +657,8 @@ test('Tanegashima return: opening the phone sheet hides the arrival card until f
     await returnToTanegashima(page);
     const card = page.locator('#journey-arrival'), handle = page.locator('#base-panel .base-sheet-handle');
     const checkFolded = async () => {
+      // The two take their places over a few frames (about 0.15 s) after either appears; then they must stay clear.
+      await page.waitForFunction(() => { const [p, c] = ['#base-panel', '#journey-arrival'].map((s) => document.querySelector(s).getBoundingClientRect()); return c.bottom <= p.top; }, null, { timeout: 3000 });
       const panel = await rect(page, '#base-panel'), close = await rect(page, '#base-panel > .close');
       assert.ok(!overlaps(panel, await rect(page, '#journey-arrival')), 'card clears the folded panel');
       assert.ok(close.top >= panel.top && close.bottom <= panel.bottom, 'close button fits inside the panel');
@@ -767,7 +769,7 @@ test('arrival card after a return trip, sideways in a phone\'s browser: Explore,
 });
 
 test('Tanegashima on the ground, upright in a phone\'s browser: the mission HUD does not hide the panel\'s title', async () => {
-  const { page, context, errors } = await open('lang=my&site=ground&base=tanegashima', { viewport: { width: 390, height: 664 }, hasTouch: true });
+  const { page, context, errors } = await open('lang=my&site=ground&base=tanegashima&flags=spaceport2125', { viewport: { width: 390, height: 664 }, hasTouch: true });
   try {
     await page.waitForFunction(() => document.body.classList.contains('local-spaceport-view') && document.querySelector('#base-title')?.getClientRects().length);
     await page.waitForTimeout(800); // the panel settles

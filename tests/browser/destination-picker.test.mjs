@@ -59,6 +59,8 @@ async function open(path, viewport = { width: 1280, height: 800 }, reducedMotion
   // This suite exercises the classic four-base UI. planet-atlas.test.mjs covers the default selector.
   const classic = new URL(url + path);
   classic.searchParams.set('selector', 'classic');
+  // Its cards and buttons are those of the authored port (spaceport-2127.test.mjs covers the default one).
+  classic.searchParams.set('flags', [classic.searchParams.get('flags'), 'spaceport2125'].filter(Boolean).join(','));
   await page.goto(classic.href);
   await page.waitForFunction(() => window.__app?.mission && window.__app.trackingFrame && document.querySelector('#status')?.dataset.kind === 'keyboard');
   return { context, page, errors };

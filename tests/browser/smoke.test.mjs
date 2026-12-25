@@ -536,7 +536,7 @@ test('Tanegashima → Tranquility: Picker, flight resume, landing and Back to ba
   await picker.getByRole('button', { name: /Confirm destination/ }).click();
   const launch = picker.getByRole('button', { name: /Launch/ });
   await launch.waitFor({ state: 'visible' });
-  assert.match(await picker.locator('.picker-route').textContent(), /From: Tanegashima[^\n]*\nTo: Tranquility Base/);
+  assert.match(await picker.locator('.picker-route').textContent(), /From: (?:Earth)?Tanegashima[^\n]*\nTo: (?:Moon)?Tranquility Base/);
   const countdown = page.locator('#mission-overlay .count');
   assert.equal(await countdown.isVisible(), false, 'Confirm must not start the countdown');
   await launch.click();

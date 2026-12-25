@@ -73,7 +73,7 @@ for (const [width, height, lang] of [[1366, 768, 'en'], [390, 844, 'my'], [844, 
       const activate = locator => hasTouch ? locator.tap() : locator.click();
       await page.goto(url + '?site=ground&base=tanegashima&lang=' + lang + (hasTouch ? '&boardingDebug=1' : ''));
       await page.waitForFunction(() => window.__app?.localSpaceport.active && document.querySelector('#status')?.dataset.kind === 'keyboard');
-      await activate(page.locator('#picker-open'));
+      await activate(page.locator('#terminal-start:visible, #picker-open:visible'));
       const worlds = page.locator('button.sl-world');
       const book = page.locator('.sl-book');
       await worlds.first().waitFor();
