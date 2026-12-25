@@ -4,9 +4,9 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## 2.8.0 — 2026-12-21
+## 2.8.0 — 2026-12-26
 
-SPACE LINE release candidate. The date above records candidate preparation. Publication is pending.
+SPACE LINE and a new Tanegashima: the app opens at the spaceport of 2127, and every journey starts from its departure board.
 
 ### Added
 
