@@ -146,7 +146,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [flight, arrival, production, city]
+        suite: [flight, arrival cards, arrival trips, production, city]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -186,8 +186,11 @@ jobs:
           tests/browser/space-line-launch.test.mjs
           tests/browser/space-line-journey.test.mjs
           tests/browser/space-line-landing.test.mjs
-      - if: matrix.suite == 'arrival'
-        run: node --test tests/browser/journey-arrival.test.mjs
+      # One file in two halves, near the time limit together: the same pattern picks one and leaves out the other.
+      - if: matrix.suite == 'arrival cards'
+        run: node --test --test-name-pattern="arrival card" tests/browser/journey-arrival.test.mjs
+      - if: matrix.suite == 'arrival trips'
+        run: node --test --test-skip-pattern="arrival card" tests/browser/journey-arrival.test.mjs
       - if: matrix.suite == 'production'
         run: node --test tests/browser/space-line-production.test.mjs
       - if: matrix.suite == 'city'

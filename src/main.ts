@@ -1395,7 +1395,8 @@ renderer.setAnimationLoop((now) => {
   const earthMapVisible=atJapan||(modes.mode==='focus'&&BODIES[state.focus].id==='earth');
   // While the 3D picker is choosing, the Japan marker (a scene control) steps aside rather than sit among the orbs.
   // With the picker flag it also yields to screen 1's way in, like the vehicle marker (the way in never moves).
-  japanViewControls.update(japanBase.group,rig.camera,earthMapVisible&&!localSpaceport.active&&!spaceport.active&&!owning,picker?.view.entryZone()??null);
+  // While landing, the button beside the landing card opens the ground view; the label could lie over Auto-land.
+  japanViewControls.update(japanBase.group,rig.camera,earthMapVisible&&modes.mode!=='docking'&&!localSpaceport.active&&!spaceport.active&&!owning,picker?.view.entryZone()??null);
   showcases.afterRender();
   debug.frameStats?.endGpu();
   photo.afterRender();

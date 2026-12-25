@@ -595,6 +595,23 @@ test('Europa → Tanegashima (no journey banner): Earth map clears Landing Help 
   } finally { await context.close(); }
 });
 
+test('landing at Tanegashima while the ground view still loads: the site label is not over the globe, where it could cover Auto-land', async () => {
+  const { page, context, errors } = await open('lang=my&base=conamara', { viewport: { width: 641, height: 501 }, hasTouch: true });
+  try {
+    await page.route(/\/spaceport(2127)?\/.*\.glb/, () => {}); // never answered: the ground view stays loading
+    await page.waitForFunction(() => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === 'conamara');
+    await page.evaluate(() => { window.__app.bus.emit({ type: 'chooseDestination', baseId: 'cape' }); window.__app.bus.emit({ type: 'launch' }); });
+    await page.waitForFunction(() => window.__app.modes.mode === 'travel' && window.__app.mission.trip);
+    await page.evaluate(() => { const t = window.__app.mission.trip; t.elapsed = t.seconds - 0.01; });
+    await page.waitForFunction(() => window.__app.modes.mode === 'docking' && window.__app.localSpaceport.status === 'loading');
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => window.__app.localSpaceport.active), false);
+    assert.equal(await page.locator('#japan-site-marker').isVisible(), false);
+    assert.deepEqual(await landingOutOfReach(page), []);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 /** The landing's Earth map button beside the card's Hand steering button: look, size, text contrast, what it covers. */
 const mapButtonLook = (page) => page.evaluate(() => {
   const map = document.querySelector('.spaceport-navigation:not([hidden]) button'), steering = document.querySelector('#mission-overlay.is-landing .steering');
