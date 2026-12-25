@@ -461,11 +461,16 @@ if (import.meta.env.DEV) Object.assign((window as unknown as {__app:object}).__a
 const entryBase = entryQuery.get('base')?.toLowerCase();
 const tanegashimaGroundEntry = entryQuery.get('site') === 'ground' && (entryBase === 'tanegashima' || entryBase === 'cape');
 // Tanegashima 2126: the redesigned port. Without the flag the loaders stay null and its code is never fetched.
-const spaceport2126 = FLAGS.has('spaceport2126') && !shellCode && !guided;
+const spaceport2127 = FLAGS.has('spaceport2127') && !shellCode && !guided;
+const spaceport2126 = FLAGS.has('spaceport2126') && !spaceport2127 && !shellCode && !guided;
+/** Either redesign: they share the terminal HUD and a sky that follows the Sun. */
+const newPort = spaceport2126 || spaceport2127;
 // A download that never answers must leave the authored port time to open (its own deadline is 20 s).
 const within = <T>(ms: number, work: Promise<T>) =>
   Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`No answer within ${ms} ms`)), ms))]);
-if (spaceport2126) localSpaceport.loadDesign = spaceport.loadDesign = () => within(8000, import('./scene/spaceport'));
+// Tanegashima 2127 brings a whole city, so it may take longer; its files are kept between the ground view and the launch.
+if (spaceport2127) localSpaceport.loadDesign = spaceport.loadDesign = () => within(40_000, import('./scene/spaceport2127').then(({ openCity }) => openCity(state.quality === 'low')));
+else if (spaceport2126) localSpaceport.loadDesign = spaceport.loadDesign = () => within(8000, import('./scene/spaceport'));
 const planetarium = !shellCode && !guided && FLAGS.has('planetarium') && !FLAGS.has('studio');
 const pickerEnabled = !shellCode && (planetarium || FLAGS.has('picker3d') || (tanegashimaGroundEntry && !guided));
 /**
@@ -486,7 +491,7 @@ const pickerFlow = new PickerFlowController({
 addEventListener('resize', () => pickerFlow.picker?.logic.setViewport(innerWidth, innerHeight));
 // Tanegashima 2126: the terminal HUD replaces the ground view's cards. If it cannot load, they simply stay.
 let terminalHud: TerminalHud | null = null;
-if (spaceport2126) void import('./ui/spaceport/terminalHud').then(({ TerminalHud }) => {
+if (newPort) void import('./ui/spaceport/terminalHud').then(({ TerminalHud }) => {
   terminalHud = new TerminalHud({
     startJourney: (button) => void pickerFlow.planJourney(JOURNEY_ROUTE, button),
     openFlight: (number, button) => {
@@ -1304,7 +1309,7 @@ renderer.setAnimationLoop((now) => {
   system.setHorizon(mission.horizon ? state.focus : null);
   if(atJapan&&!localSpaceport.active&&!previewCamera?.active)mission.japanMapCamera(rig.camera);
   const japanNight=atJapan?skyFor('cape').local.night:0;
-  if(spaceport2126&&atJapan)localSpaceport.sunElevation=skyFor('cape').local.sunElevation;
+  if(newPort&&atJapan)localSpaceport.sunElevation=skyFor('cape').local.sunElevation;
   japanDetail.update();
   const siteView=localSpaceport.active?'ground':atJapan?'globe':'none';
   if(canvas.dataset.siteView!==siteView)canvas.dataset.siteView=siteView;

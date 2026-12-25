@@ -12,10 +12,8 @@ import {applyLegacyArrivalVisibility, fetchSpceLineVehicle, loadSpceLineVehicle,
 import {spaceportPose,type SpaceportVehicle} from '../sim/spaceportView';
 import type {Insets} from './cameraRig';
 import {atmosphereOf} from '../data/atmosphere';
-import type {CameraDirector,SpaceportDesign,ViewpointId} from './spaceport';
-
-/** The optional redesign's module (?flags=spaceport2126). Absent: this scene is exactly the authored port. */
-export type DesignModule=typeof import('./spaceport');
+import type {CameraDirector,ViewpointId} from './spaceport';
+import type {DesignModule,PortDesign} from './portDesign';
 
 const ROOT=`${import.meta.env.BASE_URL}spaceport/`;
 /** Metre-coordinate gameplay scene. It never owns a timer, trip, docking attempt or RAF. */
@@ -46,7 +44,7 @@ export class LocalSpaceportScene {
   private readonly stars:THREE.Points;
   private water:CoastalWaterController|null=null;
   private waterTime=0;
-  private design:SpaceportDesign|null=null;
+  private design:PortDesign|null=null;
   private director:CameraDirector|null=null;
   private prep=0;
   private baseSite:SpaceportSite|null=null;
@@ -117,6 +115,14 @@ export class LocalSpaceportScene {
         this.scene.add(this.spceLine.root);
       }
       await this.vehicle.ready;
+      if (this.design && this.designModule?.wholePort && !signal.aborted && !this.disposed) {
+        // A whole city's shaders take seconds: build them beside the page, lit as the first frame will be.
+        this.renderer.shadowMap.enabled = this.sun.castShadow = !this.low;
+        this.vehicle.setShadows(!this.low);
+        if (this.authoredStack) this.vehicle.group.visible = false; // its engine light would make them other shaders
+        this.design.update({ dt: 0, time: 0, low: this.low, reduced: true, night: 0, sunElevation: 40, prep: 0, camera: this.camera });
+        await this.renderer.compileAsync(this.scene, this.camera);
+      }
     } finally {this.draco.dispose();if(signal.aborted||this.disposed)this.dispose();}
   }
   private fit(){const {width,height}=this.host.getBoundingClientRect(),ratio=Math.min(devicePixelRatio,this.low?1:1.5)*this.resolutionScale;if(!width||!height||(width===this.width&&height===this.height&&ratio===this.ratio))return;this.width=width;this.height=height;this.ratio=ratio;this.camera.aspect=width/height;this.camera.fov=p24VerticalFov(P24_CAMERAS.overview,this.camera.aspect);this.camera.updateProjectionMatrix();this.renderer.setPixelRatio(ratio);this.renderer.setSize(width,height,false);this.reframe();}
@@ -145,10 +151,10 @@ export class LocalSpaceportScene {
     const rebuilt=this.design!==null;
     this.design?.dispose();this.design=null;this.restoreAuthored?.();
     try{
-      this.design=new this.designModule.SpaceportDesign({scene:this.scene,model:this.model,site,low:this.low,host:'ground'});
+      this.design=new this.designModule.SpaceportDesign({scene:this.scene,model:this.model,site,low:this.low,host:'ground',renderer:this.renderer});
     }catch(error){
       // The visitor keeps a working port: the authored one, with its own camera.
-      console.warn('Tanegashima 2126 could not be built; showing the authored port',error);
+      console.warn('The redesigned port could not be built; showing the authored port',error);
       this.restoreAuthored?.();this.designModule=null;this.director=null;this.baseSite=null;
       this.collision=new SpaceportCollision(site);this.renderer.shadowMap.autoUpdate=true;this.reset();
       return;
@@ -182,7 +188,7 @@ export class LocalSpaceportScene {
     const wasDocking=this.docking;this.docking=state.phase==='docking';this.controls.enabled=!this.docking;
     if(this.docking)this.director?.cancel();
     const directed=!this.docking&&this.director?.update(dt,this.camera,this.controls.target);
-    if(this.docking){const height=(state.docking?.alt??0)*landing.radius,look=new THREE.Vector3(landing.center[0],landing.center[1]+height*.62+12,landing.center[2]);this.camera.position.copy(look).add(new THREE.Vector3(-.6*(180+height*.5),95+height*.45,.8*(180+height*.5)));this.controls.target.copy(look);}
+    if(this.docking){const height=(state.docking?.alt??0)*landing.radius,look=new THREE.Vector3(landing.center[0],landing.center[1]+height*.62+12,landing.center[2]);const [sx,sz]=this.designModule?.landingSide??[-.6,.8];this.camera.position.copy(look).add(new THREE.Vector3(sx*(180+height*.5),95+height*.45,sz*(180+height*.5)));this.controls.target.copy(look);}
     else if(wasDocking)this.controls.target.set(pose.x,pose.y+15,pose.z);
     this.controls.enableDamping=!reduced;this.controls.update();
     // A scripted move clears buildings on its own path; only the visitor's motion is swept against walls.

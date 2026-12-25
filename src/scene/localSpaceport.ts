@@ -1,4 +1,5 @@
-import type {DesignModule,LocalSpaceportScene,GroundPose} from './localSpaceportScene';
+import type {LocalSpaceportScene,GroundPose} from './localSpaceportScene';
+import type {DesignModule} from './portDesign';
 import type {ViewpointId} from './spaceport/types';
 import type {Lang} from '../data/bodies';
 import type {SpaceportVehicle} from '../sim/spaceportView';
@@ -16,7 +17,7 @@ export class LocalSpaceport {
   requested=false;
   status:'idle'|'loading'|'ready'|'failed'='idle';
   resolutionScale=1;
-  /** Set by ?flags=spaceport2126: fetches the redesign. Null (the default): the authored port, and nothing extra is loaded. */
+  /** Set by ?flags=spaceport2126 or spaceport2127: fetches the redesign. Null (the default): the authored port, and nothing extra is loaded. */
   loadDesign:(()=>Promise<DesignModule>)|null=null;
   /** Elevation of the Sun over the port, degrees (the redesign's sky follows it). */
   sunElevation=40;
@@ -62,9 +63,9 @@ export class LocalSpaceport {
   private ensure(){
     if(this.status!=='idle')return;
     const controller=this.controller=new AbortController();this.status='loading';
-    const deadline=setTimeout(()=>{if(this.controller===controller){controller.abort();this.loadingScene?.dispose();this.loadingScene=null;this.status='failed';}},20000);
+    const deadline=setTimeout(()=>{if(this.controller===controller){controller.abort();this.loadingScene?.dispose();this.loadingScene=null;this.status='failed';}},this.loadDesign?45000:20000);
     // A redesign that cannot be fetched must not cost the visitor the port: the authored one opens instead.
-    const design=this.loadDesign?.().catch(error=>{console.warn('Tanegashima 2126 unavailable; opening the authored port',error);return null;})??null;
+    const design=this.loadDesign?.().catch(error=>{console.warn('The redesigned port is unavailable; opening the authored port',error);return null;})??null;
     void Promise.all([import('./localSpaceportScene'),design]).then(async([{LocalSpaceportScene},designModule])=>{
       if(controller.signal.aborted)return;
       const scene=this.loadingScene=new LocalSpaceportScene(this.host,this.low,this.steer,designModule);

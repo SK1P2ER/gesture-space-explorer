@@ -4,7 +4,7 @@ import { P24_CAMERAS } from '../p24BlenderLook';
 import type { ViewpointId } from './types';
 
 type Point = readonly [number, number, number];
-interface Shot { eye: Point; target: Point }
+export interface Shot { eye: Point; target: Point }
 
 /**
  * The lens is fixed by the host (62° across, whatever the shape of the screen), so a shot is framed by where the eye
@@ -53,6 +53,7 @@ function inside(x: number, y: number, z: number) {
 
 /** Moves the ground camera between viewpoints. The visitor's own input always wins: `cancel()` stops it where it is. */
 export class CameraDirector {
+  constructor(private readonly shots = SHOTS, private readonly blocked = inside) {}
   /** The viewpoint shown or being approached; null once the visitor has moved the camera. */
   active: ViewpointId | null = 'coast';
   private running = false;
@@ -67,7 +68,7 @@ export class CameraDirector {
   get moving() { return this.running; }
 
   pose(id: ViewpointId, aspect: number, eye: THREE.Vector3, target: THREE.Vector3) {
-    const shot = SHOTS[id][aspect < .8 ? 'tall' : 'wide'];
+    const shot = this.shots[id][aspect < .8 ? 'tall' : 'wide'];
     eye.set(...shot.eye); target.set(...shot.target);
   }
 
@@ -110,7 +111,7 @@ export class CameraDirector {
       for (let i = 1; i < SAMPLES && clear; i++) {
         const s = i / SAMPLES, x = a.x + (b.x - a.x) * s, z = a.z + (b.z - a.z) * s, y = a.y + (b.y - a.y) * s + lift * arc(s);
         // A move that starts close to a wall (the visitor may stand anywhere) is judged once it has left it.
-        if (s > .06 && s < .94 || i % 2) clear = !inside(x, y, z) || (s < .1 && inside(a.x, a.y, a.z));
+        if (s > .06 && s < .94 || i % 2) clear = !this.blocked(x, y, z) || (s < .1 && this.blocked(a.x, a.y, a.z));
         if (clear && s > .25 && s < .75 && (Math.abs(x) > 420 || z < -300)) clear = y > HILLS;
       }
       if (clear) return lift;

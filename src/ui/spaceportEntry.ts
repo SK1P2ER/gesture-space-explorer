@@ -1,6 +1,6 @@
 import type { Lang } from '../data/bodies';
 import type { SpaceportView } from './spaceportView';
-import type { DesignModule } from '../scene/localSpaceportScene';
+import type { DesignModule } from '../scene/portDesign';
 import { t } from './i18n';
 import type { GestureInput } from '../app/spaceportGestures';
 
@@ -14,7 +14,7 @@ export class SpaceportEntry {
    * and restored when it closes, however it closes (Close, Escape, leaving the base), so angle, zoom and target return.
    */
   groundView: { save: () => unknown; restore: (pose: unknown) => void } | null = null;
-  /** Set by ?flags=spaceport2126, so the launch leaves the same port the visitor explored. Null: the authored port. */
+  /** Set by ?flags=spaceport2126 or spaceport2127, so the launch leaves the same port the visitor explored. Null: the authored port. */
   loadDesign: (() => Promise<DesignModule>) | null = null;
   private owner: SpaceportView | null = null;
   private loading: Promise<SpaceportView> | null = null;
