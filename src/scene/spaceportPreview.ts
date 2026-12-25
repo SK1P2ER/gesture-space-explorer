@@ -3,12 +3,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SpaceportCollision, type SpaceportSite, type LandmarkId } from './spaceportCollision';
+import { rememberMeshes } from './authoredMeshes';
 import { SpaceportMetrics } from './spaceportMetrics';
 import { SpaceportTap } from './spaceportTap';
 import { P24_BOARDING_CAMERA, P24_CAMERAS, addP24PracticalLights, applyP24ArrivalReview, frameP24Camera, type P24CameraName, p24BoardingPoints, p24CameraPose, p24VerticalFov } from './p24BlenderLook';
 import { isRegionalSurface } from './japanSiteStyle';
 import { CameraTween, FLIGHT_MS, PRESET_MS, smoothstep } from './cameraTween';
-import { followEye } from './followPath';
+import { FOLLOW_STOPS, followEye } from './followPath';
 import { applyPreviewDaylight, type LightingMode } from './previewDaylight';
 import { enhanceCoastalWater, type CoastalWaterController } from './coastalWater';
 import type { Bands } from './overviewFraming';
@@ -16,6 +17,8 @@ import { padPoints } from './padFraming';
 import { terminalPoints } from './terminalFraming';
 import { RocketShadow } from './rocketShadow';
 import { applyLegacyArrivalVisibility, fetchSpceLineVehicle, loadSpceLineVehicle, type SpceLineVehicle } from './spceLineVehicle';
+
+import type { DesignModule, PortDesign } from './portDesign';
 
 /** Launch shadow states (see the shadow note in the constructor). */
 type ShadowState = 'rest' | 'retracted' | 'launched';
@@ -69,6 +72,7 @@ export class SpaceportPreview {
   private readonly apronFill = new THREE.SpotLight(0xa6ccff, 0, 185, Math.PI / 3.4, .68, 1.85);
   private water: CoastalWaterController | null = null;
   private waterTime = 0;
+  private design: PortDesign | null = null;
   private deckBaseTargetY = 48;
   /** The moving rocket's shadow (High quality): a flat outline on the deck instead of a shadow-map redraw. */
   private rocketShadow: RocketShadow | null = null;
@@ -97,7 +101,7 @@ export class SpaceportPreview {
   /** A preset owns the camera only until the user starts an orbit/zoom. */
   private presetActive = true;
 
-  constructor(private readonly host: HTMLElement, low: boolean, private readonly onInspect: (id: LandmarkId) => void = () => {}) {
+  constructor(private readonly host: HTMLElement, low: boolean, private readonly onInspect: (id: LandmarkId) => void = () => {}, private designModule: DesignModule | null = null) {
     this.ratioCap = Math.min(devicePixelRatio, low ? 1 : 1.5);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, logarithmicDepthBuffer: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.5));
@@ -248,6 +252,20 @@ export class SpaceportPreview {
         if (material.name === 'PAL_Glass') this.daylight.reflect(material);
         if (material.name === 'Web open ocean') this.water = enhanceCoastalWater(material, this.sun.position);
       }
+      if (this.designModule) {
+        const restore = rememberMeshes(gltf.scene);
+        try {
+          this.design = new this.designModule.SpaceportDesign({ scene: this.scene, model: gltf.scene, site, low: !this.renderer.shadowMap.enabled, host: 'preview', renderer: this.renderer });
+          if (this.designModule.wholePort) { this.spceLine?.root.removeFromParent(); this.spceLine?.dispose(); this.spceLine = null; }
+          this.collision = new SpaceportCollision(this.design.site);
+          this.terminalCollision = new SpaceportCollision(this.design.site, .2);
+          this.daylight.setDay(this.designModule.previewDay());
+        } catch (error) { // never cost the visitor the launch
+          console.warn('The redesigned port could not be built; showing the authored port', error);
+          restore();
+          this.designModule = null;
+        }
+      }
       this.mixer = new THREE.AnimationMixer(gltf.scene);
       for (const clip of gltf.animations) {
         const action = this.mixer.clipAction(clip);
@@ -266,7 +284,11 @@ export class SpaceportPreview {
         }
         this.shadowQueue = ['rest', 'retracted', 'launched'];
       }
-      this.renderer.compile(this.scene, this.camera);
+      if (this.designModule?.wholePort) {
+        this.updateDesign(0, true, 0);
+        await this.renderer.compileAsync(this.scene, this.camera);
+        if (signal.aborted || this.disposed) return;
+      } else this.renderer.compile(this.scene, this.camera);
       // The shadow-map frames run in the next update() calls; 'loading' lasts until they are done.
       if (this.shadowQueue.length) await new Promise<void>(resolve => { this.shadowsReady = resolve; });
       if (signal.aborted || this.disposed) return;
@@ -348,7 +370,14 @@ export class SpaceportPreview {
 
   /** A preset's final pose (Follow: where the rocket-tracking camera is at the current time). */
   private presetPose(view: SpaceportCamera, eye: THREE.Vector3, target: THREE.Vector3) {
-    if (view === 'boarding') {
+    const own = this.designModule?.viewShots?.[view]?.[this.camera.aspect < .8 ? 'tall' : 'wide'];
+    if (own) {
+      eye.set(...own.eye); target.set(...own.target);
+      this.camera.fov = p24VerticalFov(P24_CAMERAS.overview, this.camera.aspect, Math.max(.46, 1 - this.bands.top - this.bands.bottom));
+      this.camera.setViewOffset(1000 * this.camera.aspect, 1000, 0, (this.bands.bottom - this.bands.top) * 500, 1000 * this.camera.aspect, 1000);
+      if (view === 'deck') this.deckBaseTargetY = target.y;
+    }
+    else if (view === 'boarding') {
       p24CameraPose(P24_BOARDING_CAMERA, eye, target);
       // The authored eye lands on the edge of the broad terminal collider. Leave a small orbit clearance.
       if (this.cameraCollision) {
@@ -360,7 +389,7 @@ export class SpaceportPreview {
       frameP24Camera(this.camera, P24_BOARDING_CAMERA, eye, target, this.bands, p24BoardingPoints(shortLandscape), shortLandscape ? 2.6 : 1.25);
     }
     else if (view === 'overview' || view === 'terminal' || view === 'pad' || view === 'deck') {
-      const shot = P24_CAMERAS[view];
+      const shot = view === 'pad' && this.designModule ? this.designModule.PAD_SHOT : P24_CAMERAS[view];
       p24CameraPose(shot, eye, target);
       if (view === 'terminal' || view === 'pad') {
         const phonePad = view === 'pad' && this.camera.aspect < .8;
@@ -516,6 +545,7 @@ export class SpaceportPreview {
       else this.camera.position.copy(collision.constrain(this.previousEye, this.camera.position));
     }
     this.spceLine?.updateLod(this.camera);
+    this.updateDesign(dt, reducedMotion, THREE.MathUtils.smoothstep(this.time, 3, 6)); // with the authored service arms
     if (this.shadowQueue.length) { // this frame draws one shadow map only
       this.renderShadowState(this.shadowQueue.shift()!);
       if (!this.shadowQueue.length) { this.shadowsReady?.(); this.shadowsReady = null; }
@@ -555,6 +585,15 @@ export class SpaceportPreview {
     return { ...this.metrics.snapshot(),pixelRatio:this.renderer.getPixelRatio(),geometryBytes,textureBytes,estimatedGpuBytes:geometryBytes+textureBytes,rendererMemory:{...this.renderer.info.memory},gpu:extension?gl.getParameter(extension.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),viewport:[this.host.clientWidth,this.host.clientHeight],mode:'launch',device:navigator.userAgent,memoryNote:'Geometry and texture allocation estimate; not measured total GPU VRAM.' };
   }
 
+  private updateDesign(dt: number, reduced: boolean, prep: number) {
+    this.design?.update({
+      dt, time: reduced ? 0 : this.waterTime, low: !this.renderer.shadowMap.enabled, reduced,
+      night: this.lighting === 'night' ? 1 : this.lighting === 'sunset' ? .35 : 0,
+      sunElevation: this.lighting === 'night' ? -20 : this.lighting === 'sunset' ? 4 : 40,
+      prep, camera: this.camera,
+    });
+  }
+
   /**
    * Draws one launch state's shadow map in a frame of its own, into a 1x1 target that never reaches the screen. Its main
    * pass draws (almost) nothing: the camera's tiny frustum, far below the world, holds no object, so only the few
@@ -564,6 +603,7 @@ export class SpaceportPreview {
   private renderShadowState(state: ShadowState) {
     const time = this.time;
     this.mixer?.setTime(state === 'rest' ? 0 : SHADOW_RETRACTED_AT);
+    this.updateDesign(0, true, state === 'rest' ? 0 : 1); // the boarding arm, like the service arms
     for (const mesh of this.launchCasters) mesh.castShadow = state !== 'launched' || !this.rocketCasters.has(mesh);
     const camera = new THREE.PerspectiveCamera(1, 1, 0.1, 0.2), target = new THREE.WebGLRenderTarget(1, 1);
     camera.position.set(0, -1e5, 0); camera.lookAt(0, -2e5, 0); camera.updateMatrixWorld();
@@ -607,7 +647,7 @@ export class SpaceportPreview {
   private followPose(eye: THREE.Vector3, target: THREE.Vector3) {
     // The path itself lives in followPath.ts (Passenger Campus stops, checked against the site colliders by
     // tests/spaceportFollowPath.test.ts); the target follows the rocket as before.
-    eye.set(...followEye(this.time * 24 + 1));
+    eye.set(...followEye(this.time * 24 + 1, this.designModule?.FOLLOW ?? FOLLOW_STOPS));
     target.set(0, (this.rocket?.position.y ?? 13) + 28, 0);
   }
 
@@ -651,6 +691,7 @@ export class SpaceportPreview {
     for (const map of this.shadowMaps.values()) map.dispose();
     this.shadowMaps.clear(); this.sun.shadow.map = null;
     if (this.model) this.mixer?.uncacheRoot(this.model);
+    this.design?.dispose(); this.design = null;
     this.daylight.dispose();
     disposeTree(this.scene);
     if (!this.loading) this.draco.dispose();

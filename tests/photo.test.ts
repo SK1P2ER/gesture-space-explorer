@@ -30,7 +30,7 @@ describe('optional shutter audio', () => {
       if (listeners.get(name) === fn) listeners.delete(name);
     });
     photo.unlockAudioOnFirstInput();
-    return { listeners, play: photo.playShutter };
+    return { listeners, play: photo.playShutter, enable: photo.enableAudio, current: photo.unlockedAudio };
   }
 
   it('stays silent without Web Audio, including on repeated taps', async () => {
@@ -56,6 +56,28 @@ describe('optional shutter audio', () => {
     expect(resume).toHaveBeenCalledOnce();
     expect(listeners.size).toBe(0);
     expect(play).not.toThrow();
+  });
+
+  it('retries a rejected resume and replaces a closed context on explicit enable', async () => {
+    let attempts = 0;
+    const { listeners, enable, current } = await setup(class {
+      state = 'suspended';
+      async resume() {
+        if (++attempts === 1) throw new Error('first activation blocked');
+        this.state = 'running';
+      }
+    });
+    await listeners.get('pointerdown')!();
+    const first = current()!;
+    expect(first.state).toBe('suspended');
+    expect(await enable()).toBe(true);
+    expect(current()).toBe(first);
+    expect(await enable()).toBe(true);
+    expect(attempts).toBe(2);
+    Object.assign(first, { state: 'closed' });
+    expect(await enable()).toBe(true);
+    expect(current()).not.toBe(first);
+    expect(attempts).toBe(3);
   });
 
   it('still schedules both shutter clicks when audio runs', async () => {

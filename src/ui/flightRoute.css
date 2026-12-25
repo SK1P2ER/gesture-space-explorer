@@ -1,0 +1,117 @@
+.sl-flight-route[hidden] { display: none; }
+.sl-flight-route {
+  box-sizing: border-box;
+  width: min(400px, 90vw);
+  height: 50px;
+  pointer-events: none;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  grid-template-rows: 24px 16px;
+  align-items: center;
+  padding: 3px 14px 5px;
+  background: linear-gradient(110deg, #092637f5, #060e1bf5);
+  border: 1px solid var(--sl-line);
+  border-radius: 10px;
+  color: #e9faff;
+  font-size: clamp(11px, 3vw, 13px);
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sl-flight-route strong {
+  color: var(--sl-cyan);
+  font: 600 1em ui-monospace, monospace;
+}
+.sl-flight-route span:last-of-type { justify-self: end; color: var(--sl-cyan); }
+.sl-route-rail {
+  grid-column: 1 / -1;
+  margin-inline: 7px;
+  position: relative;
+  height: 2px;
+  background: linear-gradient(to right, var(--sl-cyan) var(--route-progress), #54809480 var(--route-progress));
+}
+.sl-route-rail::before, .sl-route-rail::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: var(--route-progress);
+  transform: translate(-50%, -50%);
+}
+.sl-route-rail::before {
+  width: 24px;
+  height: 6px;
+  margin-left: -5px;
+  background: linear-gradient(to right, transparent, var(--sl-cyan));
+  clip-path: polygon(0 50%, 60% 0, 60% 100%);
+}
+.sl-route-rail::after {
+  width: 16px;
+  height: 12px;
+  background: #d5ffff;
+  clip-path: polygon(0 0, 33% 23%, 71% 23%, 100% 50%, 71% 77%, 33% 77%, 0 100%, 14% 50%);
+}
+
+/* Replace only the visual transit pill. Keep its live region and failure actions. */
+body.sl-travel #journey-status[data-phase="transit"],
+body:is(.photo-mode,.clean-view,.immersive) .sl-flight-route { display: none; }
+.sl-flight-route {
+  position: fixed;
+  z-index: 6;
+  top: calc(12px + var(--sat));
+  left: 50%;
+  transform: translateX(-50%);
+}
+@media (min-width: 1000px) and (min-height: 650px) {
+  .sl-flight-route { top: calc(52px + var(--sat)); }
+}
+body.sl-travel #mission-hud dd { font-variant-numeric: tabular-nums; }
+body.sl-travel #mission-hud dl { align-items: baseline; }
+@media (max-width: 999px), (max-height: 649px) {
+  body.sl-travel.mission-active #mission-hud {
+    width: min(90vw, 400px);
+    left: 50%;
+    transform: translateX(-50%);
+    top: calc(68px + var(--sat));
+    box-sizing: border-box;
+    padding: 6px 12px;
+    font-size: 11px;
+  }
+  body.sl-travel #mission-hud :is(canvas, .fuel, dl > :nth-child(-n+2)) { display: none; }
+  body.sl-travel #mission-hud dl {
+    display: grid;
+    grid-template-columns: .9fr 1.2fr .7fr 1.6fr;
+    grid-auto-flow: column;
+    grid-template-rows: auto auto;
+    gap: 1px 4px;
+    margin: 0;
+    line-height: 1.6;
+  }
+  body.sl-travel #mission-hud :is(dt,dd) { margin: 0; text-align: center; }
+  body.sl-travel #mission-hud .sl-flight-clock { display:none; }
+  body.sl-travel.mission-active #mission-overlay.is-flight {
+    top: auto;
+    bottom: calc(12px + var(--sab));
+    width: max-content;
+    max-width: calc(100vw - 32px - var(--sal) - var(--sar));
+  }
+}
+@media (orientation:landscape) and (max-height: 430px) {
+  .sl-flight-route { width: min(44vw, 380px); top: calc(8px + var(--sat)); padding-inline: 8px; font-size: 11px; }
+  body.sl-travel.mission-active #mission-hud {
+    left: calc(8px + var(--sal)); top: calc(8px + var(--sat)); transform: none;
+    width: min(23vw, 150px); padding: 6px 8px;
+  }
+  body.sl-travel #mission-hud dl { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; }
+  body.sl-travel #mission-hud :is(dt,dd) { text-align: left; }
+  body.sl-travel.mission-active #mission-overlay.is-flight {
+    left:auto; right:calc(8px + var(--sar)); transform:none;
+  }
+  body.sl-travel #mission-overlay.is-flight .flying { display: none; }
+  body.sl-travel #mission-overlay.is-flight .flight-card { padding: 3px; }
+}
+
+@media (max-width: 640px) {
+  body.sl-travel.mission-active:has(#mission-overlay.is-flight:not([hidden])) #gesture-flash {
+    top: auto; bottom: calc(98px + var(--sab));
+  }
+}

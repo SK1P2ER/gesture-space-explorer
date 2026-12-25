@@ -3,7 +3,7 @@ import { P24_EXPOSURE, P24_WORLD, P24_SUN_COLOR, P24_SUN_DIRECTION } from './p24
 
 export type LightingMode = 'day' | 'sunset' | 'night';
 
-interface LightingPreset {
+export interface LightingPreset {
   sun: readonly [number, number, number];
   sunColor: readonly [number, number, number];
   sunIntensity: number;
@@ -18,6 +18,8 @@ interface LightingPreset {
   exposure: number;
   fog: readonly [number, number];
   landFade: readonly [number, number, number];
+  /** The hemisphere light as it is, instead of mixed from the sky and the hemi values. */
+  fill?: { sky: THREE.Color; ground: THREE.Color; intensity: number };
 }
 
 /** P2.4's warm low sun and AgX exposure, with hemispheric fill approximating Blender's area lights. */
@@ -104,6 +106,7 @@ export function applyPreviewDaylight(renderer: THREE.WebGLRenderer, scene: THREE
 
   const reflected = new Set<THREE.MeshStandardMaterial>();
   const envCache: Partial<Record<LightingMode, THREE.WebGLRenderTarget>> = {};
+  const presets = { ...LIGHTING_PRESETS };
   let currentMode: LightingMode = 'day';
 
   const getEnv = (mode: LightingMode) => {
@@ -125,14 +128,14 @@ export function applyPreviewDaylight(renderer: THREE.WebGLRenderer, scene: THREE
 
   const setMode = (mode: LightingMode) => {
     currentMode = mode;
-    const p = LIGHTING_PRESETS[mode];
+    const p = presets[mode];
     mat.uniforms.horizon.value.copy(linear(p.horizon));
     mat.uniforms.mid.value.copy(linear(p.mid));
     mat.uniforms.zenith.value.copy(linear(p.zenith));
     mat.uniforms.strength.value = p.sky;
     mat.uniforms.landFade.value.set(...p.landFade);
     mat.uniforms.starOpacity.value = mode === 'night' ? 1.0 : 0.0;
-    mat.uniforms.authoredWorld.value = mode === 'day';
+    mat.uniforms.authoredWorld.value = p === PREVIEW_DAYLIGHT;
 
     const fogColor = linear(p.horizon).multiplyScalar(p.sky);
     scene.fog = new THREE.Fog(fogColor, p.fog[0], p.fog[1]);
@@ -142,6 +145,7 @@ export function applyPreviewDaylight(renderer: THREE.WebGLRenderer, scene: THREE
     hemi.color.copy(linear(p.mid)).lerp(new THREE.Color(0xffffff), p.hemiWhite).multiplyScalar(p.hemi).add(skyAverage.clone().multiplyScalar(HEMI_SKY_FILL));
     hemi.groundColor.setHex(p.hemiGround).multiplyScalar(p.hemi).add(land.clone().multiplyScalar(HEMI_SKY_FILL));
     hemi.intensity = 1;
+    if (p.fill) { hemi.color.copy(p.fill.sky); hemi.groundColor.copy(p.fill.ground); hemi.intensity = p.fill.intensity; }
 
     sun.color.copy(linear(p.sunColor));
     sun.intensity = p.sunIntensity;
@@ -162,13 +166,22 @@ export function applyPreviewDaylight(renderer: THREE.WebGLRenderer, scene: THREE
     if (!(material instanceof THREE.MeshStandardMaterial)) return;
     reflected.add(material);
     material.envMap = getEnv(currentMode).texture;
-    material.envMapIntensity = LIGHTING_PRESETS[currentMode].env;
+    material.envMapIntensity = presets[currentMode].env;
     material.needsUpdate = true;
   };
 
   return {
     reflect,
     setMode,
+    /** Another daylight (a redesign's sky) in place of the authored one, for everything Day lights and reflects. */
+    setDay(preset: LightingPreset) {
+      presets.day = preset;
+      const old = envCache.day;
+      delete envCache.day;
+      setMode(currentMode);
+      if (currentMode !== 'day') for (const m of reflected) if (m.envMap === old?.texture) m.envMap = getEnv(currentMode).texture;
+      old?.dispose();
+    },
     getMode: () => currentMode,
     dispose: () => {
       for (const rt of Object.values(envCache)) rt?.dispose();

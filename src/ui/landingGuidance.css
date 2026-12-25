@@ -1,0 +1,78 @@
+body.sl-landing #mission-hud canvas { display: none; }
+.sl-guidance {
+  --signal: #91ffcf;
+  margin-top: 12px;
+  color: var(--signal);
+  font: 600 12px/1.65 system-ui, sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
+.sl-guidance[data-signal="correct"], .sl-guidance[data-signal="missed"] { --signal: #ffc185; }
+.sl-pad-dial {
+  width: 126px;
+  aspect-ratio: 1;
+  position: relative;
+  margin: 0 auto 5px;
+  border-radius: 50%;
+  background:
+    linear-gradient(#74d9ee55,#74d9ee55) center / 100% 1px no-repeat,
+    linear-gradient(#74d9ee55,#74d9ee55) center / 1px 100% no-repeat,
+    radial-gradient(circle closest-side, #64e2f61c 38%, #82eaff70 39%, transparent 41%),
+    radial-gradient(circle closest-side, #071726 92%, transparent 93%),
+    repeating-conic-gradient(#82dbee99 0deg 1deg, transparent 1deg 10deg);
+  box-shadow: 0 0 0 1px #76e9ff50;
+}
+.sl-pad-dial::before, .sl-pad-dial::after {
+  content: '';
+  position: absolute;
+  inset: 20%;
+  border-radius: 50%;
+  border: 1px dashed #9ad5e6a6;
+}
+.sl-pad-dial::after { border: 2px solid var(--signal); opacity: 0; }
+.sl-pad-dial span {
+  position: absolute; transform: translate(-50%,-50%);
+  width: 9%; aspect-ratio: 1; border-radius: 50%;
+  background: var(--signal); box-shadow: 0 0 10px var(--signal), 0 0 0 2px #001421;
+}
+.sl-guidance[data-signal="touchdown"] .sl-pad-dial::after { opacity: 1; }
+@media (prefers-reduced-motion:no-preference) {
+  .sl-guidance[data-signal="touchdown"] .sl-pad-dial::after { animation: sl-dial-pulse 700ms ease-out; }
+}
+@keyframes sl-dial-pulse {
+  from { transform: scale(.25); }
+  65% { transform: scale(1.45); opacity: .2; }
+  to { transform: scale(1); opacity: 1; }
+}
+@media (max-width: 999px), (max-height: 649px) {
+  body.sl-landing.mission-active #mission-hud {
+    box-sizing: border-box; width: 112px; padding: 8px;
+    left: calc(10px + var(--sal)); top: calc(84px + var(--sat));
+  }
+  body.sl-landing #mission-hud dl { display: none; }
+  body.sl-landing #mission-hud .fuel { margin-bottom: 7px; }
+  .sl-guidance { font-size: 11px; margin-top: 0; }
+  .sl-pad-dial { width: 74px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  body.sl-landing.mission-active #mission-hud { top: calc(8px + var(--sat)); }
+}
+.sl-pad-wave { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  body.sl-landing:not(.photo-mode,.clean-view,.immersive) .sl-pad-wave:not([hidden]) {
+    display: block;
+    position: fixed;
+    pointer-events: none;
+    z-index: 2;
+    width: clamp(60px, 18vmin, 172px);
+    aspect-ratio: 2;
+    border-radius: 50%;
+    border: 2px solid #98ffe1;
+    box-shadow: 0 0 14px #58faff66, inset 0 0 12px #58faff66;
+    animation: sl-pad-contact .74s ease-out both;
+  }
+}
+@keyframes sl-pad-contact {
+  from { opacity: .95; transform: translate(-50%, -50%) scale(.18); }
+  to { opacity: 0; transform: translate(-50%, -50%) scale(1.5); }
+}

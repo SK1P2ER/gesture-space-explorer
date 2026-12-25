@@ -1,3 +1,4 @@
+import { updateSpaceLine } from './spaceLine';
 import { baseOn } from '../data/bases';
 import { BODIES, moonsOf, type Body, type Lang } from '../data/bodies';
 import { length, LIGHT_SECONDS_PER_AU, lightSeconds, nextPerihelion, sunCentered } from '../data/ephemeris';
@@ -54,6 +55,7 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)
 
 export class Hud {
   private status = $('#status');
+  private missionCamera = document.createElement('button');
   private handControl = $<HTMLButtonElement>('#hand-control');
   private cameraOff = $<HTMLButtonElement>('#camera-off');
   /** The button's text, and so its accessible name; narrow screens hide it visually and show only the icon. */
@@ -78,6 +80,24 @@ export class Hud {
   private last = '';
 
   constructor(private readonly emit: (intent: Intent) => void) {
+    // Mission chrome hides the header and Settings. Keep one independent, reachable action.
+    const camera = this.missionCamera;
+    camera.id = 'mission-camera';
+    camera.type = 'button';
+    camera.hidden = true;
+    document.body.append(camera);
+    let pressedAction: string | undefined;
+    camera.addEventListener('pointerdown', () => { pressedAction = camera.dataset.action; });
+    camera.addEventListener('pointercancel', () => { pressedAction = undefined; });
+    camera.addEventListener('click', (event) => {
+      // A camera transition during a press must never turn an intended OFF into ON.
+      if (event.detail > 0 && pressedAction !== camera.dataset.action) return;
+      pressedAction = undefined;
+      if (!document.body.classList.contains('mission-active')) return;
+      if (this.settingsCameraAction === 'off') this.emit({ type: 'stopTracking' });
+      else if (this.settingsCameraAction === 'on') this.emit({ type: 'restartTracking' });
+      camera.blur();
+    });
     this.cameraOff.replaceChildren(cameraOffIcon(), this.cameraOffLabel);
     // A press that began before a control could be seen (it woke the page, however long it was held) must not turn the camera on, or off, when it lifts.
     const unseen = (control: HTMLElement) => Boolean(control.hidden) || getComputedStyle(control).visibility !== 'visible';
@@ -121,6 +141,7 @@ export class Hud {
   private rebuild(s: HudState) {
 
     document.documentElement.lang = s.lang;
+    updateSpaceLine(s.lang, s.status.kind === 'tracking');
 
     this.status.dataset.kind = s.status.kind;
     this.status.textContent =
@@ -137,6 +158,15 @@ export class Hud {
     this.cameraOff.hidden = !canTurnOffCamera(s.status);
     this.cameraOffLabel.textContent = t('cameraOff', s.lang);
     this.settingsCameraAction = cameraControlAction(s.status);
+    const camera = this.missionCamera;
+    camera.hidden = !this.settingsCameraAction;
+    const action = this.settingsCameraAction ?? '';
+    if (camera.dataset.action !== action) {
+      camera.dataset.action = action;
+      camera.replaceChildren(action === 'off' ? cameraOffIcon() : '🖐');
+    }
+    camera.title = t(action === 'off' ? 'cameraOff' : 'handControlStart', s.lang);
+    camera.setAttribute('aria-label', camera.title);
     if (this.settingsCamera) {
       this.settingsCamera.hidden = this.settingsCameraAction === null;
       if (this.settingsCameraAction === 'off') {

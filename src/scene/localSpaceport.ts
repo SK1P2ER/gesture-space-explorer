@@ -1,4 +1,6 @@
 import type {LocalSpaceportScene,GroundPose} from './localSpaceportScene';
+import type {DesignModule} from './portDesign';
+import type {ViewpointId} from './spaceport/types';
 import type {Lang} from '../data/bodies';
 import type {SpaceportVehicle} from '../sim/spaceportView';
 import type {Insets} from './cameraRig';
@@ -15,6 +17,10 @@ export class LocalSpaceport {
   requested=false;
   status:'idle'|'loading'|'ready'|'failed'='idle';
   resolutionScale=1;
+  /** Set by ?flags=spaceport2126 or spaceport2127: fetches the redesign. Null (the default): the authored port, and nothing extra is loaded. */
+  loadDesign:(()=>Promise<DesignModule>)|null=null;
+  /** Elevation of the Sun over the port, degrees (the redesign's sky follows it). */
+  sunElevation=40;
   private scene:LocalSpaceportScene|null=null;
   private loadingScene:LocalSpaceportScene|null=null;
   private controller:AbortController|null=null;
@@ -37,6 +43,8 @@ export class LocalSpaceport {
   enter(){this.requested=true;this.suppressed=false;if(this.status==='failed')this.release();this.ensure();}
   map(){this.requested=false;this.suppressed=true;this.host.hidden=true;}
   reset(){this.scene?.reset();}
+  get activeView():ViewpointId|null{return this.scene?.activeView??null;}
+  goTo(id:ViewpointId,reduced:boolean){this.scene?.goTo(id,reduced);}
   /** The ground camera pose while this view is on screen (null otherwise), and the way back to it. */
   viewPose():GroundPose|null{return this.active?this.scene?.viewPose()??null:null;}
   restoreView(pose:GroundPose|null){if(pose&&this.active)this.scene?.restoreView(pose);}
@@ -55,10 +63,12 @@ export class LocalSpaceport {
   private ensure(){
     if(this.status!=='idle')return;
     const controller=this.controller=new AbortController();this.status='loading';
-    const deadline=setTimeout(()=>{if(this.controller===controller){controller.abort();this.loadingScene?.dispose();this.loadingScene=null;this.status='failed';}},20000);
-    void import('./localSpaceportScene').then(async({LocalSpaceportScene})=>{
+    const deadline=setTimeout(()=>{if(this.controller===controller){controller.abort();this.loadingScene?.dispose();this.loadingScene=null;this.status='failed';}},this.loadDesign?45000:20000);
+    // A redesign that cannot be fetched must not cost the visitor the port: the authored one opens instead.
+    const design=this.loadDesign?.().catch(error=>{console.warn('The redesigned port is unavailable; opening the authored port',error);return null;})??null;
+    void Promise.all([import('./localSpaceportScene'),design]).then(async([{LocalSpaceportScene},designModule])=>{
       if(controller.signal.aborted)return;
-      const scene=this.loadingScene=new LocalSpaceportScene(this.host,this.low,this.steer);
+      const scene=this.loadingScene=new LocalSpaceportScene(this.host,this.low,this.steer,designModule);
       this.applyLabel(scene);
       try {
         await scene.load(controller.signal);
@@ -67,7 +77,7 @@ export class LocalSpaceport {
       }catch(error){scene.dispose();throw error;}
     }).catch(error=>{if(this.controller!==controller)return;this.loadingScene=null;this.status='failed';console.warn('Ground spaceport unavailable; Earth map remains usable',error);}).finally(()=>clearTimeout(deadline));
   }
-  render(state:SpaceportVehicle,dt:number,low:boolean,night:number,insets:Readonly<Insets>,reduced:boolean,scale=1){this.resolutionScale=Math.max(.6,scale);if(this.active)this.scene?.render(state,dt,low,night,insets,reduced,this.resolutionScale);}
+  render(state:SpaceportVehicle,dt:number,low:boolean,night:number,insets:Readonly<Insets>,reduced:boolean,scale=1){this.resolutionScale=Math.max(.6,scale);if(this.active)this.scene?.render(state,dt,low,night,insets,reduced,this.resolutionScale,this.sunElevation);}
   private release(){this.controller?.abort();this.controller=null;this.loadingScene?.dispose();this.loadingScene=null;this.scene?.dispose();this.scene=null;this.status='idle';}
   dispose(){this.release();this.host.remove();}
 }

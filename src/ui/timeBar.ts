@@ -44,7 +44,10 @@ export class TimeBar {
     // On narrow screens the bar sits just above the footer, whose height depends on the language.
     const footer = $('footer.hud');
     const root = document.documentElement;
-    new ResizeObserver(() => root.style.setProperty('--footer-h', `${footer.offsetHeight}px`)).observe(footer);
+    // The picker observes the base sheet, whose size depends on this inset. Update it outside resize delivery.
+    new ResizeObserver(() => requestAnimationFrame(() => {
+      root.style.setProperty('--footer-h', `${footer.offsetHeight}px`);
+    })).observe(footer);
     this.slider.addEventListener('input', () => {
       this.dragging = true;
       emit({ type: 'setTimeSpeed', position: Number(this.slider.value) / 1000 });

@@ -26,6 +26,7 @@ export interface HandObs {
   pose: Pose;
   /** Upright extended thumb with four folded fingers; guided mode only. */
   thumbsUp?: boolean;
+  boardingThumb?: boolean;
   fingers: Fingers;
   /** wrist→tip / wrist→PIP for index, middle, ring, pinky (extended ≈ 1.35, curled ≈ 0.65). */
   ratios: [number, number, number, number];

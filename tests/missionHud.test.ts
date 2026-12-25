@@ -5,6 +5,7 @@ let clear: ReturnType<typeof vi.fn>;
 let fill: { style: { width: string }; classList: { toggle: ReturnType<typeof vi.fn> } };
 let root: { hidden: boolean; querySelector: ReturnType<typeof vi.fn> };
 let hud: MissionHud;
+let list: { children: HTMLElement[]; readonly childElementCount: number; replaceChildren(...nodes: HTMLElement[]): void };
 const readout: MissionReadout = { base: 'Cape', fuel: 1, km: null, eta: null };
 const map: MapView = { bodies: [], rocket: null, route: null, maxRadius: 100 };
 
@@ -13,7 +14,12 @@ beforeEach(() => {
   const context = new Proxy({ clearRect: clear }, { get: (target, key) => key in target ? target[key as keyof typeof target] : vi.fn() });
   const canvas = { clientWidth: 140, width: 140, height: 140, getContext: () => context, setAttribute: vi.fn() };
   fill = { style: { width: '' }, classList: { toggle: vi.fn() } };
-  root = { hidden: false, querySelector: vi.fn((selector) => selector === 'dl' ? { replaceChildren: vi.fn() } : fill) };
+  list = {
+    children: [] as HTMLElement[],
+    get childElementCount() { return this.children.length; },
+    replaceChildren(...nodes: HTMLElement[]) { this.children = nodes; },
+  };
+  root = { hidden: false, querySelector: vi.fn((selector) => selector === 'dl' ? list : fill) };
   vi.stubGlobal('devicePixelRatio', 1);
   vi.stubGlobal('document', {
     querySelector: (selector: string) => selector.endsWith('canvas') ? canvas : root,
@@ -44,4 +50,17 @@ describe('mission HUD map cadence', () => {
     expect(root.hidden).toBe(false);
     expect(clear).toHaveBeenCalledTimes(5);
   });
+});
+
+it('refreshes speed in place and removes the flight row at the base', () => {
+
+  const trip = { ...readout, km: 42, eta: 3, speed: { label: 'Sim speed', value: '5 km/s' } };
+  hud.render(trip, null, 'en');
+  const value = list.children[9];
+  expect(value.textContent).toBe('5 km/s');
+  hud.render({ ...trip, speed: { ...trip.speed, value: '4 km/s' } }, null, 'en');
+  expect(list.children[9]).toBe(value);
+  expect(value.textContent).toBe('4 km/s');
+  hud.render(readout, null, 'en');
+  expect(list.childElementCount).toBe(4);
 });

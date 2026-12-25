@@ -14,6 +14,10 @@ export interface StartFacts {
   saved: (Pick<MissionCheckpoint, 'phase' | 'baseId' | 'destinationId'> & Partial<Pick<MissionCheckpoint, 'trip' | 'dock'>>) | null;
   /** The link's place, as parsed (body is set whenever the link names a place). */
   link: { base?: string; body?: string };
+  /** The address was bare: the link is only the app's own start at the port, so any saved journey is still offered. */
+  bare?: boolean;
+  /** The link names the port's ground view, where the bare address also ends up: a reload there is no journey either. */
+  groundLink?: boolean;
 }
 export type StartPlan = 'offer' | 'link' | 'ground' | 'default';
 
@@ -25,8 +29,8 @@ export function idleAtCape(saved: StartFacts['saved']): boolean {
 const free = (f: StartFacts) => f.freeMode && !f.guidedActive;
 
 export function startPlan(f: StartFacts): StartPlan {
-  // A saved journey is offered unless the link names another place; in free mode an idle Cape is no journey.
-  const offer = !!f.saved && (!f.link.base || f.link.base === f.saved.baseId) && !(free(f) && idleAtCape(f.saved));
+  // A saved journey is offered unless the link names another place; an idle Cape is no journey in free mode or when the ground view opens anyway.
+  const offer = !!f.saved && (f.bare || !f.link.base || f.link.base === f.saved.baseId) && !((free(f) || f.bare || f.groundLink) && idleAtCape(f.saved));
   if (offer) return 'offer';
   if (f.link.body !== undefined) return 'link';
   return free(f) ? 'ground' : 'default';

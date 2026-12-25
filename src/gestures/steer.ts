@@ -23,3 +23,27 @@ export function steerFromPalm(center: Vec2, sensitivity: SteerSensitivity): { x:
 
 export const parseSensitivity = (v: string | null | undefined): SteerSensitivity =>
   v === 'low' || v === 'high' ? v : 'normal';
+
+type Target = { x: number; y: number };
+type Dock = { steer: Target | null } | null;
+
+/** Tolerate brief detector gaps. Release stale hand input to the existing
+ * unsteered physics path, never silently enable Auto-land or center the craft. */
+export class HandSteeringLease {
+  private target: Target | null = null;
+  private lastSeen = 0;
+
+  claim(target: Target, now: number) {
+    this.target = target;
+    this.lastSeen = now;
+  }
+
+  expire(dock: Dock, now: number) {
+    if (this.target && now - this.lastSeen >= 300) this.release(dock);
+  }
+
+  release(dock: Dock) {
+    if (dock && dock.steer === this.target) dock.steer = null;
+    this.target = null;
+  }
+}

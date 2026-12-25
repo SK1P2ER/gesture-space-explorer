@@ -1,0 +1,237 @@
+/* The picker positions the ticket by transform. Never animate that transform
+   or move either button as the release / hold instruction changes. */
+#destination-picker[data-dock="false"] .picker-card[data-boarding="true"] {
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 16px;
+  & .picker-flight:empty, & .picker-hint:empty { display: none; }
+  & .sl-flight-info { flex: none; font-size: 12px; line-height: 1.55; }
+  & .sl-ticket-stats {
+    display: grid;
+    grid-template-columns: 1fr 1.9fr 1.15fr;
+    padding-block: 6px;
+    border-bottom: 1px solid var(--bp-rule);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  & .sl-ticket-stats span + span { border-left: 1px solid var(--bp-rule); }
+  & .sl-ticket-stats small { display: block; color: #a4bfce; font-size: 11px; }
+  & .sl-ticket-stats strong { color: #effbff; }
+  & .sl-preflight {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3px 8px;
+    flex-wrap: wrap;
+    padding-top: 7px;
+    color: #c7dce8;
+  }
+  & .sl-preflight span::before { content: "○ "; color: #ffce82; }
+  & .sl-preflight [data-ok="true"]::before { content: "✓ "; color: #80f6cb; }
+  & .sl-preflight strong { color: #80f6cb; }
+  & .sl-preflight[data-ready="false"] strong { color: #ffce82; }
+  & .picker-state { order: 1; min-height: 2.8em; text-align: center; }
+  & .picker-confirm { order: 2; flex: none; border-radius: 3px; }
+  /* Replace button starlight with a live hold meter. No easing on release or dropouts. */
+  & .picker-confirm[data-hand-launch]::before { display: none; }
+  & .picker-confirm[data-hand-launch]::after {
+    content: "";
+    display: block;
+    position: absolute;
+    inset: 50% 4% auto auto;
+    z-index: 0;
+    width: min(26px, 10%);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    animation: none;
+    opacity: 1;
+    transform: translateY(-50%);
+    background: conic-gradient(#98ffe2 calc(var(--charge, 0) * 100%), #ffffff40 0);
+    mask: radial-gradient(closest-side, transparent 68%, black 73%);
+    pointer-events: none;
+  }
+  & .picker-hint { order: 3; text-align: center; }
+}
+
+/* The phone layout supplies a definite height based on the usable area,
+   including live camera obstacles. Compact according to that actual slot. */
+#destination-picker[data-dock="false"] .picker-card[data-boarding="true"]:is([data-phone], [data-compact]) {
+  gap: 3px;
+  padding: 6px 9px;
+  & .picker-pass:not([hidden]) { padding-block: 2px; }
+  & .picker-route { padding: 4px 6px; scrollbar-gutter: auto; }
+  & .picker-route-base { font-size: 13px; }
+  & .picker-route-label, & .picker-route-planet { font-size: 11px; }
+  & .sl-ticket-stats { padding-block: 2px; }
+  & .sl-preflight { padding-top: 3px; justify-content: space-evenly; }
+  & .sl-flight-info { font-size: 11px; }
+  & .picker-state { font-size: 12px; }
+  & .picker-confirm { min-height: 44px; }
+}
+#destination-picker .picker-card[data-boarding="true"][data-phone] {
+  container: sl-ticket / size;
+}
+@container sl-ticket (max-height: 304px) {
+  #destination-picker[data-dock="false"] .picker-card[data-boarding="true"][data-phone] .sl-ticket-stats { display: none; }
+}
+@container sl-ticket (max-height: 255px) {
+  #destination-picker .picker-card[data-boarding="true"] .sl-preflight span { display: none; }
+  #destination-picker .picker-card[data-boarding="true"] .picker-route-planet { display: none; }
+}
+@media (max-height: 310px) and (orientation: landscape) {
+  #destination-picker[data-dock="false"] .picker-card[data-boarding="true"]:not([data-phone]) {
+    padding: 6px;
+    gap: 3px;
+    & .sl-ticket-stats, & .sl-preflight span { display: none; }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #destination-picker .picker-card[data-boarding="true"][data-motion="full"][data-enter] {
+    animation: sl-board-in 650ms cubic-bezier(.2,.72,.24,1);
+  }
+}
+@keyframes sl-board-in {
+  from { opacity: .15; translate: 0 10px; }
+  to { opacity: 1; translate: 0 0; }
+}
+/* Preserve both actions in very low slots under the browser bars. */
+.sl-short-route { display: none; }
+#destination-picker[data-dock="false"] .picker-card[data-boarding="true"][data-phone][data-screen="confirm"] {
+  & .picker-route { padding-block: 1px; }
+  & .picker-route-leg { line-height: 1.5; }
+  & .picker-state { min-height: 1.6em; }
+}
+#destination-picker[data-dock="false"] .picker-card[data-boarding="true"][data-ticket-mini][data-screen="confirm"] {
+  padding: 5px;
+  display: grid;
+  grid-template-columns: 44px minmax(0,1fr);
+  grid-template-rows: auto 44px;
+  align-content: center;
+  gap: 3px 7px;
+  & :is(.picker-step,.picker-route,.picker-pass,.picker-state,.picker-hint,.sl-ticket-stats,.sl-preflight span) { display:none; }
+  & .sl-flight-info {grid-area:1/1/2/3;text-align:center;font-size:12px;line-height:1.45;}
+  & .sl-short-route { display:block; }
+  & .sl-preflight { justify-content:center; padding:0; }
+  & .picker-top { grid-area:2/1; margin:0; }
+  & .picker-back { text-align:center; justify-content:center; font-size:0; padding:0; width:44px; min-width:44px; height:44px; }
+  & .picker-back::before { content:"←"; display:block; width:100%; text-align:center; font-size:20px; }
+  & .picker-confirm {grid-area:2/2; margin:0; min-height:44px; height:44px; font-size:14px; padding:0;}
+}
+/* SPACE LINE boarding HUD. Keep the ticket inside the picker's measured slot. */
+#destination-picker[data-dock="false"] .picker-card[data-boarding="true"][data-screen="confirm"] {
+  --bp-rule: #7dd3fc45;
+  --bp-light: #8fe1ff;
+  --bracket: linear-gradient(#9feaff, #58bffb);
+  background:
+    var(--bracket) left top / 19px 2px, var(--bracket) left top / 2px 19px,
+    var(--bracket) right top / 19px 2px, var(--bracket) right top / 2px 19px,
+    var(--bracket) left bottom / 19px 2px, var(--bracket) left bottom / 2px 19px,
+    var(--bracket) right bottom / 19px 2px, var(--bracket) right bottom / 2px 19px,
+    radial-gradient(ellipse at 50% 0, #103457, transparent 66%), #030d1bf7;
+  background-repeat: no-repeat;
+  border: 1px solid #65ccff70;
+  border-radius: 5px;
+  box-shadow: inset 0 0 24px #2185d21a, 0 12px 42px #0009, 0 0 26px #228eff27;
+
+  & .picker-back {background: #06162b96; border-color: var(--bp-rule); color: #c4eaff;}
+  & .picker-step {color: var(--bp-light);}
+  & .picker-pass:not([hidden]) {
+    justify-content:center;
+    padding: 3px 0;
+    border: 0;
+    gap: 10px;
+    color: #fff;
+    font-size: 15px;
+    letter-spacing: .1em;
+    text-shadow: 0 0 14px #69c9ff96;
+  }
+  & .picker-pass:lang(my) {letter-spacing:normal;}
+  & .picker-pass::before, & .picker-pass::after {
+    content:"";
+    flex: 0 1 27px;
+    height: 10px;
+    transform: skewX(-24deg);
+    background: repeating-linear-gradient(90deg,#50bcfc 0 2px,transparent 2px 6px);
+    filter: drop-shadow(0 0 4px #30aaff70);
+  }
+  & .picker-flight {
+    margin:0;
+    background:#133d5c;
+    border:1px solid #66cbff85;
+    color:#b5ebff;
+    font-size:13px;
+    letter-spacing:.06em;
+  }
+  /* The locked check repeats this announcement visually. Keep the live region. */
+  & .picker-confirmed {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);}
+  & .picker-route {
+    display:grid;
+    animation:none;
+    grid-template-columns: minmax(0,1fr) 13% minmax(0,1fr);
+    padding: 10px 5px;
+    background:
+      radial-gradient(circle at 25% 28%, #2479bd3b, transparent 32%),
+      radial-gradient(circle at 75% 28%, #2479bd3b, transparent 32%),
+      radial-gradient(1px 1px at 14px 15px, #fff9, transparent) 0 0 / 47px 41px,
+      radial-gradient(1px 1px at 9px 8px, #98e2ff97, transparent) 0 0 / 29px 53px,
+      #020c19;
+    border:1px solid var(--bp-rule);
+    border-radius: 6px;
+    align-items:start;
+    text-align:center;
+    scrollbar-gutter:auto;
+  }
+  & .picker-route-leg, & .picker-route-leg + .picker-route-leg {grid-row:1;text-align:center;min-width:0;margin:0;text-wrap:balance;}
+  & .picker-route-leg::before {
+    content:"";
+    display:block;
+    margin: 0 auto 6px;
+    width:54px;
+    aspect-ratio:1;
+    border-radius:50%;
+    background:var(--leg-map) 67% center / auto 100% var(--leg-color);
+    box-shadow:inset -11px -6px 15px #000b,inset 2px 2px 4px #fff8,0 0 0 1px #8bdcff7a,0 0 16px #3ab4ff66;
+  }
+  & .picker-route::before {
+    content: "➤";
+    grid-area:1 / 2;
+    margin-top:16px;
+    line-height:22px;
+    background:linear-gradient(90deg,transparent,#7dd3fc 35%,transparent 35% 65%,#7dd3fc 65%,transparent) center/100% 1px no-repeat;
+    color:var(--bp-light);
+    text-shadow:0 0 9px #3bbcff;
+    font-size:16px;
+  }
+  & .picker-route-label {color:#84c9f6;font-size:12px;display:block;}
+  & .picker-route-base {display:block;font-size:14px;color:white;}
+  & .picker-route-planet:empty {display:none;}
+  & .sl-ticket-stats small {color:#94cdee;}
+  & .sl-ticket-stats strong {font-size:13px;font-weight:650;}
+  & .sl-preflight strong {text-shadow:0 0 9px #52ffdc50;}
+  & .picker-state {color:#c1eaff;}
+  & .picker-confirm:not(:disabled) {
+    border-radius: 6px;
+    --charge-base:#0a365f;
+    --charge-fill:#09638b;
+    border:1px solid #73d9ff;
+    box-shadow:inset 0 0 18px #319cec54, 0 0 16px #1b9dff33;
+    text-shadow:0 0 10px #8fdfff8c;
+  }
+  & .picker-confirm:not(:disabled):hover {--charge-base:#105584;}
+  & .picker-hint {color:#a7c9e4;}
+  &[data-phone] .picker-pass {font-size:13px;padding:0;}
+  &[data-phone] .picker-route {padding:3px 4px;align-items:safe center;grid-template-columns:minmax(0,1fr) 10% minmax(0,1fr);}
+  &[data-phone] .picker-route-leg::before {width:34px;margin-bottom:2px;}
+  &[data-phone] .picker-route::before {margin-top:0;}
+  &[data-phone] .picker-route-base {font-size:13px;}
+  &[data-phone] .sl-ticket-stats strong {font-size:12px;}
+}
+@container sl-ticket (min-height: 331px) {
+  #destination-picker .picker-card[data-boarding="true"][data-phone][data-screen="confirm"] .picker-route-leg {align-self:start; padding-top:4px;}
+}
+@container sl-ticket (max-height: 330px) {
+  #destination-picker[data-dock="false"] .picker-card[data-boarding="true"][data-phone][data-screen="confirm"] .picker-route-leg::before {display:none;}
+}

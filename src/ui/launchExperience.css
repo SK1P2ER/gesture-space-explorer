@@ -1,0 +1,20 @@
+.sl-flight-clock {
+  color: var(--sl-cyan, #71f3ff);
+  font: 600 11px/1.6 ui-monospace, monospace;
+  white-space: pre-wrap;
+  margin-bottom: 5px;
+}
+.sl-air-rim {
+  --air: 92, 183, 255;
+  position: fixed;
+  inset: auto 0 0;
+  height: 36%;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(ellipse 73% 96% at 50% 110%, transparent 66%,
+    rgba(var(--air), .14) 84%, rgba(var(--air), .42) 87%, rgba(var(--air), .07) 92%, transparent 100%);
+}
+.sl-air-rim:is([data-origin="mars"], [data-origin="titan"], [data-origin="venus"]) { --air: 255, 170, 103; }
+@media (max-height: 365px) {
+  .sl-flight-clock { display: none; }
+}

@@ -352,3 +352,76 @@ body.horizon:not(.mission-active) #gesture-flash { top: calc(var(--explore-botto
 #mission-overlay.explore .moon-observation-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 #mission-overlay.explore .moon-observation-row:has(.moon-postcard-action:not([hidden])) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #mission-overlay.explore .moon-observation-row .explore-landmark { min-width: 0; overflow-wrap: anywhere; }
+
+/* Boarding handoff. The ring follows the mission ticks, never an independent timer. */
+/* Reserve the countdown centre even when journeyStatus also places the overlay. */
+body.sl-launch :is(.active-vehicle-label, .japan-site-marker, #labels, #gesture-flash) { visibility: hidden; }
+@media (max-width: 640px), (max-height: 400px) {
+  body.sl-launch #mission-hud { visibility: hidden; }
+}
+body.sl-launch #mission-overlay.is-countdown:not(.horizon) {
+  --dial: clamp(64px, min(42vw, 27dvh), 192px);
+  top: max(calc(100px + var(--dial) / 2), 48%);
+  transform: translate(-50%, -50%);
+  bottom: auto;
+}
+body.sl-launch #mission-overlay.is-countdown .count {
+  --arc: 360deg;
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--dial);
+  height: var(--dial);
+  margin: auto;
+  padding-top: calc(var(--dial) * .14);
+  border-radius: 50%;
+  color: #f3feff;
+  background: radial-gradient(circle, #061825e0 35%, #07131cf7 70%);
+  box-shadow: 0 0 0 1px #83f6ff61, 0 0 0 8px #06142075, 0 0 48px #51e5ff40;
+  font: 600 calc(var(--dial) * .5)/1 system-ui, sans-serif;
+  text-shadow: 0 0 24px #54dbf987;
+}
+body.sl-launch #mission-overlay .count[data-seconds="2"] { --arc: 240deg; }
+body.sl-launch #mission-overlay .count[data-seconds="1"] { --arc: 120deg; }
+body.sl-launch #mission-overlay.is-countdown .count::before {
+  content: attr(data-caption);
+  position: absolute;
+  top: 16%;
+  font: 600 clamp(10px, calc(var(--dial) * .077), 14px)/1.5 system-ui, sans-serif;
+  text-transform: uppercase;
+  color: #9bf2ff;
+}
+body.sl-launch #mission-overlay.is-countdown .count::after {
+  content: "";
+  position: absolute;
+  inset: 3%;
+  border-radius: 50%;
+  background: conic-gradient(#77f5ff var(--arc), #426073 0);
+  mask: radial-gradient(closest-side, transparent 91%, black 92%),
+        repeating-conic-gradient(black 0deg 4deg, transparent 4deg 6deg);
+  mask-composite: intersect;
+}
+body.sl-launch #mission-overlay.is-countdown .hint {
+  position: absolute;
+  inset: calc(100% + 14px) 0 auto;
+  width: fit-content;
+  max-width: 100%;
+  margin: auto;
+  padding: 4px 14px;
+  border-radius: 14px;
+  background: #05121fe6;
+  font-size: .875rem;
+  line-height: 1.6;
+}
+@media (max-height: 400px) {
+  body.sl-launch #mission-overlay.is-countdown .count { padding-top: 0; }
+  body.sl-launch #mission-overlay.is-countdown .count::before { display: none; }
+  body.sl-launch #mission-overlay.is-countdown .hint { top: calc(100% + 8px); font-size: .75rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body.sl-launch #mission-overlay.is-countdown { animation: sl-board-in 320ms ease-out; }
+  body.sl-launch #mission-overlay.is-countdown .count { animation: sl-dial-tick 260ms ease-out; }
+}
+@keyframes sl-board-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 16px)); } }
+@keyframes sl-dial-tick { from { transform: scale(1.09); } }

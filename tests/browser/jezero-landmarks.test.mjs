@@ -102,10 +102,10 @@ test('Jezero landmark progress unlocks return planning and survives Continue and
     await planReturn.click();
     await page.waitForFunction(() => {
       const { mission, modes } = window.__app;
-      return document.querySelector('#destination-picker .picker-card[data-screen="select"] .picker-info-name')?.textContent.includes('Tanegashima') &&
+      return document.querySelector('#destination-picker .sl-port')?.textContent.includes('Tanegashima') &&
         !mission.horizon && modes.mode === 'baseView';
     });
-    await page.locator('#destination-picker .picker-confirm').click();
+    await page.locator('#destination-picker .sl-book').click();
     await page.waitForFunction(() => {
       const { mission, modes } = window.__app;
       return document.querySelector('#destination-picker .picker-card[data-screen="confirm"]') &&
@@ -113,8 +113,8 @@ test('Jezero landmark progress unlocks return planning and survives Continue and
     });
     const back = page.locator('#destination-picker .picker-back');
     await back.click();
-    await page.locator('#destination-picker .picker-card[data-screen="select"]').waitFor();
-    await back.click();
+    await page.locator('#destination-picker .sl-selector').waitFor();
+    await page.locator('.sl-exit').click();
     await page.waitForFunction(() => {
       const { mission, modes } = window.__app;
       return document.querySelector('#destination-picker')?.hidden && mission.horizon && mission.landmark === 'dish' && modes.mode === 'baseView' &&

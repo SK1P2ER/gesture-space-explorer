@@ -17,13 +17,13 @@
   --sp-left: max(var(--sp-gap), env(safe-area-inset-left, 0px)); --sp-right: max(var(--sp-gap), env(safe-area-inset-right, 0px));
   --sp-radius-sm: 10px; --sp-radius: 16px; --sp-radius-lg: 20px; --sp-target: 44px;
   /* surfaces */
-  --sp-panel: rgb(11 22 36 / .88); --sp-surface-solid: #0c1726; --sp-scrim: rgb(3 11 21 / .72); --sp-zone-bg: rgb(11 22 36 / .8);
-  --sp-line: rgb(255 255 255 / .14); --sp-tint: rgb(255 255 255 / .08);
+  --sp-panel: rgb(6 18 32 / .95); --sp-surface-solid: #0c1726; --sp-scrim: rgb(3 11 21 / .72); --sp-zone-bg: rgb(11 22 36 / .8);
+  --sp-line: rgb(112 234 250 / .32); --sp-tint: rgb(255 255 255 / .08);
   /* text */
   --sp-text: #eef3f8; --sp-muted: #b9c7d6; --sp-body: #cbd7e3; --sp-ink: #0b1522;
   /* roles */
   --sp-play: #f0b46c; --sp-play-hover: #f6c78d; --sp-on-play: #1a1206; --sp-play-tint: rgb(240 180 108 / .16);
-  --sp-hand: #5cd2f2; --sp-on-hand: #04161d; --sp-hand-tint: rgb(92 210 242 / .18); --sp-hand-text: #c8f1ff;
+  --sp-hand: #70f4fa; --sp-on-hand: #04161d; --sp-hand-tint: rgb(92 210 242 / .18); --sp-hand-text: #c8f1ff;
   /* focus: a cyan ring on a dark halo, so it reads over the sky and over the flame */
   --sp-focus: var(--sp-hand); --sp-halo: rgb(3 11 21 / .92);
   --sp-fade: .15s; --sp-pulse: .45s;
@@ -341,4 +341,25 @@
   .spaceport-coach { padding: var(--sp-space-1) var(--sp-space-2); }
   .spaceport-heading h2 { justify-self: start; }
   #spaceport-view[data-hand='on'] .spaceport-heading h2 { visibility: hidden; }
+}
+
+/* Keep amber for launch playback so it remains distinct from cyan hand focus. */
+#spaceport-view :is(.spaceport-heading h2, .spaceport-dock, #spaceport-about, #spaceport-inspection) {
+  border-radius: 4px 16px 4px 16px;
+  background: linear-gradient(var(--sl-cyan) 0 0) 16px 0 / 44px 2px no-repeat, var(--sl-surface);
+}
+#spaceport-view :is(.spaceport-heading button, .spaceport-play) { border-radius: 6px; }
+#spaceport-view .spaceport-marker:disabled { opacity: 1; cursor: default; }
+
+/* At intermediate widths, growing translated labels collide at absolute timestamps.
+   Use the compact phase grid while keeping the time readout and full range slider. */
+@media (min-width: 641px) and (max-width: 1120px) and (min-height: 501px) {
+  .spaceport-markers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; height: auto; margin: 0; }
+  #spaceport-view .spaceport-marker {
+    position: relative; left: auto; transform: none; padding: 12px 3px 2px 6px;
+    text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.55;
+  }
+  #spaceport-view .spaceport-heading h2 {
+    white-space: normal; overflow-wrap: anywhere; font-size: var(--sp-text-sm); padding: 8px 12px; line-height: 1.65;
+  }
 }

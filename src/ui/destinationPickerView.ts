@@ -10,6 +10,7 @@
 // loaded (the app's usual loading path is asked for it) a body-coloured, banded globe stands in; after a failed load
 // the app's own procedural texture is used. Off the view axis each sphere is squeezed by cos θ so it stays round.
 import * as THREE from 'three';
+import { flightNumber } from '../app/flightLink';
 import { baseById } from '../data/bases';
 import { BODIES, type Lang } from '../data/bodies';
 import type { BodyNode } from '../planets/planet';
@@ -19,6 +20,11 @@ import { BASE_LAYER } from '../scene/baseKit/baseLighting';
 import { DOCK_WORDS, MAP_ALT, mapKind, myDigits, PORT_WORDS, THUMB_CAPTION, WORDS } from './destinationPickerCopy';
 import { dockLayout, freeBands, phoneLayout, studioRegions } from './pickerLayout';
 import './destinationPicker.css';
+import './terminalCard.css';
+import { BoardingPass } from './boardingPass';
+import { boardingGestures } from './boardingChecks';
+import { PlanetAtlas } from './planetAtlas';
+import { TerminalGuide } from './terminalGuide';
 
 export { mapKind };
 
@@ -30,11 +36,15 @@ export interface PickerFrame {
   camera: THREE.PerspectiveCamera;
   lang: Lang;
   currentBase: string | null;
+  passport?: Readonly<Record<string, number>>;
   selected: string | null;
   hover: string | null;
   focusProgress: number;
+  /** The free terminal's pointing dwell has completed for this destination. */
+  scanned?: boolean;
   confirmProgress: number;
   waitingRelease: boolean;
+  mobileDevice?: boolean;
   confirmLabel: string;
   reducedMotion: boolean;
   /** The picker was opened from the Tanegashima ground view: the card offers Back. */
@@ -146,11 +156,16 @@ export class DestinationPickerView {
   private readonly back = document.createElement('button');
   private readonly list = document.createElement('ul');
   private readonly hint = document.createElement('p');
+  private readonly guide = new TerminalGuide();
   private readonly top = document.createElement('div');
   private readonly step = document.createElement('span');
   private readonly selLabel = document.createElement('p');
   /** Screen 3's state: the one live status, announced once when the screen opens. */
-  private readonly chip = document.createElement('p');
+  private readonly pass = document.createElement('div');
+  private readonly boarding = new BoardingPass();
+  private readonly passTitle = document.createElement('span');
+  private readonly passFlight = document.createElement('strong');
+  private readonly chip = document.createElement('span');
   /** Screen 3's greeting: plain text, read in order, never announced. */
   private readonly led = document.createElement('p');
   private readonly route = document.createElement('p');
@@ -158,6 +173,9 @@ export class DestinationPickerView {
   private readonly row = document.createElement('div');
   /** Screen 2's compact destination info: the body's surface map, base · body, two facts. */
   private readonly info = document.createElement('div');
+  private readonly origin = document.createElement('span');
+  private readonly service = document.createElement('strong');
+  private readonly originWorld = document.createElement('span');
   private readonly thumb = document.createElement('div');
   private readonly thumbCaption = document.createElement('span');
   private readonly infoName = document.createElement('h2');
@@ -231,11 +249,19 @@ export class DestinationPickerView {
     this.root.dataset.pageHidden = String(document.hidden);
   };
   /** Where focus goes once the ground view ↔ picker swap has happened. */
+  readonly atlas: PlanetAtlas;
+  get usesAtlas() { return !this.classic && !this.studioOn; }
+  private readonly classic = new URLSearchParams(location.search).get('selector') === 'classic';
   private pendingFocus: 'card' | 'entry' | null = null;
   private readonly coarse = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null;
 
   constructor(private readonly scene: THREE.Scene, private readonly nodes: BodyNode[], private readonly actions: PickerActions) {
     this.root.id = 'destination-picker';
+    this.atlas = new PlanetAtlas({...actions, back: () => {
+      this.pendingFocus = 'entry';
+      actions.back();
+    }});
+    this.root.append(this.atlas.root);
     this.root.setAttribute('aria-label', 'Destinations');
     this.root.hidden = true;
     this.card.className = 'picker-card';
@@ -276,6 +302,9 @@ export class DestinationPickerView {
     this.step.className = 'picker-step';
     this.top.append(this.back, this.step);
     this.selLabel.className = 'picker-sel-label';
+    this.pass.className = 'picker-pass';
+    this.passFlight.className = 'picker-flight';
+    this.pass.append(this.passTitle, this.passFlight, this.chip);
     this.chip.className = 'picker-confirmed';
     this.chip.setAttribute('role', 'status');
     this.led.className = 'picker-led';
@@ -290,7 +319,9 @@ export class DestinationPickerView {
     // Caption is beside the miniature globe, not painted over it.
     this.infoName.className = 'picker-info-name';
     this.facts.className = 'picker-facts';
-    this.info.append(this.thumb, this.infoName, this.facts, this.thumbCaption);
+    this.origin.className = 'terminal-origin';
+    this.origin.append(this.service, this.originWorld);
+    this.info.append(this.thumb, this.origin, this.infoName, this.facts, this.thumbCaption);
     this.thumbCaption.className = 'picker-image-description';
     this.detailsBtn.type = 'button';
     this.detailsBtn.className = 'picker-details';
@@ -372,8 +403,8 @@ export class DestinationPickerView {
     this.marker.addEventListener('click', () => { actions.inspect(); this.inspect.focus({ preventScroll: true }); });
     this.root.append(this.dockSurface, this.marker);
     this.row.append(this.detailsBtn, this.toggle);
-    this.card.append(this.sheetToggle, this.top, this.chip, this.led, this.selLabel, this.cardName, this.info, this.route, this.cardState, this.inspect, this.plan, this.confirm, this.row, this.list, this.hint, this.sheet);
-    this.root.append(this.card);
+    this.card.append(this.sheetToggle, this.top, this.pass, this.led, this.selLabel, this.cardName, this.info, this.route, this.cardState, this.inspect, this.plan, this.boarding.root, this.confirm, this.row, this.list, this.hint, this.sheet);
+    this.root.append(this.card, this.guide.root);
     this.studioTitle.className = 'picker-studio-title';
     this.studioTitle.hidden = true;
     this.root.insertBefore(this.studioTitle, this.card);
@@ -406,6 +437,7 @@ export class DestinationPickerView {
   get object3d(): THREE.Object3D { return this.group; }
   /** The on-screen targets the input logic picks from (CSS px); none while the text list is open. */
   get currentTargets(): readonly PickerTarget[] {
+    if (!this.atlas.root.hidden) return this.atlas.targets;
     if (this.root.hidden || !this.list.hidden || this.hitOff || this.measuredViewport !== `${innerWidth}x${innerHeight}`) return [];
     const targets = this.markerHit ? [...this.targets, this.markerHit] : [...this.targets];
     if (!this.plan.hidden && this.plan.dataset.open === 'false') {
@@ -563,12 +595,29 @@ export class DestinationPickerView {
     const show = f.active && f.currentBase !== null;
     // While the picker owns the screen the planet labels step aside (removing the class restores whatever they were).
     if (document.body.classList.contains('picker-active') !== show) document.body.classList.toggle('picker-active', show);
+    const useAtlas = show && !this.classic && f.screen === 'select' && !f.dock && !f.studio;
+    const boarding = show && !this.classic && f.screen === 'confirm' && !f.dock && !f.studio;
+    if (boarding && !this.atlas.root.hidden && f.confirmed && !f.reducedMotion) this.atlas.depart(f.confirmed);
+    if (!useAtlas) this.atlas.hide();
+    if (this.card.dataset.boarding !== String(boarding)) this.card.dataset.boarding = String(boarding);
+    this.boarding.update(f, boarding);
     if (!show) {
       if (!this.root.hidden) { this.closeList(false); this.closeDetails(false); this.root.hidden = true; }
       this.group.visible = false;
       return;
     }
-    this.root.dataset.dock = String(!!f.dock);
+    if (this.root.dataset.dock !== String(!!f.dock)) this.root.dataset.dock = String(!!f.dock);
+    if (useAtlas) {
+      if (this.atlas.root.hidden) {
+        this.screenChange(f);
+        this.pendingFocus = null;
+        this.root.hidden = false;
+        this.layoutDirty = true;
+        this.group.visible = false;
+      }
+      this.atlas.update(f);
+      return;
+    }
     const w = WORDS[f.lang];
     const dockWords = DOCK_WORDS[f.lang];
     const all = pickerDestinations(f.currentBase).map((d) => d.baseId);
@@ -601,14 +650,19 @@ export class DestinationPickerView {
     this.showTargets(f, listOpen);
 
     // The card. Guided (option A): the choice, its state, Guided's Confirm, All destinations (Back only from the ground
-    // view). Screen 2: Back, the preview, 👍 Confirm destination, All destinations. Screen 3: Back (change), the
+    // view). Screen 2: Back, the preview, ✊ Confirm destination, All destinations. Screen 3: Back (change), the
     // confirmed state, the greeting, From/To, 🚀 Launch.
     const s = f.screen, confirmScreen = s === 'confirm';
     const label = (id: string) => { const b = baseById(id); return `${b.name[f.lang]} · ${BODIES.find((x) => x.id === b.body)!.name[f.lang]}`; };
     const sel = f.selected ? baseById(f.selected) : null;
     const name = sel ? label(sel.id) : w.none;
     const showGestureStatus = sel && (!f.dock || f.handControl);
-    const gestureStatus = f.waitingRelease ? (confirmScreen ? w.release3 : w.release) : f.confirmProgress > 0 ? w.holding : '';
+    const freeSelect = s === 'select' && !f.dock;
+    const boardingHand = boarding && (f.handControl || f.waitingRelease || f.confirmProgress > 0);
+    const releaseHint = boardingHand ? boardingGestures[f.lang].release :
+      freeSelect ? w.fistRelease : confirmScreen ? w.release3 : w.release;
+    const holdHint = freeSelect ? w.fistHold : w.holding;
+    const gestureStatus = f.waitingRelease ? releaseHint : f.confirmProgress > 0 ? holdHint : '';
     const stateText = s === 'select' && f.refused ? w.refused : showGestureStatus ? gestureStatus : '';
     if (this.sheetDestination !== f.selected) {
       this.sheetDestination = f.selected;
@@ -628,15 +682,25 @@ export class DestinationPickerView {
     this.setText(this.plan, planning ? dockWords.explore : dockWords.plan);
     this.inspect.hidden = !f.dock || !sel || confirmScreen || planning;
     this.setText(this.inspect, f.inspecting ? dockWords.orbit : dockWords.inspect);
-    const keyboard = this.coarse && !this.coarse.matches;
-    const hint = confirmScreen ? (keyboard ? w.keyboard3 : w.hint3) : keyboard ? w.keyboard : w.gesture;
+    const keyboard = !f.handControl && this.coarse && !this.coarse.matches;
+    const tap = { en: 'Tap to choose', ja: 'タップして選択', my: 'ဂြိုဟ်ကို နှိပ်ရွေးပါ' };
+    const selectionHint = freeSelect ? w.scanHint : w.gesture;
+    const hint = boardingHand ? boardingGestures[f.lang][f.mobileDevice ? 'mobileHint' : 'hint'] :
+      confirmScreen ? (keyboard ? w.keyboard3 : f.handControl ? w.departHint : '')
+      : keyboard ? w.keyboard : f.handControl ? selectionHint : tap[f.lang];
     this.setText(this.cardName, confirmScreen ? '' : name);
     // Screen 2 shows the info block instead (reserved before a choice too, so choosing never resizes the card).
     this.cardName.hidden = confirmScreen || s === 'select';
     this.renderInfo(s === 'select', f);
+    if (s === 'select' && !f.dock) {
+      const origin = f.currentBase ? baseById(f.currentBase) : null;
+      this.setText(this.service, origin && sel ? flightNumber(origin.id, sel.id) : '');
+      this.setText(this.originWorld, origin ? BODIES.find(b => b.id === origin.body)!.name[f.lang] : w.from);
+    }
     this.setText(this.cardState, stateText);
     this.card.style.setProperty('--hold', String(Math.round((sel ? f.confirmProgress : 0) * 100)));
-    // Visual only: no new timer, no carried-over charge, no change to the 500 ms hold.
+    // The ring and the fill use the same sampled progress. Neither runs its own clock.
+    this.confirm.toggleAttribute('data-hand-launch', boardingHand);
     const charge = sel && !f.waitingRelease && this.sheet.hidden ? Math.min(1, Math.max(0, f.confirmProgress)) : 0;
     this.card.style.setProperty('--charge', String(charge));
     this.card.dataset.charging = String(charge > 0);
@@ -656,9 +720,14 @@ export class DestinationPickerView {
     this.top.hidden = this.back.hidden && !stepText;
     this.selLabel.hidden = true; // screen 2's info block names the choice
     this.setText(this.selLabel, w.selectedLabel);
-    this.chip.hidden = this.route.hidden = !confirmScreen;
-    this.led.hidden = !confirmScreen || !!f.dock;
+    this.pass.hidden = this.route.hidden = !confirmScreen;
+    this.led.hidden = !confirmScreen || !!f.dock || boarding;
     if (confirmScreen) {
+      const flight = f.currentBase && f.confirmed ? flightNumber(f.currentBase, f.confirmed) : '';
+      this.setText(this.passTitle, f.lang === 'my' ? 'ခရီးသည်လက်မှတ်' : f.lang === 'ja' ? '搭乗券' : 'BOARDING PASS');
+      this.setText(this.passFlight, flight);
+      // Short landscape and slim dock reserve the entire header for the gesture hint.
+      if (this.confirm.dataset.flight !== flight) this.confirm.dataset.flight = flight;
       this.setText(this.led, w.led);
       this.renderRouteLeg(this.routeLegs[0], w.from, f.currentBase, f.lang);
       this.renderRouteLeg(this.routeLegs[1], w.to, f.confirmed, f.lang);
@@ -684,6 +753,7 @@ export class DestinationPickerView {
       this.showTargets({ ...f, dt: 0 }, listOpen);
       this.placeCard(listOpen);
     }
+    this.guide.update(f, this.targets, this.placedCard, listOpen || !this.sheet.hidden || studio);
     // Move focus only after the new screen's card controls are visible.
     if (this.pendingFocus === 'card') { this.pendingFocus = null; this.focusTarget(f.screen, f.selected).focus({ preventScroll: true }); }
     this.plan.dataset.hover = String(f.hover === '@journey');
@@ -865,9 +935,15 @@ export class DestinationPickerView {
     leg.row.hidden = false;
     const base = baseById(id);
     const planet = BODIES.find((body) => body.id === base.body)!;
-    this.setText(leg.label, `${label}: `);
+    const boarding = this.card.dataset.boarding === 'true';
+    if (boarding && leg.row.dataset.body !== planet.id) {
+      leg.row.dataset.body = planet.id;
+      leg.row.style.setProperty('--leg-map', 'url("' + import.meta.env.BASE_URL + 'textures/1k/' + planet.textures.map + '")');
+      leg.row.style.setProperty('--leg-color', '#' + planet.color.toString(16).padStart(6, '0'));
+    }
+    this.setText(leg.label, boarding ? `${label}: ${planet.name[lang]}` : `${label}: `);
     this.setText(leg.base, base.name[lang]);
-    this.setText(leg.planet, ` · ${planet.name[lang]}`);
+    this.setText(leg.planet, boarding ? '' : ` · ${planet.name[lang]}`);
   }
 
   /** Screen 2's compact info: the surface map (or a generated colour), base · body, gravity and day; and the sheet. */
@@ -899,8 +975,17 @@ export class DestinationPickerView {
         const bodySpan = document.createElement('span'); bodySpan.className = 'picker-planet-name'; bodySpan.textContent = body.name[f.lang];
         this.infoName.replaceChildren(baseSpan, document.createTextNode(' · '), bodySpan);
         const g = f.lang === 'my' ? myDigits(String(body.gravity)) : String(body.gravity);
-        const li = (text: string) => { const e = document.createElement('li'); e.textContent = text; return e; };
-        this.facts.replaceChildren(li(`${i18n('gravityHere', f.lang)} ${g} m/s²`), li(`${i18n('day', f.lang)} ${body.facts.day[f.lang]}`));
+        const fact = (label: string, value: string) => {
+          const item = document.createElement('li');
+          const measurement = document.createElement('span');
+          measurement.textContent = value;
+          item.append(label + ' ', measurement);
+          return item;
+        };
+        this.facts.replaceChildren(
+          fact(i18n('gravityHere', f.lang), `${g} m/s²`),
+          fact(i18n('day', f.lang), body.facts.day[f.lang]),
+        );
         this.sheetTitle.textContent = this.infoName.textContent;
         const label = document.createElement('b'); label.textContent = w.see;
         this.sheetSee.replaceChildren(label, document.createTextNode(base.blurb[f.lang]));
@@ -994,6 +1079,8 @@ export class DestinationPickerView {
     const top = !this.card.dataset.phone && (this.root.dataset.dock === 'true' || listOpen || h > r.bottom - r.top) ? Math.max(band.top, r.bottom - h) : r.top;
     this.placedCard = { ...r, top };
     const maxH = `${Math.round(r.bottom - top)}px`;
+    const available = this.card.dataset.phone ? r.bottom - r.top : r.bottom - band.top;
+    this.card.toggleAttribute('data-ticket-mini', this.card.dataset.boarding === 'true' && available < 225);
     const narrowDockPass = this.root.dataset.dock === 'true' && this.card.dataset.screen === 'confirm' && dockNarrow(innerWidth, innerHeight);
     const height = this.card.dataset.phone || narrowDockPass ? maxH : '';
     const place = `${Math.round(r.left)},${Math.round(top)},${Math.round(r.right - r.left)},${maxH},${height}`;
@@ -1007,6 +1094,8 @@ export class DestinationPickerView {
 
   private placeOrbs(f: PickerFrame) {
     const camera = f.camera;
+    const carousel = !f.dock && !this.studioOn && f.screen === 'select';
+    const peak = orbDrawScale(true, 1, 0, true);
     camera.updateMatrixWorld();
     const pxToWorld = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / innerHeight; // at distance 1
     for (const t of this.targets) {
@@ -1023,8 +1112,11 @@ export class DestinationPickerView {
       const confirming = selected && f.confirmProgress > 0 && !f.waitingRelease;
       const dim = this.hitOff && !selected; // SPIKE: Mission Ready's other planets, a backdrop only
       // The emphasis is drawn only: t (the hit target) is the layout's and never scaled.
-      it.drawScale = orbDrawScale(selected, it.drawScale, f.dt, f.reducedMotion);
-      const ds = it.drawScale;
+      it.drawScale = orbDrawScale(selected, it.drawScale, carousel ? f.dt * .4 : f.dt, f.reducedMotion);
+      // Only shrink neighbours. The selected globe remains inside the layout's
+      // original envelope, so even edge targets retain their full touch area.
+      const emphasis = THREE.MathUtils.smoothstep(it.drawScale, 1, peak);
+      const ds = carousel && f.selected ? THREE.MathUtils.lerp(peak / 1.6, peak, emphasis) : it.drawScale;
       it.holder.scale.set(rw * c.scale * ds, rw * ds, rw * ds);
       if (!f.reducedMotion) it.orb.rotation.y += f.dt * 0.25;
       // The body's own texture once the app has it (or its procedural fallback after a failed load); a banded,
@@ -1047,13 +1139,19 @@ export class DestinationPickerView {
       // the enlarged planet; confirming (👍 held): warm orange.
       it.halo.visible = !dim;
       it.haloMaterial.color.copy(confirming ? CONFIRMING : selected ? SELECTED : hovered ? HOVER : IDLE);
+      if (carousel && selected && !confirming) it.haloMaterial.color.setHex(0x68eef5);
       it.haloMaterial.opacity = selected ? 1 : hovered ? 0.55 : 0.35;
-      it.halo.scale.setScalar(rw * (selected ? ds : 0.97));
+      it.halo.scale.setScalar(rw * (carousel ? ds * .97 : selected ? ds : .97));
       // SPIKE (studio): the label clears the enlarged planet and its ring (drawn up to 1.14 r × 1.12).
       const labelY = Math.round(f.dock ? t.y + 22 : this.studioOn ? t.y + t.r * 1.28 + 4 : t.y + t.r + 4);
-      const place = `${Math.round(t.x)},${labelY},${Math.round(t.r * 3)},${!!f.dock}`;
+      const place = `${Math.round(t.x)},${labelY},${Math.round(t.r * 3)},${!!f.dock},${carousel}`;
       if (place !== it.place) {
         it.place = place;
+        it.button.style.setProperty('--sl-orb-offset', `${t.y - labelY - 1}px`);
+        it.button.style.setProperty('--sl-orb-size', `${carousel ? t.r * peak * 2.16 : 0}px`);
+        const glow = t.baseId === 'jezero' ? '#ff874a99' : t.baseId === 'kraken' ? '#ffbe5599'
+          : t.baseId === 'tranquility' ? '#d7e6ff99' : '#68eef599';
+        it.button.style.setProperty('--sl-orb-glow', carousel ? glow : 'transparent');
         it.button.style.setProperty('--orb-ring', `${Math.round(t.r * 2 + 10)}px`);
         it.button.style.transform = `translate(-50%, 0) translate(${Math.round(t.x)}px, ${labelY}px)`;
         it.button.style.maxWidth = f.dock ? `${Math.floor((this.targets[1].x - this.targets[0].x) - 4)}px` : `${Math.round(t.r * 3)}px`;
@@ -1149,6 +1247,7 @@ export class DestinationPickerView {
   }
 
   dispose() {
+    this.atlas.hide();
     document.removeEventListener('visibilitychange', this.chargeVisibility);
     document.fonts?.removeEventListener('loadingdone', this.fontsLoaded);
     this.resizeObserver?.disconnect();

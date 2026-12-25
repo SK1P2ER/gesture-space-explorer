@@ -1,0 +1,257 @@
+/* Tanegashima 2126 terminal HUD (?flags=spaceport2126). body.terminal-hud is set only while the HUD is on screen, so
+   nothing here can touch the picker, boarding pass, launch, landing or arrival screens. */
+
+/* ---- The older panels step aside; Details and the clock bring them back. ---- */
+body.terminal-hud #picker-entry,
+body.terminal-hud:not(.terminal-details) :is(#base-panel, #mission-hud),
+body.terminal-hud:not(.terminal-time) #timebar { display: none !important; }
+/* Settings moves into the terminal menu. Its old button keeps its box: the footer's height feeds other layouts. */
+body.terminal-hud footer.hud.bottom #menu { visibility: hidden; }
+/* The panel's × leaves the port, as Earth map does inside it. Here Details closes the panel, so × must not surprise. */
+body.terminal-hud #base-panel > .close { display: none; }
+/* The projected vehicle label passes under the terminal's boxes, never over them. */
+body.terminal-hud .active-vehicle-label { z-index: 2; }
+body.terminal-hud header.hud.top { z-index: 3; }
+
+/* One filled button on this screen, Start journey: hand control keeps its place and size in the quieter key style. */
+body.terminal-hud #hand-control { border-color: var(--sl-cyan); background: var(--sl-key); color: var(--sl-cyan); }
+body.terminal-hud #hand-control:hover { background: #17425a; color: #fff; }
+
+/* ---- Place and clock, inside the SPACE LINE header. ---- */
+.th-place { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-top: 8px; }
+.th-place[hidden], .th-dock[hidden], .th-dock [hidden] { display: none; }
+.th-name { color: #fff; font-size: .86rem; font-weight: 700; line-height: 1.4; }
+.th-name:lang(en) { text-transform: uppercase; letter-spacing: .07em; }
+header.hud.top .th-clock {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 8px;
+  min-height: 32px; margin: 0 -6px; padding: 2px 6px;
+  border: 1px solid transparent; border-radius: 6px; background: none; color: var(--sl-text);
+  font: inherit; font-size: .8rem; font-variant-numeric: tabular-nums; text-align: start; cursor: pointer;
+}
+.th-time { color: var(--sl-cyan); font-weight: 700; white-space: nowrap; }
+.th-date { white-space: nowrap; color: #c4d8e2; }
+.th-date::after {
+  content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 2px 3px 9px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.th-clock[aria-expanded="true"] .th-date::after { margin-bottom: 0; transform: rotate(225deg); }
+header.hud.top .th-clock:hover, header.hud.top .th-clock[aria-expanded="true"] { border-color: var(--sl-line); background: var(--sl-active); }
+
+/* ---- The dock: next departure, menu, and one open disclosure above them. ---- */
+.th-dock {
+  position: fixed; z-index: 4; left: calc(24px + var(--sal)); bottom: calc(24px + var(--sab));
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  max-width: calc(100vw - 240px - var(--sal) - var(--sar));
+  color: var(--sl-text); font-size: .84rem; line-height: 1.45; pointer-events: none;
+}
+.th-dock > * { pointer-events: auto; }
+.th-dock :is(h2, p, ul) { margin: 0; padding: 0; }
+.th-dock:lang(my), .th-place:lang(my) :is(.th-name, .th-clock) { line-height: 1.6; }
+.th-dock button { font: inherit; cursor: pointer; }
+.th-dock button:focus-visible, header.hud.top .th-clock:focus-visible { outline: 2px solid var(--sl-cyan); outline-offset: 2px; }
+.th-panel {
+  box-sizing: border-box; padding: 14px 16px;
+  border: 1px solid var(--sl-line); border-radius: var(--sl-edge);
+  background: var(--sl-shell); box-shadow: 0 8px 24px #0004;
+}
+.th-dock .th-eyebrow { color: #a6c3d4; font-size: .7rem; font-weight: 650; letter-spacing: .1em; }
+.th-dock .th-eyebrow:lang(en) { text-transform: uppercase; }
+.th-dock .th-eyebrow:lang(my) { font-size: .76rem; letter-spacing: normal; }
+.th-dock .th-note { color: #a6c3d4; font-size: .7rem; }
+.th-number { color: var(--sl-cyan); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.th-status { display: inline-flex; align-items: center; gap: 6px; color: #dcebf3; font-size: .74rem; font-weight: 600; }
+.th-status::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #91ffcd; }
+.th-status[data-status="reviewed"]::before { background: var(--sl-cyan); }
+.th-status[data-status="boarding"]::before { background: #ffd38a; animation: th-pulse 1s ease-in-out infinite alternate; }
+.th-status[data-status="closed"]::before { background: none; box-shadow: inset 0 0 0 1.5px #a6c3d4; }
+@keyframes th-pulse { to { opacity: .35; } }
+
+.th-next { width: 316px; max-width: 100%; }
+.th-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; }
+.th-route { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 12px; }
+.th-next .th-route { margin: 8px 0 12px; }
+.th-route .th-number { font-size: 1rem; }
+.th-route strong { color: #fff; font-size: 1.15rem; line-height: 1.4; }
+.th-route .th-base { grid-column: 2; color: #cfe1ea; }
+.th-start {
+  display: block; width: 100%; min-height: 46px; padding: 8px 16px;
+  border: 0; border-radius: 6px; background: var(--sl-cyan); color: var(--sl-ink); font-weight: 700;
+}
+.th-dock .th-start { font-size: .95rem; font-weight: 700; }
+.th-start:hover { background: #c4fdff; }
+.th-start:disabled { cursor: wait; opacity: .75; }
+.th-start[aria-disabled="true"] { background: #29414f; color: #d5e4ec; cursor: default; }
+.th-next .th-note { margin-top: 8px; }
+/* The open board says it already. */
+.th-dock[data-open="departures"] .th-next .th-note { display: none; }
+
+.th-nav {
+  display: flex; flex-wrap: wrap; gap: 2px; padding: 3px;
+  border: 1px solid var(--sl-line); border-radius: 8px; background: #061522f5; box-shadow: 0 8px 24px #0004;
+}
+.th-tab {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 44px; min-height: 44px; padding: 4px 12px;
+  border: 1px solid transparent; border-radius: 6px; background: none; color: #dcebf3;
+}
+.th-dock .th-tab { font-size: .8rem; font-weight: 600; }
+.th-tab svg { flex: none; }
+.th-tab:hover { background: #17425a; color: #fff; }
+.th-tab[aria-expanded="true"] { border-color: var(--sl-cyan); background: var(--sl-active); color: var(--sl-cyan); }
+
+/* Last in the document (after its button), above the menu on screen. */
+.th-views, .th-board { order: -1; max-width: 100%; }
+/* Wide views: the viewpoints open low, beside the card; the board above it. The middle of the view stays free. */
+@media (min-width: 1000px) and (min-height: 501px) {
+  .th-dock { display: grid; grid-template-columns: 316px auto; justify-items: start; }
+  .th-board { grid-area: 1 / 1; width: 100%; }
+  .th-next { grid-area: 2 / 1; }
+  .th-views { grid-area: 2 / 2; align-self: end; }
+  .th-nav { grid-area: 3 / 1 / 4 / 3; }
+  body.terminal-hud #base-panel.panel { top: calc(88px + var(--sat)); max-height: calc(100dvh - 112px - var(--sat) - var(--sab)); }
+  body.terminal-hud:has(#preview:not([hidden], .tucked)) #base-panel.panel { max-height: calc(100dvh - 244px - var(--sat) - var(--sab)); }
+}
+.th-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.th-chip {
+  min-height: 44px; padding: 6px 14px; border: 1px solid var(--sl-line); border-radius: 6px;
+  background: var(--sl-key); color: #eaf7ff;
+}
+.th-dock .th-chip { font-size: .82rem; }
+.th-chip:hover, .th-flight:hover { border-color: var(--sl-cyan); background: #17425a; color: #fff; }
+.th-chip[aria-pressed="true"] { border-color: var(--sl-cyan); background: var(--sl-active); color: var(--sl-cyan); box-shadow: inset 0 -2px var(--sl-cyan); }
+.th-board ul { display: grid; gap: 6px; margin: 8px 0; list-style: none; }
+.th-flight {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px 12px;
+  width: 100%; min-height: 52px; padding: 6px 12px; border: 1px solid var(--sl-line); border-radius: 6px;
+  background: var(--sl-key); color: #eaf7ff; text-align: start;
+}
+.th-flight:disabled { cursor: wait; }
+.th-flight[aria-disabled="true"] { opacity: .85; cursor: default; }
+.th-to { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.th-to > span { color: #c4d8e2; font-size: .78rem; }
+
+/* ---- What Details and the clock bring back. ---- */
+body.terminal-hud #timebar {
+  left: calc(24px + var(--sal)) !important; right: auto !important; top: auto !important; transform: none !important;
+  bottom: calc(32px + var(--terminal-dock-h, 52px) + var(--sab)) !important; z-index: 4;
+}
+/* The drawer opens where the dock stood. */
+body.terminal-hud footer.hud.bottom #footer-menu {
+  bottom: calc(20px + var(--sab));
+  max-height: calc(100dvh - var(--header-bottom, 100px) - 32px - var(--sab));
+}
+
+/* ---- Idle fade, clean view and photo mode, as the rest of the page. ---- */
+.th-dock, .th-place { transition: opacity .25s ease-out; }
+body.immersive :is(.th-dock, .th-place) { opacity: 0; transition: opacity .8s ease-in; }
+body.immersive :is(.th-dock, .th-place) * { pointer-events: none !important; }
+body.clean-view .th-dock { display: none; }
+body.photo-mode .th-dock { visibility: hidden; }
+
+/* ---- Compact screens (COMPACT_QUERY and the header's 700 px): a tab bar with the icon over its word. ---- */
+@media (max-width: 700px), (max-height: 500px) {
+  .th-place { margin-top: 4px; gap: 0 8px; }
+  .th-name { font-size: .74rem; }
+  .th-name:lang(en) { letter-spacing: .03em; }
+  header.hud.top .th-clock { font-size: .72rem; }
+  .th-dock { left: calc(12px + var(--sal)); bottom: calc(10px + var(--sab)); gap: 6px; }
+  .th-panel { padding: 10px 12px; }
+  .th-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; width: 100%; box-sizing: border-box; }
+  .th-tab { flex-direction: column; gap: 1px; min-width: 0; min-height: 46px; padding: 3px 1px; }
+  .th-dock .th-tab { font-size: .66rem; line-height: 1.3; text-align: center; }
+  .th-dock:lang(my) .th-tab { line-height: 1.6; }
+  .th-tab > span { max-width: 100%; }
+  body.terminal-hud #timebar { left: calc(12px + var(--sal)) !important; bottom: calc(16px + var(--terminal-dock-h, 52px) + var(--sab)) !important; }
+  /* The clock already asked for the controls: no second pill to open. */
+  body.terminal-hud #timebar.collapsed { width: min(350px, calc(100vw - 24px)); max-width: none; padding: 8px 12px; border: 1px solid var(--sl-line); background: var(--sl-shell); }
+  body.terminal-hud.terminal-time #timebar.collapsed { display: block !important; }
+  body.terminal-hud #timebar.collapsed .pill-row { display: none; }
+  body.terminal-hud #timebar.collapsed .row { display: flex; }
+  body.terminal-hud #timebar .rate { min-width: 0; }
+  body.terminal-hud #timebar .speed { min-width: 0; }
+  body.terminal-hud #timebar :is(.now, .pause) { min-width: 44px; min-height: 44px; }
+  body.terminal-hud #mission-hud { display: none !important; }
+}
+/* Touch: the clock is a full target there. */
+@media (pointer: coarse) { header.hud.top .th-clock { min-height: 44px; } }
+
+/* Phones: the time goes beside the brand (its date is in the button's name and on the time bar). */
+@media (min-width: 381px) and (max-width: 700px) and (min-height: 501px), (min-height: 321px) and (max-height: 500px) {
+  .th-place { margin-top: 6px; }
+  header.hud.top:has(.th-place:not([hidden])) h1 { padding-right: 84px; }
+  header.hud.top .th-clock { position: absolute; top: -2px; right: 8px; margin: 0; }
+  /* Its 44 px target reaches over the place name's line: no fill that would hide the name. */
+  header.hud.top .th-clock:is(:hover, [aria-expanded="true"]) { border-color: transparent; background: none; }
+  .th-clock .th-date { font-size: 0; }
+  .th-clock .th-date::after { margin-left: 2px; }
+}
+
+/* What is open stands in for the card, so the scene keeps its room. */
+@media (max-width: 700px), (max-height: 500px) { .th-dock[data-open] .th-next { display: none; } }
+
+/* Upright phones: full width. */
+@media (max-width: 700px) and (min-height: 501px) {
+  .th-dock { right: calc(12px + var(--sar)); max-width: none; align-items: stretch; }
+  .th-panel { width: 100%; }
+  .th-next .th-route { margin: 4px 0 8px; }
+  /* The camera picture moves up from the corner the menu now uses. */
+  body.terminal-hud #preview { bottom: calc(18px + var(--terminal-dock-h, 52px) + var(--sab)); }
+  body.terminal-hud:has(#preview:not([hidden])) #timebar { width: calc(100vw - 32px - var(--phone-preview-width) - var(--sal) - var(--sar)) !important; }
+  body.terminal-hud #base-panel.panel {
+    --th-sheet: calc(16px + var(--terminal-dock-h, 52px) + var(--sab));
+    bottom: var(--th-sheet);
+    max-height: min(56dvh, calc(100dvh - var(--header-bottom, 100px) - var(--th-sheet) - 12px));
+  }
+  body.terminal-hud:has(#preview:not([hidden])) #base-panel.panel { --th-sheet: calc(92px + var(--terminal-dock-h, 52px) + var(--sab)); }
+}
+
+/* Phones on their side: one column at the left, clear of the sheet's column (43vw) and the camera picture. */
+@media (max-height: 500px) {
+  body.terminal-hud header.hud.top { left: calc(12px + var(--sal)); max-width: calc(57vw - 40px - var(--sal)); }
+  .th-dock { width: calc(57vw - 40px - var(--sal)); max-width: 460px; align-items: stretch; }
+  .th-panel { width: 100%; padding: 8px 12px; }
+  .th-next { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; }
+  .th-next .th-eyebrow { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .th-next .th-head { grid-area: 2 / 1; justify-content: flex-start; }
+  .th-next .th-route { grid-area: 1 / 1; margin: 0; }
+  .th-next .th-route strong { font-size: .9rem; }
+  .th-next .th-route .th-number { font-size: .84rem; }
+  .th-next .th-route .th-base { font-size: .76rem; }
+  .th-next .th-start { grid-area: 1 / 2 / 3 / 3; width: auto; min-height: 44px; }
+  .th-next .th-note { display: none; }
+  .th-dock .th-chips { gap: 5px; margin-top: 4px; }
+  .th-dock .th-chip { padding: 4px 9px; font-size: .74rem; }
+  .th-board ul { margin: 4px 0; }
+  .th-flight { min-height: 44px; padding: 3px 10px; }
+  /* The sheet has the right column to itself, below Clean view; the camera picture waits over the menu meanwhile. */
+  body.terminal-hud #base-panel.panel { bottom: calc(10px + var(--sab)); max-height: calc(100dvh - 82px - var(--sat) - var(--sab)); }
+  body.terminal-details #preview { right: auto; left: calc(12px + var(--sal)); bottom: calc(16px + var(--terminal-dock-h, 52px) + var(--sab)); }
+  body.terminal-hud #timebar { width: calc(57vw - 40px - var(--sal)) !important; max-width: 460px; }
+}
+/* Little room for the board: its flights side by side, by world. */
+@media (max-height: 320px), (max-height: 500px) and (max-width: 760px) {
+  .th-board ul { grid-template-columns: 1fr 1fr; margin: 2px 0; }
+  .th-flight { grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; padding: 2px 8px; }
+  .th-flight .th-to > span { display: none; }
+  .th-flight .th-status { grid-column: 1 / -1; }
+}
+
+/* The lowest (a phone on its side with the browser's bars): one row each. */
+@media (max-height: 320px) {
+  .th-dock { bottom: calc(6px + var(--sab)); gap: 4px; }
+  .th-panel { padding: 5px 10px; }
+  .th-place { margin: 0; }
+  .th-name, .th-clock .th-date, .th-dock .th-panel > .th-eyebrow {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .th-dock .th-chips { margin-top: 0; }
+  body.terminal-hud #timebar { bottom: calc(10px + var(--terminal-dock-h, 52px) + var(--sab)) !important; }
+  body.terminal-hud.terminal-time #timebar:is(.collapsed, :not(.collapsed)) { display: flex !important; align-items: center; gap: 8px; padding: 4px 10px !important; }
+  body.terminal-hud #timebar .row + .row { flex: 1; margin: 0; }
+  body.terminal-hud #timebar .rate { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .th-status::before { animation: none !important; }
+  .th-dock, .th-place, body.immersive :is(.th-dock, .th-place) { transition: none; }
+}

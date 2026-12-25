@@ -1,4 +1,4 @@
-// Jezero Dome — First Exploration: the explore card in the horizon view (place, Return to orbit, a look-around hint in
+// Jezero Dome — First Exploration: the explore card in the horizon view (place, Back to base, a look-around hint in
 // the words of the last input, the near-sunset action explained before use), from the arrival and on a direct visit.
 //   node --test --test-concurrency=1 tests/browser/jezero-explore.test.mjs
 // Dev server; the mission is driven through the dev-only window.__app (intents on the bus, the flight shortened by
@@ -26,7 +26,7 @@ before(async () => {
 after(async () => { await browser?.close(); await server?.close(); });
 
 const DESK = { width: 1280, height: 800 }, PHONE = { width: 390, height: 844 }, LAND = { width: 844, height: 390 };
-const NAMES = { en: ['Jezero Dome', 'Mars', 'Return to orbit'], ja: ['ジェゼロ・ドーム', '火星', '軌道に戻る'], my: ['Jezero အမိုးခုံး', 'အင်္ဂါ', 'ပတ်လမ်းသို့ ပြန်ရန်'] };
+const NAMES = { en: ['Jezero Dome', 'Mars', 'Back to base'], ja: ['ジェゼロ・ドーム', '火星', '基地に戻る'], my: ['Jezero အမိုးခုံး', 'အင်္ဂါ', 'စခန်းသို့ ပြန်ရန်'] };
 
 async function open(query, { viewport = DESK, reducedMotion = 'reduce', hasTouch = false } = {}) {
   const context = await browser.newContext({ reducedMotion, viewport, hasTouch, isMobile: hasTouch && viewport.width < 900 });
@@ -81,7 +81,7 @@ async function touchDrag(page, vp) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
-test('from the arrival (mouse): place and Return to orbit, the mouse hint until the first drag, sunset explained before use; not shown again on re-entry', async () => {
+test('from the arrival (mouse): place and Back to base, the mouse hint until the first drag, sunset explained before use; not shown again on re-entry', async () => {
   const { page, context, errors } = await open('lang=en');
   try {
     await arrive(page);
@@ -89,7 +89,7 @@ test('from the arrival (mouse): place and Return to orbit, the mouse hint until 
     await exploring(page);
     assert.equal(await page.locator('#mission-overlay .explore-title').textContent(), 'Jezero Dome · Mars');
     const back = page.locator('#return-orbit');
-    assert.equal(await back.textContent(), '⬆ Return to orbit');
+    assert.equal(await back.textContent(), '⬆ Back to base');
     assert.ok(inView(await rect(page, '#return-orbit'), DESK));
     assert.equal(await hint(page), 'Drag to look around · scroll to step closer or back');
     assert.equal(await page.locator('#journey-arrival').isVisible(), false);
@@ -111,7 +111,7 @@ test('from the arrival (mouse): place and Return to orbit, the mouse hint until 
     assert.ok(await page.evaluate(() => window.__app.mission.horizonLooks) > looks0);
     // The live region spoke once.
     assert.equal(await page.locator('#mission-overlay > .explore-sr').textContent(), 'Drag to look around · scroll to step closer or back');
-    // Return to orbit (mouse): back to the base view, the standard Horizon view is there again.
+    // Back to base (mouse): back to the base view, the standard Horizon view is there again.
     await back.click();
     await orbit(page);
     await page.locator('#base-panel .horizon').waitFor({ state: 'visible' });
@@ -125,7 +125,7 @@ test('from the arrival (mouse): place and Return to orbit, the mouse hint until 
   } finally { await context.close(); }
 });
 
-test('keyboard: Enter on Explore keeps today\'s focus (the page), the keyboard hint, ↑ is a look; Esc and O work from Return to orbit too', async () => {
+test('keyboard: Enter on Explore keeps today\'s focus (the page), the keyboard hint, ↑ is a look; Esc and O work from Back to base too', async () => {
   const { page, context, errors } = await open('lang=en');
   try {
     await arrive(page);
@@ -134,12 +134,12 @@ test('keyboard: Enter on Explore keeps today\'s focus (the page), the keyboard h
     await exploring(page);
     // Focus as before this change: the Explore button went with the card; nothing steals it.
     assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
-    assert.equal(await hint(page), '↑ ↓ step closer or back · Esc returns to orbit');
+    assert.equal(await hint(page), '↑ ↓ step closer or back · Esc returns to base');
     await page.keyboard.press('ArrowUp');
     await page.waitForFunction(() => document.querySelector('#explore-hint').hidden);
     await page.keyboard.press('Escape');
     await orbit(page);
-    // Again with O, then Tab to Return to orbit: its own keys still leave (a focused control owns scene keys).
+    // Again with O, then Tab to Back to base: its own keys still leave (a focused control owns scene keys).
     await page.keyboard.press('o');
     await exploring(page);
     await page.locator('#return-orbit').focus();
@@ -159,7 +159,7 @@ test('keyboard: Enter on Explore keeps today\'s focus (the page), the keyboard h
   } finally { await context.close(); }
 });
 
-test('touch (direct Jezero visit, phone): the standard Horizon view opens the same card; touch hint until a one-finger drag; Return to orbit by tap', async () => {
+test('touch (direct Jezero visit, phone): the standard Horizon view opens the same card; touch hint until a one-finger drag; Back to base by tap', async () => {
   const { page, context, errors } = await open('base=jezero&lang=en', { viewport: PHONE, hasTouch: true });
   try {
     await directReady(page);
@@ -222,7 +222,7 @@ test('near-sunset from Explore: Golden Hour (time jumps, still exploring)', asyn
 });
 
 for (const [vpName, viewport, touch] of [['desk', DESK, false], ['phone', PHONE, true], ['land', LAND, true]]) {
-  test(`layout ${vpName}: my / ja / en — the card wraps, Return to orbit and the sunset note in view, clear of the toast, preview, footer and clock`, async () => {
+  test(`layout ${vpName}: my / ja / en — the card wraps, Back to base and the sunset note in view, clear of the toast, preview, footer and clock`, async () => {
     for (const lang of ['my', 'ja', 'en']) {
       const { page, context, errors } = await open(`base=jezero&lang=${lang}`, { viewport, hasTouch: touch });
       try {
@@ -244,7 +244,7 @@ for (const [vpName, viewport, touch] of [['desk', DESK, false], ['phone', PHONE,
         const note = await rect(page, '#horizon-sunset-note');
         const tag = `${lang} ${vpName} ${JSON.stringify({ card, back })}`;
         assert.ok(inView(card, viewport), `card in view ${tag}`);
-        assert.ok(inView(back, viewport) && back.height >= 44 && back.width >= 44, `Return to orbit ${tag}`);
+        assert.ok(inView(back, viewport) && back.height >= 44 && back.width >= 44, `Back to base ${tag}`);
         assert.ok(inView(golden, viewport) && golden.height >= 44, `sunset ${tag}`);
         assert.ok(inView(note, viewport) && note.bottom <= card.bottom + 0.5 && back.bottom <= card.bottom + 0.5, `sunset note and Return inside the card ${tag}`);
         assert.equal(await page.evaluate(() => document.scrollingElement.scrollTop + document.scrollingElement.scrollLeft), 0);

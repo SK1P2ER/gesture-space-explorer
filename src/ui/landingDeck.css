@@ -1,0 +1,84 @@
+/* The mission overlay owns positioning, safe areas, steering input and Help.
+   Keep the telemetry in its existing reading order, even on short landings. */
+body.sl-landing #mission-overlay.is-landing .mission-actions {
+  --pad-signal: #90f7d1;
+  background:
+    linear-gradient(var(--sl-cyan) 0 0) 14px 0 / 48px 2px no-repeat,
+    linear-gradient(130deg, #0b2537f7, #06111ff5 65%);
+  border-color: #4c788f;
+  border-radius: var(--sl-edge);
+  box-shadow: 0 10px 32px #0005, inset 0 1px #bcfaff12;
+  text-shadow: none;
+  scrollbar-color: #477888 transparent;
+  scrollbar-width: thin;
+}
+body.sl-landing #mission-overlay .mission-actions:has([data-alignment="correct"], [data-alignment="missed"]) {
+  --pad-signal: #ffc185;
+}
+body.sl-landing #mission-overlay .landing-heading {
+  display: flex;
+  align-items: center;
+  margin-bottom: 4px;
+  color: #f2fbff;
+  font-weight: 650;
+}
+body.sl-landing #mission-overlay .landing-help > summary {
+  border-color: var(--sl-line);
+  background: var(--sl-key);
+  border-radius: 6px;
+  color: #c9e5f2;
+}
+body.sl-landing #mission-overlay .landing-help[open] > summary,
+body.sl-landing #mission-overlay .landing-help > summary:hover {
+  color: var(--sl-cyan);
+  border-color: currentColor;
+  background: var(--sl-active);
+}
+body.sl-landing #mission-overlay .altitude-label { align-items: center; color: #bad8e9; }
+body.sl-landing #mission-overlay .altitude-value {
+  color: var(--sl-cyan);
+  font-family: ui-monospace, monospace;
+  letter-spacing: .04em;
+}
+body.sl-landing #mission-overlay .altitude { background: #36586d; border-radius: 0; }
+body.sl-landing #mission-overlay .altitude .fill {
+  background: linear-gradient(90deg, #33afd2, var(--sl-cyan));
+}
+body.sl-landing #mission-overlay .landing-alignment {
+  color: var(--pad-signal);
+  border-inline-start: 2px solid currentColor;
+  background: linear-gradient(90deg, color-mix(in srgb, currentColor 11%, transparent), transparent);
+  padding: 6px 8px;
+  margin: 9px 0;
+  font-weight: 600;
+}
+body.sl-landing #mission-overlay.is-landing button.chip {
+  border-radius: 6px;
+  min-height: 44px;
+}
+body.sl-landing #mission-overlay.is-landing button.auto-land[aria-pressed="true"]:not(:hover) {
+  background: #103934;
+  color: #acffe2;
+  border-color: #71eccc;
+  box-shadow: inset 3px 0 #71eccc;
+}
+body.sl-landing #mission-overlay .landing-telemetry {
+  color: #d5e8f5;
+  line-height: 1.7;
+}
+@media (max-height: 500px), (max-width: 640px) {
+  body.sl-landing #mission-overlay .landing-heading { margin-bottom: 2px; }
+  body.sl-landing #mission-overlay .altitude-label { margin-bottom: 4px; }
+  body.sl-landing #mission-overlay .altitude { margin-bottom: 5px; }
+  body.sl-landing #mission-overlay .landing-alignment {
+    padding: 2px 0 2px 6px;
+    margin: 5px 0;
+    font-size: .75rem;
+  }
+  body.sl-landing #mission-overlay.is-landing button.chip { padding: 5px 6px; }
+}
+@media (orientation: landscape) and (max-height: 300px) {
+  body.sl-landing #mission-overlay.is-landing .mission-actions { padding: 6px 10px; }
+  body.sl-landing #mission-overlay .landing-help > summary { top: 6px; right: 10px; }
+  body.sl-landing #mission-overlay .landing-heading { font-size: .86rem; }
+}

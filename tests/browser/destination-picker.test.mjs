@@ -23,7 +23,7 @@ const SLOW_CASES = [
   ['Tanegashima picker', 40], ['flag on, screen 1: a held', 40], ['flag on: touch', 40], ['flag on, Tanegashima', 40],
   ['flag on, keyboard: focus', 35], ['flag on: the Enter-release', 35], ['flag on: where', 35],
   ['flag on: a countdown', 35], ['flag on: after', 35], ['flag on: an', 35], ['Tanegashima ground link: tracking', 30],
-  ['phone boarding', 30], ['flag on: 👍', 30], ['flag on, keyboard on', 30], ['flag on, Guided: destination', 30],
+  ['phone boarding', 30], ['flag on: ✊', 30], ['flag on, keyboard on', 30], ['flag on, Guided: destination', 30],
   ['Milky Way:', 30], ['Tanegashima ground link: keyboard', 25], ['flag on, Details', 25], ['flag on: a Confirm', 25],
   ['flag on, Guided destination', 25], ['flag on: "All', 25], ['flag on, screen 2: 👆', 20],
   ['flag on, keyboard: Enter', 20], ['regular Tanegashima', 20],
@@ -56,7 +56,12 @@ async function open(path, viewport = { width: 1280, height: 800 }, reducedMotion
   page.setDefaultTimeout(60000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(url + path);
+  // This suite exercises the classic four-base UI. planet-atlas.test.mjs covers the default selector.
+  const classic = new URL(url + path);
+  classic.searchParams.set('selector', 'classic');
+  // Its cards and buttons are those of the authored port (spaceport-2127.test.mjs covers the default one).
+  classic.searchParams.set('flags', [classic.searchParams.get('flags'), 'spaceport2125'].filter(Boolean).join(','));
+  await page.goto(classic.href);
   await page.waitForFunction(() => window.__app?.mission && window.__app.trackingFrame && document.querySelector('#status')?.dataset.kind === 'keyboard');
   return { context, page, errors };
 }
@@ -97,6 +102,8 @@ async function feed(page, ms, { pose, pointer = null, thumbsUp = false, fingers 
 }
 /** A 👍 held for ms (INJECTED frames), and a release (frames with no hand seen, the camera still running). */
 const thumbFor = (page, ms) => feed(page, ms, { pose: 'fist', thumbsUp: true });
+const scan = async (page, id) => feed(page, 600, { pose: 'point', pointer: await orb(page, id) });
+const fistFor = (page, ms = 300) => feed(page, ms, { pose: 'fist' });
 const release = (page) => feed(page, 100, { pose: null });
 /** The release instruction (screen 2 and Guided): keep the hand in view and lower the thumb (no hand seen is no release). */
 const RELEASE = {
@@ -143,7 +150,7 @@ const guidedHoldWithThumb = (page) => page.evaluate(() => {
   return a.guided.holdProgress;
 });
 /**
- * Keeps injecting 👍 frames, 50 ms apart, until the screen's action completes (free: screen 2's Confirm; Guided: its
+ * Injects ✊ for free selection or 👍 for Guided, 50 ms apart, until the screen's action completes (free: lock; Guided:
  * confirm-and-launch); the synthetic time from the first of these frames, or null if none completed within maxMs.
  */
 const holdUntil = (page, mode, maxMs = 3000) => page.evaluate(({ mode, maxMs }) => {
@@ -154,7 +161,7 @@ const holdUntil = (page, mode, maxMs = 3000) => page.evaluate(({ mode, maxMs }) 
   while (a.__t + 50 - t0 <= maxMs) {
     a.__t += 50;
     a.gestures.ui = { pose: 'fist', action: null, pointer: null, hoverId: null, progress: 0 };
-    a.gestures.lastObs = { pose: 'fist', thumbsUp: true, center: { x: 0.5, y: 0.5 }, fingers: { thumb: true, index: false, middle: false, ring: false, pinky: false } };
+    a.gestures.lastObs = { pose: 'fist', thumbsUp: mode === 'guided', center: { x: 0.5, y: 0.5 }, fingers: { thumb: mode === 'guided', index: false, middle: false, ring: false, pinky: false } };
     a.trackingFrame(a.__t);
     if (done()) return a.__t - t0;
   }
@@ -216,7 +223,7 @@ test('Tanegashima ground link: tracking loss and 👍 re-entry cannot launch bef
     });
     const launches = () => page.evaluate(() => window.__app.testLaunchCount);
 
-    await thumbFor(page, 700);
+    await fistFor(page);
     assert.deepEqual(await flowState(page), { screen: 'confirm', preview: 'jezero', confirmed: 'jezero' });
     assert.deepEqual(await app(page), { mode: 'baseView', destination: 'jezero', countdown: false });
     await thumbFor(page, 1500);
@@ -303,7 +310,8 @@ test('phone boarding pass: stable gesture targets, fresh dwell after resize and 
     await feed(page, 350, { pose: 'point', pointer: newPointer });
     assert.equal((await flowState(page)).preview, 'jezero', 'old dwell must not count in landscape');
 
-    await thumbFor(page, 700);
+    await scan(page, 'jezero');
+    await fistFor(page);
     await page.locator('.picker-card[data-phone="landscape"][data-screen="confirm"]').waitFor();
     await thumbUntilText(page, '.picker-state', '👍');
     const layout = await page.evaluate(() => {
@@ -334,7 +342,7 @@ for (const input of ['keyboard', 'mouse', 'touch']) {
       await page.waitForFunction(() => window.__app.localSpaceport.active);
       await openFlow(page);
       await feed(page, 600, { pose: 'point', pointer: await orb(page, 'jezero') });
-      await thumbFor(page, 700);
+      await fistFor(page);
       await feed(page, 400, { pose: null });
       await thumbFor(page, 1500);
       assert.equal(await page.evaluate(() => window.__app.picker.logic.waitingRelease), true);
@@ -447,7 +455,28 @@ test('flag on, screen 2: 👆 previews after a steady focus (the mission is unto
   await context.close();
 });
 
-/** 👍 through screen 2 (Confirm) and screen 3 (Launch): one action each, a release in between, whatever the motion setting. */
+test('terminal palm wave returns to selection without launching or reusing the scan', async () => {
+  const { context, page, errors } = await open('/?base=jezero&lang=en&flags=picker3d');
+  try {
+    await openFlow(page);
+    await scan(page, 'cape');
+    await thumbFor(page, 750);
+    assert.equal((await flowState(page)).screen, 'select', 'thumb cannot lock a scan');
+    await fistFor(page, 650);
+    assert.equal((await flowState(page)).screen, 'confirm');
+    const palm = x => feed(page, 0, { pose: 'palm', pointer: { x, y: 0.5 } });
+    for (const x of [0.25, 0.28, 0.27, 0.3]) await palm(x);
+    assert.equal((await flowState(page)).screen, 'confirm', 'jitter triggered a wave');
+    for (const x of [0.4, 0.5, 0.65]) await palm(x);
+    assert.equal((await flowState(page)).screen, 'select');
+    await fistFor(page, 600);
+    assert.equal((await flowState(page)).screen, 'select', 'old scan was reused');
+    assert.equal((await app(page)).mode, 'baseView');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+/** A lock, then a distinct launch gesture. */
 async function thumbsThroughTheFlow(reducedMotion) {
   const { context, page, errors } = await open('/?base=jezero&lang=en&flags=picker3d', undefined, reducedMotion);
   await openFlow(page);
@@ -458,16 +487,17 @@ async function thumbsThroughTheFlow(reducedMotion) {
   await feed(page, 600, { pose: 'point', pointer: await orb(page, 'cape') });
   assert.equal((await flowState(page)).preview, 'cape');
   // Tracking loss mid-hold: the hold starts over.
-  await feed(page, 300, thumb);
+  await fistFor(page, 200);
   await page.evaluate(() => window.__app.trackingDeps.stopped());
-  await feed(page, 300, thumb);
+  await fistFor(page, 600);
   assert.equal((await flowState(page)).screen, 'select', 'a dropout let a partial hold confirm');
   await feed(page, 100, { pose: null });
   // A full hold: Confirm (the mission takes the destination), screen 3, no launch.
-  await feed(page, 700, thumb);
+  await scan(page, 'cape');
+  await fistFor(page);
   assert.deepEqual(await flowState(page), { screen: 'confirm', preview: 'cape', confirmed: 'cape' });
   assert.deepEqual(await app(page), { mode: 'baseView', destination: 'cape', countdown: false });
-  // The same 👍, still up across the screen change: nothing, however long; the card asks for a release.
+  // Immediate thumb without a visible release cannot bypass the launch guard.
   await feed(page, 1500, thumb);
   assert.equal((await app(page)).mode, 'baseView', 'a 👍 held across the screen change launched');
   await page.waitForFunction(() => /Release 👍/.test(document.querySelector('#destination-picker .picker-state').textContent));
@@ -481,7 +511,7 @@ async function thumbsThroughTheFlow(reducedMotion) {
   return { context, page, errors, thumb };
 }
 
-test('flag on: 👍 confirms on screen 2, then must be released before it can launch on screen 3 (reduced motion)', async () => {
+test('flag on: ✊ locks on screen 2, then 👍 needs a release before it can launch on screen 3 (reduced motion)', async () => {
   const { context, page, errors, thumb } = await thumbsThroughTheFlow('reduce');
   // A cancelled countdown: back on screen 1, the confirmation stands (a shortcut), and the held 👍 does nothing there.
   await page.keyboard.press('Escape');
@@ -654,7 +684,7 @@ test('flag on: touch and keyboard use the same actions and states (labels, ←/�
   assert.equal((await app(page)).destination, null, '→ changed the mission on screen 2');
   await page.waitForFunction((id) => document.querySelector(`#destination-picker .picker-target[data-base="${id}"]`)?.getAttribute('aria-pressed') === 'true', after);
   const confirm = page.locator('#destination-picker .picker-confirm');
-  assert.equal(await confirm.textContent(), '👍 Confirm destination');
+  assert.equal(await confirm.textContent(), '✊ Confirm destination');
   await confirm.click();
   await nextFrame(page);
   // Screen 3: the state (one live status), the greeting (plain text), From/To, Launch; focus on Back, not on Launch.
@@ -774,11 +804,12 @@ test('flag on, screen 2: pointing, selected and confirming look different; the s
   assert.equal(selected.state, 'selected');
   assert.ok(Math.abs((await drawn('kraken')) / idleScale - 1.12) < 0.005, 'the selected planet is not drawn 12% larger');
   assert.deepEqual(await targetsOf(page), home, 'selecting moved a hit target');
-  // Confirming (👍 held, part way).
-  await feed(page, 300, { pose: 'fist', thumbsUp: true });
+  // Confirming a scanned planet (✊ held, part way).
+  await scan(page, 'kraken');
+  await fistFor(page, 200);
   const confirming = await look('kraken');
   assert.equal(confirming.state, 'confirming');
-  assert.deepEqual(await targetsOf(page), home, 'a 👍 hold moved a hit target');
+  assert.deepEqual(await targetsOf(page), home, 'a ✊ hold moved a hit target');
   // Three different looks, and no success greeting on screen 2.
   assert.equal(new Set([pointing, selected, confirming].map((l) => `${l.state}|${l.halo}|${l.opacity}`)).size, 3);
   assert.equal(await page.evaluate(() => { const l = document.querySelector('#destination-picker .picker-led'); return !!l && !l.hidden && l.getClientRects().length > 0; }), false, 'the LED greeting showed before confirmation');
@@ -807,7 +838,9 @@ test('flag on, screen 2: the compact info card: surface map (described as a text
   assert.equal(info.label, 'Titan surface map: a mosaic made from spacecraft data (colours approximate), not a photo of the base');
   assert.equal(info.caption, '');
   assert.equal(await page.textContent('#destination-picker .picker-image-description'), 'Surface illustration · not a photo of the base');
-  assert.deepEqual(await page.locator('#destination-picker .picker-thumb').evaluate(e => [e.offsetWidth, e.offsetHeight]), [80, 80]);
+  assert.equal(await page.locator('#destination-picker .picker-thumb').isVisible(), false);
+  assert.equal(await page.locator('#destination-picker .terminal-origin').isVisible(), true);
+  assert.match(await page.locator('#destination-picker .terminal-origin').innerText(), /Mars/);
   assert.equal(await cardH(), h0, 'the card changed height with a choice');
   assert.deepEqual(await targetsOf(page), home, 'the info card moved a hit target');
   assert.equal(await page.getAttribute('#destination-picker .picker-details', 'aria-expanded'), 'false');
@@ -820,17 +853,16 @@ test('flag on, screen 2: the compact info card: surface map (described as a text
   await context.close();
 });
 
-test('flag on, Details dialog: modal (background inert), focus in and back, Escape / Close; 👆 / 👍 paused, fresh input after; choice and mission untouched', async () => {
+test('flag on, Details dialog: modal (background inert), focus in and back, Escape / Close; 👆 / ✊ paused, fresh input after; choice and mission untouched', async () => {
   const { context, page, errors } = await open('/?base=jezero&lang=en&flags=picker3d', { width: 390, height: 844 });
   await openFlow(page);
   await page.locator('#destination-picker .picker-target[data-base="kraken"]').click();
   await page.waitForTimeout(300);
   const home = await targetsOf(page);
-  const thumb = { pose: 'fist', thumbsUp: true };
-  // A 👍 hold part way (after a frame with no 👍: opening the flow owes a release first), then Details opens (a tap):
-  // the hold is cancelled.
-  await feed(page, 100, { pose: null });
-  await feed(page, 300, thumb);
+  const fist = { pose: 'fist' };
+  // Opening Details cancels an in-progress lock.
+  await scan(page, 'kraken');
+  await fistFor(page, 200);
   assert.ok(await page.evaluate(() => window.__app.picker.logic.confirmProgress) > 0.4);
   await page.locator('#destination-picker .picker-details').click();
   const open1 = await page.evaluate(() => {
@@ -845,9 +877,9 @@ test('flag on, Details dialog: modal (background inert), focus in and back, Esca
   // Tab stays in the dialog.
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.querySelector('#destination-picker .picker-sheet').contains(document.activeElement)), true, 'Tab left the dialog');
-  // While open: 👍 held long, 👆 on another planet: nothing; the mission's clock runs on (only input pauses).
+  // While open: ✊ held long, 👆 on another planet: nothing; the mission's clock runs on (only input pauses).
   const t0 = await page.evaluate(() => window.__app.clock.time);
-  await feed(page, 1200, thumb);
+  await feed(page, 1200, fist);
   await feed(page, 100, { pose: null });
   await feed(page, 900, { pose: 'point', pointer: await orb(page, 'tranquility') });
   assert.deepEqual(await flowState(page), { screen: 'select', preview: 'kraken', confirmed: null });
@@ -864,15 +896,17 @@ test('flag on, Details dialog: modal (background inert), focus in and back, Esca
   assert.deepEqual(await targetsOf(page), home, 'the dialog moved a hit target');
   assert.deepEqual(await app(page), { mode: 'baseView', destination: null, countdown: false });
   assert.equal(await checkpointDestination(page), null);
-  // A 👍 held across closing does not confirm; released, then a fresh full hold does.
-  await feed(page, 300, thumb);
+  // A ✊ held across closing does not confirm; released, then a fresh full hold does.
+  await scan(page, 'kraken');
+  await fistFor(page, 200);
   await page.locator('#destination-picker .picker-details').click();
   await page.locator('#destination-picker .picker-sheet-close').click();
   assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('picker-details')), true);
-  await feed(page, 1500, thumb);
-  assert.equal((await flowState(page)).screen, 'select', 'a 👍 held across the dialog confirmed');
+  await feed(page, 1500, fist);
+  assert.equal((await flowState(page)).screen, 'select', 'a ✊ held across the dialog confirmed');
   await feed(page, 150, { pose: null });
-  await feed(page, 700, thumb);
+  await scan(page, 'kraken');
+  await fistFor(page);
   assert.deepEqual(await flowState(page), { screen: 'confirm', preview: 'kraken', confirmed: 'kraken' });
   assert.deepEqual(errors, []);
   await context.close();
@@ -1106,7 +1140,7 @@ test('flag on: after a reload a saved destination is only "saved"; Start fresh l
   await page.locator('#destination-picker .picker-confirm').click();
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('gse.mission.v1') || 'null')?.destinationId === 'kraken');
   // Reload, continue the saved mission: the destination is back, but not as confirmed.
-  await page.goto(url + '/?base=jezero&lang=en&flags=picker3d');
+  await page.goto(url + '/?selector=classic&base=jezero&lang=en&flags=picker3d');
   await page.waitForFunction(() => window.__app?.trackingFrame && document.querySelector('#resume-mission'));
   assert.equal(await page.evaluate(() => document.querySelector('#picker-entry')?.hidden ?? true), true, 'the way in showed beside the offer');
   await page.locator('#resume-mission-continue').click();
@@ -1117,7 +1151,7 @@ test('flag on: after a reload a saved destination is only "saved"; Start fresh l
   await shown(page);
   assert.deepEqual(await flowState(page), { screen: 'select', preview: 'kraken', confirmed: null });
   // Reload again and choose Start fresh: no destination, nothing saved, no shortcut.
-  await page.goto(url + '/?base=jezero&lang=en&flags=picker3d');
+  await page.goto(url + '/?selector=classic&base=jezero&lang=en&flags=picker3d');
   await page.waitForFunction(() => window.__app?.trackingFrame && document.querySelector('#resume-mission'));
   await page.locator('#resume-mission-discard').click();
   await page.waitForFunction(() => !document.querySelector('#picker-entry').hidden);
@@ -1131,9 +1165,26 @@ test('flag on: screens 2–3 own the screen: hiding the time pill does not pause
   const { context, page, errors } = await open('/?base=jezero&lang=en&flags=picker3d', { width: 390, height: 844 });
   const shownEl = (sel) => page.evaluate((s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; }, sel);
   await page.waitForFunction(() => window.__app.picker && !document.querySelector('#picker-entry').hidden);
-  const before = { title: await shownEl('header.hud.top h1'), time: await shownEl('#timebar'), status: await shownEl('#status') };
+  const hudState = async () => ({
+    title: await shownEl('header.hud.top h1'), brand: await shownEl('header.hud.top .sl-brand'),
+    time: await shownEl('#timebar'), status: await shownEl('#status'), hand: await shownEl('#hand-control'),
+  });
+  const before = await hudState();
   await openFlow(page);
-  assert.equal(await shownEl('header.hud.top h1'), false);
+  const brand = page.locator('header.hud.top h1 .sl-brand');
+  assert.ok(await brand.isVisible(), 'the SPACE LINE mark should remain visible');
+  assert.equal((await brand.textContent()).replace(/\s/g, ''), 'SPACELINE');
+  // The accessible title can still have a 1px layout box while visually clipped.
+  for (const title of ['.title-full', '.title-short']) {
+    const hidden = await page.locator(`header.hud.top h1 ${title}`).evaluate((el) => {
+      const style = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      return !el.getClientRects().length || style.visibility === 'hidden' ||
+        (rect.width <= 1 && rect.height <= 1 && style.overflow === 'hidden' && style.clipPath === 'inset(50%)');
+    });
+    assert.ok(hidden, `${title} should not be displayed beside the mark`);
+  }
+  await page.locator('#hand-control').click({ trial: true, timeout: 5000 });
   assert.equal(await shownEl('#timebar'), false);
   assert.equal(await shownEl('#status'), true, 'the camera / hand status is gone on screen 2');
   // Time runs on while its pill is hidden.
@@ -1155,7 +1206,7 @@ test('flag on: screens 2–3 own the screen: hiding the time pill does not pause
   for (const d of dock) { assert.ok(d.w >= 44 && d.h >= 44, `dock button ${d.w}x${d.h}`); assert.ok(d.name); }
   await page.locator('#destination-picker .picker-back').click();
   await nextFrame(page);
-  assert.deepEqual({ title: await shownEl('header.hud.top h1'), time: await shownEl('#timebar'), status: await shownEl('#status') }, before);
+  assert.deepEqual(await hudState(), before);
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -1169,7 +1220,7 @@ test('flag on, pending saved-mission offer: the picker steps aside and nothing c
   await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
   await page.waitForFunction(() => { const s = JSON.parse(localStorage.getItem('gse.mission.v1') || 'null'); return s?.baseId === 'cape' && s.destinationId === 'kraken'; });
   const savedBefore = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('gse.mission.v1')); return { phase: s.phase, baseId: s.baseId, destinationId: s.destinationId }; });
-  await page.goto(url + '/?base=cape&lang=en&flags=picker3d');
+  await page.goto(url + '/?selector=classic&base=cape&lang=en&flags=picker3d');
   await page.waitForFunction(() => window.__app?.trackingFrame && document.querySelector('#resume-mission'));
   await page.waitForTimeout(1500);
   assert.equal(await page.evaluate(() => document.querySelector('#destination-picker')?.hidden ?? true), true);
@@ -1500,26 +1551,22 @@ test('flag on: an orb waiting for its texture shows a body-coloured stand-in, a 
 
 
 // Retain observed-release safety regressions on the restored visual layer.
-test('flag on, destination changed mid-hold (tap, ←/→, Enter on a label, the list, 👆): the held 👍 never confirms the new one, even after the hand is lost and found; seen without 👍, then a full hold, it does', async () => {
+test('flag on, destination changed mid-hold (tap, ←/→, Enter on a label, the list, 👆): a new destination requires a fresh scan and fist', async () => {
   const { context, page, errors } = await open('/?base=jezero&lang=en&flags=picker3d');
   await openFlow(page);
   await settled(page);
-  const owes = (route) => thumbUntilText(page, '#destination-picker .picker-state', RELEASE_EN).catch((e) => { throw new Error(`${route}: the release instruction not shown: ${e.message}`); });
   const keepsWaiting = async (route, to) => {
     const before = await app(page);
-    await thumbFor(page, 2000); // the same 👍, kept up four times longer than a hold
-    await owes(route);
-    await feed(page, 400, { pose: null }); // the hand lost from view: no release seen
-    await thumbFor(page, 2000); // found again, 👍 still up
-    assert.equal((await flowState(page)).screen, 'select', `${route}: the carried-over 👍 confirmed ${to}`);
-    assert.deepEqual(await app(page), before, `${route}: the carried-over 👍 changed the mission`);
-    assert.equal(await page.evaluate(() => window.__app.picker.logic.waitingRelease), true, `${route}: no release asked for`);
-    await owes(route);
+    await fistFor(page, 2000);
+    await feed(page, 400, { pose: null });
+    await fistFor(page, 2000);
+    assert.equal((await flowState(page)).screen, 'select', `${route}: the carried-over fist confirmed ${to}`);
+    assert.deepEqual(await app(page), before, `${route}: the carried-over fist changed the mission`);
   };
   const freshHold = async (route, to) => {
-    await showHand(page);
+    await scan(page, to);
     const ms = await holdUntil(page, 'free');
-    assert.ok(ms !== null && ms >= 500, `${route}: a fresh hold confirmed after ${ms} ms`);
+    assert.ok(ms !== null && ms >= 300, `${route}: a fresh hold confirmed after ${ms} ms`);
     assert.deepEqual(await flowState(page), { screen: 'confirm', preview: to, confirmed: to });
     assert.equal((await app(page)).mode, 'baseView', `${route}: a Confirm launched`);
     await page.locator('#destination-picker .picker-back').click(); // ← Change destination
@@ -1527,8 +1574,8 @@ test('flag on, destination changed mid-hold (tap, ←/→, Enter on a label, the
   };
   const partialHoldOn = async (id) => {
     await chooseBy.tap(page, id);
-    await showHand(page);
-    await thumbFor(page, 300);
+    await scan(page, id);
+    await fistFor(page, 200);
     const p = await page.evaluate(() => window.__app.picker.logic.confirmProgress);
     assert.ok(p > 0.5 && p < 1, `the partial hold is at ${p}`);
   };
@@ -1548,14 +1595,14 @@ test('flag on, destination changed mid-hold (tap, ←/→, Enter on a label, the
   assert.notEqual(stepped, 'kraken');
   await keepsWaiting('←/→', stepped);
   await freshHold('←/→', stepped);
-  // 👆: a 👆 is the hand seen without 👍 (a release); the next 👍 is still a full hold.
+  // A fresh point scan can lock only after a full fist hold.
   await partialHoldOn('kraken');
   const pointed = await otherThan(page, ['kraken']);
   await feed(page, 600, { pose: 'point', pointer: await orb(page, pointed) });
   assert.equal((await flowState(page)).preview, pointed);
   await release(page);
   const ms = await holdUntil(page, 'free');
-  assert.ok(ms !== null && ms >= 500, `👆: a fresh hold confirmed after ${ms} ms`);
+  assert.ok(ms !== null && ms >= 300, `👆: a fresh hold confirmed after ${ms} ms`);
   assert.deepEqual(await flowState(page), { screen: 'confirm', preview: pointed, confirmed: pointed });
   await page.locator('#destination-picker .picker-back').click();
   await page.waitForFunction(() => window.__app.flow.screen === 'select');
@@ -1567,12 +1614,12 @@ test('flag on, destination changed mid-hold (tap, ←/→, Enter on a label, the
   await feed(page, 300, { pose: null });
   await keepsWaiting('camera stop', tapped);
   await freshHold('camera stop', tapped);
-  // The same destination chosen again (tap, the list) is not a change: the hold goes on and completes at 500 ms.
+  // The same destination chosen again (tap, the list) is not a change: the hold goes on and completes at 300 ms.
   for (const route of ['tap', 'list']) {
     await partialHoldOn('kraken');
     await chooseBy[route](page, 'kraken');
     const more = await holdUntil(page, 'free');
-    assert.ok(more !== null && more <= 250, `${route}: re-choosing the same destination restarted the hold (${more} ms more)`);
+    assert.ok(more !== null && more <= 100, `${route}: re-choosing the same destination restarted the hold (${more} ms more)`);
     assert.deepEqual(await flowState(page), { screen: 'confirm', preview: 'kraken', confirmed: 'kraken' });
     await page.locator('#destination-picker .picker-back').click();
     await page.waitForFunction(() => window.__app.flow.screen === 'select');
@@ -1691,14 +1738,15 @@ test('restored design: ice-blue Milky Way bar follows the real hold without movi
       color: getComputedStyle(document.querySelector('.picker-confirm')).getPropertyValue('--charge-base').trim(),
       frame: window.__app.flow.screen,
     }));
-    await showHand(page); await thumbFor(page, 250);
+    await scan(page, 'jezero'); await fistFor(page, 200);
     await page.waitForFunction(() => Number(document.querySelector('.picker-card').style.getPropertyValue('--charge')) > 0);
     const active = await charge();
     assert.equal(active.value, active.logic);
     assert.ok(active.value > 0 && active.value < 1);
-    assert.equal(active.color, '#9fe3f5');
+    assert.equal(active.color, '#84edf0');
+    assert.match(await page.locator('.picker-confirm').evaluate(e => getComputedStyle(e).backgroundImage), /linear-gradient/);
     assert.deepEqual(await targetsOf(page), home);
-    await showHand(page);
+    await release(page);
     await page.waitForFunction(() => Number(document.querySelector('.picker-card').style.getPropertyValue('--charge')) === 0);
     assert.equal((await charge()).frame, 'select');
     assert.equal(await page.locator('.picker-confirm').evaluate(e => getComputedStyle(e, '::before').animationName), 'none');
@@ -1754,13 +1802,13 @@ test('Milky Way: visible twinkling layers on both Confirm and Launch, a deep-blu
       rect: [e.offsetWidth, e.offsetHeight],
     }));
     const confirm = await stars();
-    assert.equal(confirm.base, '#9fe3f5');
+    assert.equal(confirm.base, '#84edf0');
     assert.equal(confirm.before, 'picker-starlight');
     assert.equal(confirm.after, 'picker-starlight-back');
     await page.locator('.picker-confirm').click();
     await page.locator('.picker-card[data-screen="confirm"] .picker-confirm').waitFor();
     const launch = await stars();
-    assert.equal(launch.base, '#164e8c');
+    assert.equal(launch.base, '#0c4662');
     assert.equal(await page.locator('.picker-confirm').evaluate(e => getComputedStyle(e).color), 'rgb(255, 255, 255)');
     assert.equal(launch.before, 'picker-starlight');
     assert.equal(launch.after, 'picker-starlight-back');
@@ -1818,11 +1866,12 @@ test('phone landscape (844×390), EN/JA/MY, every destination: Back, the destina
       await chooseBy.tap(page, id);
       await page.waitForTimeout(300);
       check(`${id} chosen`, await look(), s2);
-      await showHand(page); await thumbFor(page, 300);
+      await scan(page, id); await fistFor(page, 200);
       check(`${id} held`, await look(), s2);
       const next = ids[(k + 1) % ids.length];
       await chooseBy.tap(page, next);
-      await thumbUntilText(page, '#destination-picker .picker-state', RELEASE[lang]);
+      await fistFor(page, 500);
+      assert.equal((await flowState(page)).screen, 'select');
       const r = await look();
       check(`${id}→${next} release`, r, s2);
       seen.push({ at, step: `${id}→${next} release`, card: r.card });
@@ -1839,10 +1888,10 @@ test('phone landscape (844×390), EN/JA/MY, every destination: Back, the destina
     if (!sheet.thumb || sheet.facts !== 2 || !sheet.label) problems.push(`${at}: Details lacks the image or the facts ${JSON.stringify(sheet)}`);
     if (sheet.card.thumb || sheet.card.facts) problems.push(`${at}: the card still shows the image or the facts ${JSON.stringify(sheet.card)}`);
     await page.keyboard.press('Escape');
-    // Screen 3 (a fresh 👍 hold confirms; the same 👍 still up shows "release, then hold again"): the route, the
-    // instruction and Launch in view, nothing moving between the two.
-    await showHand(page);
-    await thumbFor(page, 700);
+    // Screen 3 needs an observed release before launch.
+    await scan(page, ids[0]);
+    await fistFor(page);
+    await thumbFor(page, 200);
     await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
     await page.waitForFunction(() => document.querySelector('#destination-picker .picker-state').textContent !== '');
     const s3 = await look();

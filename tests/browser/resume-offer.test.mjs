@@ -459,8 +459,8 @@ test('free mode: at Cape with a destination chosen, a reload still offers the jo
   await page.waitForFunction(() => window.__app.picker && !document.querySelector('#picker-entry').hidden);
   await page.locator('#picker-open').click();
   await page.waitForFunction(() => window.__app.picker.view.currentTargets.length > 0);
-  await page.locator('#destination-picker .picker-target[data-base="kraken"]').click();
-  await page.locator('#destination-picker .picker-confirm').click();
+  await page.locator('#destination-picker .sl-world[data-base="kraken"]').click();
+  await page.locator('#destination-picker .sl-book').click();
   await page.waitForFunction(() => window.__app.flow.screen === 'confirm');
   await page.waitForFunction((k) => JSON.parse(localStorage.getItem(k) || 'null')?.destinationId === 'kraken', KEY);
   await offered(page, `/?lang=en${FREE}`);

@@ -1,0 +1,33 @@
+.sl-route {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: none;
+}
+
+.sl-route path {
+  stroke: var(--sl-lock);
+  stroke-opacity: .8;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-dasharray: 4 6;
+}
+
+.sl-route circle { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sl-route circle {
+    display: block;
+    fill: #f4fffe;
+    stroke: #72f7e54d;
+    stroke-width: 5;
+    paint-order: stroke;
+    animation: sl-route-flight 3.6s linear infinite;
+  }
+
+  @keyframes sl-route-flight {
+    to { offset-distance: 100%; }
+  }
+}

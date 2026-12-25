@@ -1,3 +1,5 @@
+import { AtlasLight } from './atlasLight';
+import { skeletonTransition, steadySkeleton } from '../tracking/steadyHand';
 import type { Config } from '../config';
 import type { HandFrame } from '../tracking/types';
 import type { Recorder } from './recorder';
@@ -21,11 +23,14 @@ export class DebugOverlay {
   private copyButton = document.querySelector<HTMLButtonElement>('#preview .debug-copy')!;
   private ctx = this.canvas.getContext('2d')!;
 
+  private light = new AtlasLight(this.root.querySelector<HTMLVideoElement>('video')!, document.querySelector<HTMLElement>('#status')!);
   private debug = false;
   /** The camera preview is up (tracking started); without it, ?debug shows the stats alone. */
   private cameraShown = false;
   private gui: { destroy(): void } | null = null;
   private lastFrame: HandFrame | null = null;
+  private sampleSkeleton: ((now: number) => HandFrame) | null = null;
+  private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   private detectMs = 0;
   private detectTimes: number[] = [];
   private renderTimes: number[] = [];
@@ -124,7 +129,10 @@ export class DebugOverlay {
   /** The camera is off: no empty preview to suggest otherwise, and no hand left over from its last frame. */
   hide() {
     this.cameraShown = false;
+    this.light.reset();
     this.lastFrame = null;
+    this.sampleSkeleton = null;
+    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     this.syncVisibility();
   }
 
@@ -137,15 +145,33 @@ export class DebugOverlay {
   }
 
   onFrame(frame: HandFrame, detectMs: number) {
-    this.lastFrame = frame;
+    if (this.cameraShown) this.light.update(frame.t, frame.hands.length > 0);
+    const now = performance.now();
+    if (this.animateSkeleton()) {
+      const { target, sample } = skeletonTransition(frame, this.lastFrame, now);
+      this.lastFrame = target;
+      this.sampleSkeleton = sample;
+    } else {
+      this.sampleSkeleton = null;
+      this.lastFrame = steadySkeleton(frame, this.lastFrame);
+    }
     this.detectMs = detectMs;
     pushTime(this.detectTimes, frame.t);
-    this.draw();
+    this.draw(this.sampleSkeleton?.(now) ?? this.lastFrame);
+  }
+
+  private animateSkeleton() {
+    return this.cameraShown && !this.reducedMotion.matches && document.body.classList.contains('atlas-open');
   }
 
   /** Call once per rendered frame. */
   onRender(now: number) {
     pushTime(this.renderTimes, now);
+    if (this.sampleSkeleton && this.lastFrame) {
+      const frame = this.animateSkeleton() ? this.sampleSkeleton(now) : this.lastFrame;
+      this.draw(frame);
+      if (frame === this.lastFrame) this.sampleSkeleton = null;
+    }
     if (!this.debug) return;
     const hands = this.lastFrame?.hands ?? [];
     this.stats.textContent = [
@@ -160,12 +186,15 @@ export class DebugOverlay {
     ].join('\n');
   }
 
-  private draw() {
+  private draw(frame: HandFrame) {
     const { canvas, ctx } = this;
-    const w = (canvas.width = canvas.clientWidth * devicePixelRatio);
-    const h = (canvas.height = canvas.clientHeight * devicePixelRatio);
+    const w = Math.round(canvas.clientWidth * devicePixelRatio);
+    const h = Math.round(canvas.clientHeight * devicePixelRatio);
+    if (!w || !h) return;
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
     ctx.clearRect(0, 0, w, h);
-    for (const hand of this.lastFrame?.hands ?? []) {
+    for (const hand of frame.hands) {
       const pts = hand.landmarks.map(([x, y]) => [x * w, y * h] as const);
       ctx.lineWidth = 2 * devicePixelRatio;
       ctx.strokeStyle = hand.handedness === 'Left' ? '#4fd1c5' : '#f6ad55';

@@ -1,0 +1,168 @@
+.sl-atlas {
+  container-type: size;
+  position: relative;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 0 100%, #42788d30, transparent 66%);
+}
+.sl-orbits {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #67b7c580;
+  mask-image: linear-gradient(to right, transparent, black 6%), linear-gradient(to top, transparent, black 8%);
+  mask-composite: intersect;
+}
+.sl-orbits path {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1;
+}
+.sl-orbits path:nth-child(even) { stroke: #4a8d9c75; }
+.sl-orbits path:last-child { stroke-width: 1.5; }
+
+/* Positions are on the nine quarter-ellipses in atlasOrbit. The button and hit test
+   stay stationary as the focus ring animates. */
+.sl-world[data-world="moon"]    { --x: 7.6%; --y: 77.8%; --scale: .56; }
+.sl-world[data-world="mercury"] { --x: 28.8%; --y: 84.9%; --scale: .56; }
+.sl-world[data-world="venus"]   { --x: 19%; --y: 64.1%; --scale: .69; }
+.sl-world[data-world="earth"]   { --x: 48.6%; --y: 84.3%; --scale: .79; }
+.sl-world[data-world="mars"]    { --x: 8.9%; --y: 43.4%; --scale: .76; }
+.sl-world[data-world="jupiter"] { --x: 48.2%; --y: 52.4%; --scale: 1.16; }
+.sl-world[data-world="saturn"]  { --x: 26.2%; --y: 30%; --scale: .94; }
+.sl-world[data-world="uranus"]  { --x: 81.4%; --y: 67.3%; --scale: .79; }
+.sl-world[data-world="neptune"] { --x: 62.6%; --y: 30%; --scale: .82; }
+
+.sl-atlas button.sl-world {
+  --diameter: max(32px, calc(min(11cqw, 17cqh) * var(--scale)));
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: max(48px, var(--diameter));
+  height: max(44px, var(--diameter));
+  border: none;
+  border-radius: 50%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  color: #eafcff;
+  touch-action: manipulation;
+}
+.sl-world .sl-globe {
+  width: var(--diameter);
+  height: var(--diameter);
+  display: block;
+  pointer-events: none;
+}
+.sl-atlas .sl-world-name {
+  position: absolute;
+  top: calc(50% + var(--diameter) / 2 + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  color: inherit;
+  font: 600 clamp(11px, 1.6cqw, 15px)/1.45 Inter, "Segoe UI", "Noto Sans JP", "Noto Sans Myanmar", sans-serif;
+  letter-spacing: .045em;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px #000, 0 0 5px #020711;
+  padding: 1px 6px;
+  background: #020711ba;
+  border: 1px solid transparent;
+  border-radius: 2px;
+}
+.sl-atlas .sl-world-name:lang(my) { letter-spacing: normal; line-height: 1.7; }
+.sl-world .sl-home {
+  position: absolute;
+  top: 4%;
+  right: 4%;
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  background: #91fff1;
+  box-shadow: 0 0 0 2px #020711, 0 0 9px #72f1df;
+}
+.sl-atlas button.sl-world:is([aria-pressed="true"], .is-hover, :focus-visible, :hover) {
+  color: #91fff1;
+  z-index: 1;
+}
+.sl-world:is([aria-pressed="true"], .is-hover, :focus-visible, :hover) .sl-world-name {
+  background: #071e29f7;
+  border-color: #74eaff8c;
+}
+.sl-atlas .sl-world::before,
+.sl-atlas .sl-world::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  height: calc(var(--diameter) + 10px);
+  width: calc(var(--diameter) + 10px);
+  border-radius: 50%;
+  opacity: 0;
+}
+.sl-atlas .sl-world::before {
+  border: 1px solid currentColor;
+  box-shadow: inset 0 0 14px #74eaff50, 0 0 14px #74eaff38;
+}
+.sl-atlas .sl-world::after {
+  background: conic-gradient(#91fff1 calc(1turn * var(--scan, 0)), transparent 0);
+  mask-image: radial-gradient(closest-side, transparent calc(100% - 3px), black calc(100% - 2px));
+}
+.sl-atlas .sl-world:is([aria-pressed="true"], .is-hover, :focus-visible, :hover)::before,
+.sl-atlas .sl-world.is-hover::after { opacity: 1; }
+
+/* A completed scan acknowledges even a preview. Only the booking panel
+   signals flight availability. Keep the globe and its hit box stationary. */
+.sl-atlas .sl-world.is-scanned::before {
+  border: 2px solid #c5fff8;
+  box-shadow: inset 0 0 12px #62ffec99, 0 0 0 2px #0d555f, 0 0 18px #64ffeb9c;
+}
+.sl-atlas .sl-world.is-scanned::after {
+  background: #91fff1;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sl-atlas .sl-world.is-scanned::after { animation: sl-scan-pulse 460ms ease-out; }
+  @keyframes sl-scan-pulse {
+    from { opacity: 1; transform: scale(1); }
+    to { opacity: 0; transform: scale(1.24); }
+  }
+}
+
+/* Constrained screens use a regular target grid for easier finger selection. */
+@container (max-width: 540px) or (max-height: 349px) or (aspect-ratio < 1.2) {
+  .sl-orbits { opacity: .35; }
+  .sl-atlas button.sl-world {
+    --diameter: clamp(25px, min(15cqw, 18cqh), 72px);
+    top: calc(var(--row) * 33.33% + 16.67% - 14px);
+    left: calc(var(--col) * 33.33% + 16.67%);
+  }
+  .sl-world:nth-of-type(3n + 1) { --col: 0; }
+  .sl-world:nth-of-type(3n + 2) { --col: 1; }
+  .sl-world:nth-of-type(3n) { --col: 2; }
+  .sl-world:nth-of-type(-n + 3) { --row: 0; }
+  .sl-world:nth-of-type(n + 4) { --row: 1; }
+  .sl-world:nth-of-type(n + 7) { --row: 2; }
+  .sl-atlas .sl-world-name { top: calc(50% + var(--diameter) / 2 + 5px); font-size: clamp(11px, 3.4cqw, 14px); }
+}
+@container (max-height: 260px) {
+  .sl-atlas .sl-world-name { font-size: 10px; padding: 0 2px; }
+  .sl-atlas button.sl-world { --diameter: clamp(19px, 15cqh, 35px); }
+}
+@container (max-height: 199px) and (min-aspect-ratio: 1.6) {
+  .sl-atlas button.sl-world {
+    --diameter: min(11cqw, 23cqh);
+    top: calc(24% - 7px);
+    left: calc(var(--slot) * 20% + 10%);
+  }
+  .sl-atlas button.sl-world:nth-of-type(n + 6) { top: calc(74% - 7px); left: calc(var(--slot) * 20% + 20%); }
+  .sl-world:nth-of-type(5n + 1) { --slot: 0; }
+  .sl-world:nth-of-type(5n + 2) { --slot: 1; }
+  .sl-world:nth-of-type(5n + 3) { --slot: 2; }
+  .sl-world:nth-of-type(5n + 4) { --slot: 3; }
+  .sl-world:nth-of-type(5n) { --slot: 4; }
+}

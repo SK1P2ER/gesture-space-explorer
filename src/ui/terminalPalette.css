@@ -1,0 +1,17 @@
+/* Shared by the local flight board and terminal, based on SpaceLine's planet selector. */
+:root {
+  --sl-cyan: #84edf0;
+  --sl-lock: #91fff1;
+  --sl-line: #355e70;
+  --sl-text: #eafcff;
+  --sl-muted: #86aeba;
+  --sl-night: #020711;
+  --sl-surface: linear-gradient(115deg, #091e29f7, #020711f5);
+  --sl-shell:
+    linear-gradient(var(--sl-cyan) 0 0) top left / 18px 2px no-repeat,
+    linear-gradient(var(--sl-cyan) 0 0) top left / 2px 18px no-repeat,
+    linear-gradient(var(--sl-cyan) 0 0) bottom right / 18px 2px no-repeat,
+    linear-gradient(var(--sl-cyan) 0 0) bottom right / 2px 18px no-repeat,
+    var(--sl-surface);
+  --sl-edge: 2px 12px;
+}

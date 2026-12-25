@@ -69,18 +69,30 @@ export const canShareFile = (file: File) =>
 
 let audio: AudioContext | null = null;
 
+export function unlockedAudio() { return audio; }
+
+// Call from a user activation. A rejected first attempt must not permanently
+// disable sound, and a closed graph cannot be resumed.
+export async function enableAudio(): Promise<boolean> {
+  if (typeof AudioContext !== 'function') return false;
+  try {
+    if (!audio || audio.state === 'closed') audio = new AudioContext();
+    const context = audio;
+    if (context.state !== 'running') await context.resume();
+    return context === audio && context.state === 'running';
+  } catch {
+    return false;
+  }
+}
+
 export function unlockAudioOnFirstInput() {
   if (typeof AudioContext !== 'function') return;
-  const unlock = async () => {
+  const unlock = async (event: Event) => {
     removeEventListener('pointerdown', unlock);
     removeEventListener('keydown', unlock);
-    try {
-      audio ??= new AudioContext();
-      await audio.resume();
-    } catch {
-      // Shutter sound is optional. Keep photo capture usable if the browser blocks audio.
-      audio = null;
-    }
+    // The explicit sound control owns its click, including the very first tap.
+    if (event && event.target instanceof Element && event.target.closest('[data-enable-audio]')) return;
+    await enableAudio();
   };
   addEventListener('pointerdown', unlock);
   addEventListener('keydown', unlock);

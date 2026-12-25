@@ -116,17 +116,31 @@
 #destination-picker .picker-top .picker-back { flex: 0 1 auto; text-align: left; }
 #destination-picker .picker-step { margin-left: auto; color: #9fb3cd; font-size: .76rem; white-space: nowrap; }
 #destination-picker .picker-sel-label { margin: 0; color: #9fb3cd; font-size: .76rem; }
-#destination-picker .picker-confirmed {
-  align-self: flex-start; margin: 0; padding: 4px 10px; border: 1px solid #8fe0cc; border-radius: 14px; color: #8fe0cc; font-weight: 650; font-size: .85rem;
+/* A ticket header in the existing confirmation slot keeps both actions reachable. */
+#destination-picker .picker-pass:not([hidden]) {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 4px 0; border-bottom: 1px dashed #77dfe866;
+  font-size: .76rem; line-height: 1.5; font-weight: 700; letter-spacing: .06em; color: #77f1f7;
 }
-#destination-picker .picker-confirmed:empty { display: none; }
+#destination-picker .picker-pass:lang(my) { letter-spacing: normal; line-height: 1.8; }
+#destination-picker .picker-flight {
+  margin-left: auto; font: bold .88rem ui-monospace, monospace;
+  color: #071725; background: #77f1f7; padding: 3px 7px; border-radius: 3px;
+}
+#destination-picker .picker-confirmed { color: #a6f4d5; letter-spacing: normal; }
+@media (max-width: 900px), (max-height: 600px) {
+  #destination-picker .picker-pass .picker-confirmed {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  #destination-picker .picker-pass:not([hidden]) { padding: 1px 0; gap: 6px; font-size: .72rem; }
+}
 /* The greeting stays quiet next to the route and confirmation. */
 #destination-picker .picker-led {
   margin: 0; padding: 5px 10px; border: 1px solid transparent; color: #9fb3cd;
   font-size: .78rem; font-weight: 400; line-height: 1.4;
 }
 #destination-picker .picker-route {
-  margin: 0; padding: 9px 12px; border: 1px solid #8fe0cc44; border-radius: 12px; background: #13243bd9;
+  margin: 0; padding: 9px 12px; border: 1px solid #8fe0cc44; border-radius: 12px; background: linear-gradient(120deg, #103146, #081828);
   color: #f4f8ff; line-height: 1.45; overflow-wrap: anywhere;
 }
 #destination-picker .picker-route-leg { display: block; }
@@ -301,7 +315,7 @@ body.photo-mode #destination-picker, body.clean-view #destination-picker, body.p
   #destination-picker .picker-card .picker-info { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   #destination-picker .picker-card .picker-info :is(.picker-thumb, .picker-facts, .picker-image-description) { display: none; }
   #destination-picker .picker-card[data-screen="confirm"] .picker-state { display: block; min-height: 2.8em; line-height: 1.4; }
-  #destination-picker .picker-card[data-screen="confirm"] .picker-confirmed { padding: 2px 8px; font-size: .78rem; }
+  #destination-picker .picker-card[data-screen="confirm"] .picker-pass { padding: 2px 8px; font-size: .78rem; }
   #destination-picker .picker-card[data-screen="confirm"] .picker-route { padding: 4px 8px; font-size: .82rem; line-height: 1.32; }
   #destination-picker .picker-route-base { font-size: 1rem; }
   #destination-picker .picker-card[data-screen="confirm"] .picker-confirm { min-height: 44px; font-size: .9rem; }
@@ -318,7 +332,7 @@ body.photo-mode #destination-picker, body.clean-view #destination-picker, body.p
   display: flex;
   overflow: hidden;
 }
-#destination-picker .picker-card[data-phone][data-screen="confirm"] > :is(.picker-top, .picker-confirmed, .picker-state, .picker-hint) {
+#destination-picker .picker-card[data-phone][data-screen="confirm"] > :is(.picker-top, .picker-pass, .picker-state, .picker-hint) {
   flex-shrink: 0;
 }
 #destination-picker .picker-card[data-phone][data-screen="confirm"] .picker-route {
@@ -330,6 +344,7 @@ body.photo-mode #destination-picker, body.clean-view #destination-picker, body.p
   padding-block: 2px;
 }
 #destination-picker .picker-card[data-phone][data-screen="confirm"] .picker-route-leg { line-height: 22px; }
+#destination-picker:lang(my) .picker-card[data-phone][data-screen="confirm"] .picker-led { display: none; }
 #destination-picker .picker-card[data-phone="landscape"][data-screen="select"] > .picker-row {
   grid-column: 1 / -1;
   grid-row: auto;
@@ -488,7 +503,7 @@ body.planetarium #mission-hud { display: none; }
   }
   #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > * { grid-column: 1 / -1; }
   #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-top { grid-area: 1 / 1; }
-  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-confirmed { grid-area: 1 / 2; justify-self: start; align-self: center; }
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-pass { grid-area: 1 / 2; justify-self: start; align-self: center; }
   #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-top .picker-back {
     width: 44px;
     padding: 0;
@@ -500,7 +515,7 @@ body.planetarium #mission-hud { display: none; }
      needs all of them). The chip stays in the accessibility tree: it is the screen's one live announcement. */
   #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-hint:not(:empty) { grid-area: 1 / 2; align-self: center; }
   #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-hint .picker-phrase { white-space: nowrap; }
-  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"]:has(> .picker-hint:not(:empty)) > .picker-confirmed {
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"]:has(> .picker-hint:not(:empty)) > .picker-pass {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -639,12 +654,12 @@ body.planetarium #mission-hud { display: none; }
     font-size: 0;
   }
   body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-top .picker-back::before { content: '←'; font-size: 1rem; }
-  body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-confirmed { grid-area: 1 / 2; justify-self: start; }
+  body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-pass { grid-area: 1 / 2; justify-self: start; }
   #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > .picker-route {
     min-height: 0;
     overflow-y: auto;
   }
-  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > :is(.picker-top, .picker-confirmed, .picker-state, .picker-confirm, .picker-hint) {
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"] > :is(.picker-top, .picker-pass, .picker-state, .picker-confirm, .picker-hint) {
     flex-shrink: 0;
   }
 }
@@ -665,7 +680,7 @@ body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[dat
 body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-slim][data-screen="confirm"] > .picker-top .picker-back { height: 100%; }
 body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-slim][data-screen="confirm"] > .picker-confirm { grid-area: launch; margin-top: 5px; min-height: 44px; }
 body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-slim][data-screen="confirm"] > .picker-hint { grid-area: hint; margin-top: 4px; }
-body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-slim][data-screen="confirm"] > .picker-confirmed,
+body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-slim][data-screen="confirm"] > .picker-pass,
 body.tanegashima-switcher #destination-picker[data-dock="true"] .picker-card[data-slim][data-screen="confirm"] .picker-route-planet {
   position: absolute;
   width: 1px;
@@ -736,4 +751,15 @@ body.tanegashima-switcher #destination-picker[data-dock="true"]:lang(my) .picker
   body.tanegashima-switcher #base-overview:not([hidden]) { display: flex; flex-direction: column; }
   body.tanegashima-switcher #base-overview .spaceport-entry { order: -1; margin: 0 0 12px; display: flex; flex-direction: column; }
   body.tanegashima-switcher #explore-spaceport { order: -1; }
+}
+
+#destination-picker .picker-card[data-slim][data-screen="confirm"] .picker-confirm::before {
+  content: attr(data-flight); display: inline; position: static; margin-right: .5em; font: bold .74rem monospace;
+  background: none; animation: none;
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #destination-picker[data-dock="true"] .picker-card[data-screen="confirm"]:has(.picker-hint:not(:empty)) .picker-confirm::before {
+    content: attr(data-flight); display: inline; position: static; margin-right: .5em; font: bold .74rem monospace;
+    background: none; animation: none;
+  }
 }

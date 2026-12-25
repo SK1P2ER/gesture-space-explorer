@@ -67,6 +67,7 @@ beforeEach(() => {
   root = new Element(); emit = vi.fn();
   vi.stubGlobal('document', {
     querySelector: () => root,
+    createElementNS: (_ns: string, tagName: string) => new Element(tagName),
     createElement: (tagName: string) => new Element(tagName),
     get activeElement() { return activeElement; },
   });
@@ -75,6 +76,23 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('mission landing deck', () => {
+  it('updates the hand cue without replacing the landing controls and hides it during auto-land', () => {
+    const docking = view().docking!;
+    overlay.render(view(), 'en');
+    const button = root.find('auto-land')!;
+    const cue = root.find('sl-cue')!;
+    const text = root.find('sl-cue-text')!;
+    expect(text.textContent).toContain('arrow keys');
+    button.focus();
+    overlay.render(view({ docking: { ...docking, hand: 'show' } }), 'en');
+    expect(text.textContent).toBe('Show your open palm');
+    overlay.render(view({ docking: { ...docking, hand: 'steer' } }), 'en');
+    expect(text.textContent).toBe('Move your palm to steer');
+    expect(activeElement).toBe(button);
+    overlay.render(view({ docking: { ...docking, auto: true } }), 'en');
+    expect(cue.hidden).toBe(true);
+    expect(root.find('auto-land')).toBe(button);
+  });
   it('keeps the landing heading and controls in one deck without a separate status card', () => {
     overlay.render(view(), 'en');
     const deck = root.find('mission-actions')!;

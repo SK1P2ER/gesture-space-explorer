@@ -126,3 +126,65 @@ body.mission-active #gesture-flash { top: auto; bottom: calc(22px + var(--sab));
 @media (max-height: 500px) {
   body:not(.clean-view):has(#info:not([hidden])) #clean-view { visibility: hidden; }
 }
+
+/* A single camera control survives the mission's hidden header and footer. */
+#mission-camera { display: none; }
+body.mission-active:not(.photo-mode) #mission-camera:not([hidden]) {
+  position: fixed;
+  z-index: 16;
+  top: calc(8px + var(--sat));
+  right: calc(8px + var(--sar));
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: #071924f5;
+  color: #dbfaff;
+  border: 1px solid #558796;
+  border-radius: 12px;
+  font-size: 18px;
+  touch-action: manipulation;
+}
+#mission-camera[data-action="off"]::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  background: #86faca;
+  border-radius: 50%;
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  body.sl-travel .sl-flight-route {
+    width: calc(100vw - 72px - var(--sal) - var(--sar));
+    left: calc(8px + var(--sal));
+    transform: none;
+    padding-inline: 6px;
+  }
+}
+@media (min-width: 641px), (orientation: landscape) {
+  body.mission-active[data-mode="docking"]:not(.photo-mode) #mission-camera:not([hidden]) {
+    top: auto;
+    right: auto;
+    bottom: calc(8px + var(--sab));
+    left: calc(8px + var(--sal));
+  }
+}
+
+/* Earth map shares the lower left in landscape. Reserve its own column,
+   including room for the focus rings. In portrait it lives at the top right. */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.mission-active[data-mode="docking"]:not(.guided-active):has(#mission-camera:not([hidden])) .spaceport-navigation {
+    left: calc(64px + var(--sal));
+    width: min(185px, calc(55vw - 80px - var(--sal) - var(--sar)));
+  }
+}
+@media (orientation: portrait) and (max-width: 640px) {
+  body.mission-active[data-mode="docking"]:has(.spaceport-navigation:not([hidden])) #mission-camera:not([hidden]) {
+    top: calc(80px + var(--sat));
+    right: calc(16px + var(--sar));
+  }
+}

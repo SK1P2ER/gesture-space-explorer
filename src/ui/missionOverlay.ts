@@ -1,3 +1,4 @@
+import { missionHand } from './missionHand';
 import { MOON_OBSERVATION_IDS, MOON_OBSERVATION_NAME, type MoonObservationId } from '../app/moonObservations';
 import type { Lang } from '../data/bodies';
 import type { SteerSensitivity } from '../gestures/steer';
@@ -23,7 +24,7 @@ export interface OverlayView {
   /** Where the rocket is going, during Travel. */
   flyingTo: string | null;
   /** Docking: height left (1 at the start, 0 on the pad) and whether auto-land is on. */
-  docking: { altitude: number; auto: boolean; sensitivity: SteerSensitivity; telemetry?:ReturnType<typeof landingTelemetry>; jezeroReturn?: boolean } | null;
+  docking: { altitude: number; auto: boolean; sensitivity: SteerSensitivity; telemetry?:ReturnType<typeof landingTelemetry>; jezeroReturn?: boolean; hand?: 'off' | 'show' | 'steer' } | null;
   /** The horizon view: the sky's numbers, and the way back up. */
   horizon: SkyReport | null;
   /** Exploring a base on foot (the horizon view): its name and world, how many looks so far, and whether a hand drives. */
@@ -34,13 +35,19 @@ export interface OverlayView {
 /** The Explore Landmarks list's state (Jezero): the framed landmark, and whether Back to overview has a pose to return to. */
 export interface ExploreLandmarks { selected: LandmarkId | null; canReturn: boolean; complete: boolean; returnAvailable: boolean }
 
-/** The Explore time group's state (Jezero): the active preset, Restore's original time, Golden Hour available. */
+const LANDING_CUE = {
+  off: { en: 'Use arrow keys or tap Auto-land', my: 'မြားခလုတ်သုံးပါ သို့မဟုတ် အလိုအလျောက် ဆင်းသက်ရန် နှိပ်ပါ', ja: '矢印キーで操作、または自動着陸をタップ' },
+  show: { en: 'Show your open palm', my: 'လက်ဖဝါးကို ဖြန့်ပြပါ', ja: '手のひらをカメラに向ける' },
+  steer: { en: 'Move your palm to steer', my: 'လက်ဖဝါးရွှေ့ပြီး ထိန်းပါ', ja: '手のひらを動かして操作' },
+} as const;
+
 const RETURN_LANDING_TEXT = {
   approach: { en: 'Tanegashima approach', my: 'Tanegashima သို့ ချဉ်းကပ်နေသည်', ja: '種子島へ進入中' },
   descent: { en: 'Final descent', my: 'ဆင်းသက်စင်သို့ နိမ့်ဆင်းနေသည်', ja: '最終降下' },
   touchdown: { en: 'Touchdown', my: 'ဆင်းသက်ပြီး', ja: '着陸完了' },
 } as const;
 
+/** The Explore time group's state (Jezero): the active preset, Restore's original time, Golden Hour available. */
 export interface ExploreTime { preset: TimePreset | null; restore: number | null; golden: boolean }
 
 const PRESET_ICON: Record<TimePreset, string> = { day: '☀️', golden: '🌅', night: '🌙' };
@@ -70,6 +77,7 @@ export class MissionOverlay {
   private telemetry: HTMLElement | null = null;
   private alignment: HTMLElement | null = null;
   private landingHeading: HTMLElement | null = null;
+  private landingCue: { row: HTMLElement; label: HTMLElement } | null = null;
 
   /** The explore view, built once per entry and language and updated in place (focus and the open sky list stay). */
   private explore: { lang: Lang; base: string; body: string; facts: HTMLElement; hint: HTMLElement; live: HTMLElement; looks: number; hintUntil: number; hintKind: LookInput | null; landmarks: boolean; lunarReturn: boolean; passportReturn: boolean } | null = null;
@@ -143,6 +151,7 @@ export class MissionOverlay {
     this.root.setAttribute('aria-live', v.count !== null ? 'assertive' : v.docking !== null ? 'off' : 'polite');
     this.meter = this.altitudeValue = this.autoButton = this.sensitivityButton = null;
     this.telemetry = this.alignment = this.landingHeading = null;
+    this.landingCue = null;
     this.lastAltitude = -1;
     this.lastAuto = this.lastSensitivity = null;
     if (this.root.hidden) return;
@@ -153,7 +162,11 @@ export class MissionOverlay {
       return e;
     };
     if (v.count !== null) {
-      this.root.replaceChildren(el('div', String(v.count), 'count'), el('p', t(v.byHand ? 'countdownByHand' : 'countdownAbort', lang), 'hint'));
+      // Sample the actual countdown. A hand-driven launch may pause on any number.
+      const count = el('div', String(v.count), 'count');
+      count.dataset.seconds = String(v.count);
+      count.dataset.caption = { en: 'Launch in', ja: '発進まで', my: 'ထွက်ခွာရန်' }[lang];
+      this.root.replaceChildren(count, el('p', t(v.byHand ? 'countdownByHand' : 'countdownAbort', lang), 'hint'));
       return;
     }
     if (v.horizon) {
@@ -202,7 +215,11 @@ export class MissionOverlay {
       if(guided)helpContent.append(sens);
       helpContent.append(this.telemetry, el('p', t('dockHint', lang), 'hint'));
       help.append(el('summary', dt('landingHelp', lang), 'landing-help-toggle'), helpContent);
-      deck.append(heading, label, meter, this.alignment, buttons, help);
+      const row = el('p', '', 'sl-cue');
+      const cueText = el('span', '', 'sl-cue-text');
+      row.append(missionHand(), cueText);
+      this.landingCue = { row, label: cueText };
+      deck.append(heading, label, meter, this.alignment, buttons, help, row);
       this.root.replaceChildren(deck);
       this.updateDocking(v.docking, lang);
       return;
@@ -217,6 +234,17 @@ export class MissionOverlay {
 
   private updateDocking(view: OverlayView['docking'], lang: Lang) {
     if (!view || !this.meter || !this.autoButton || !this.sensitivityButton) return;
+    if (this.landingCue) {
+      const { row, label } = this.landingCue;
+      const phase = view.telemetry?.alignment;
+      const hide = view.auto || phase === 'touchdown' || phase === 'missed';
+      if (row.hidden !== hide) row.hidden = hide;
+      const hand = view.hand ?? 'off';
+      if (row.dataset.hand !== hand) {
+        row.dataset.hand = hand;
+        label.textContent = LANDING_CUE[hand][lang];
+      }
+    }
     if (view.jezeroReturn && this.landingHeading) {
       const stage = view.telemetry?.alignment === 'touchdown' ? 'touchdown' : view.altitude > 0.58 ? 'approach' : 'descent';
       if (this.landingHeading.dataset.landingStage !== stage) {
@@ -252,7 +280,7 @@ export class MissionOverlay {
   }
 
   /**
-   * Exploring on foot: a slim edge card with the place ("Jezero Dome · Mars") and a persistent Return to orbit, a
+   * Exploring on foot: a slim edge card with the place ("Jezero Dome · Mars") and a persistent Back to base, a
    * brief look-around hint in the words of the last input (first entry of the session; gone after the first look or
    * after LOOK_HINT_MS), the near-sunset action with what it does said before it is used, and the sky facts folded.
    */
@@ -267,7 +295,7 @@ export class MissionOverlay {
       const bar = mk('div', 'explore-bar');
       const title = mk('h2', 'explore-title'); title.id = 'explore-title';
       title.append(mk('span', 'explore-base', x.base), mk('span', 'explore-body', ` · ${x.body}`));
-      const back = mk('button', 'chip explore-return', `⬆ ${t('returnOrbit', lang)}`);
+      const back = mk('button', 'chip explore-return', `⬆ ${t('backToBase', lang)}`);
       back.type = 'button'; back.id = 'return-orbit'; back.dataset.ui = 'return-orbit';
       back.addEventListener('click', () => this.emit({ type: 'toggleHorizon' }));
       bar.append(title, back);
@@ -415,7 +443,7 @@ export class MissionOverlay {
 
   /**
    * The Landmarks disclosure (Jezero): a toggle (folded on entry), the three landmarks as pressed-state buttons, the
-   * framed one's name and line, and Back to overview (camera only; Return to orbit stays the way out). Esc inside the
+   * framed one's name and line, and Back to overview (camera only; Back to base stays the way out). Esc inside the
    * open list folds it and stays in Explore.
    */
   private buildLandmarks(lang: Lang, mk: <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) => HTMLElementTagNameMap[K]) {

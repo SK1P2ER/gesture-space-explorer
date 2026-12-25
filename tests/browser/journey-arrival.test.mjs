@@ -72,6 +72,44 @@ const rect = (page, sel) => page.evaluate((s) => { const e = document.querySelec
 const overlaps = (a, b) => !!a && !!b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 const phases = (log) => log.map((e) => e.phase).filter((p, i, a) => p !== a[i - 1]);
 
+test('flight board opens a selection, requires confirmation, and credits the destination stamp', async () => {
+  const { page, context, errors } = await open('lang=my');
+  try {
+    await page.goto(url + '/dashboard.html?lang=my');
+    const capture = async name => {
+      if (!SHOTS) return;
+      for (const [size, viewport] of [['desktop', DESK], ['mobile', PHONE]]) {
+        await page.setViewportSize(viewport);
+        await page.waitForTimeout(name === 'debrief' ? 2600 : 650);
+        await page.screenshot({ path: SHOTS + '/' + name + '-' + size + '.png' });
+      }
+      await page.setViewportSize(DESK);
+    };
+    await page.locator('a[href*="SL-226"]').waitFor();
+    await capture('departures');
+    await page.locator('a[href*="SL-226"]').click();
+    const confirm = page.locator('#destination-picker .sl-book');
+    await confirm.waitFor({ timeout: 25000 });
+    assert.equal(await page.locator('.sl-world[data-world="mars"]').getAttribute('aria-pressed'), 'true');
+    await confirm.click();
+    await page.locator('.picker-flight').waitFor();
+    assert.equal(await page.locator('.picker-flight').textContent(), 'SL-226');
+    await capture('ticket');
+    await page.locator('.picker-card[data-screen="confirm"] .picker-confirm').click();
+    await flyAndLand(page);
+    await page.locator('#journey-arrival').waitFor();
+    assert.match(await page.locator('.journey-debrief').textContent(), /SL-226.*✓/);
+    await capture('debrief');
+    await page.locator('#journey-view-passport').click();
+    await page.locator('#passport-panel').waitFor();
+    assert.match(await page.locator('#passport-panel .stamp.latest').innerText(), /Jezero/);
+    await capture('reward');
+    await page.locator('#passport-panel .close').click();
+    await page.waitForFunction(() => document.activeElement?.id === 'journey-view-passport', null, { timeout: 3500 });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test('normal journey: departing → transit → preparing → arrived, each announced once; Arrived only when Jezero is interactive', async () => {
   const { page, context, errors } = await open('lang=en');
   try {
@@ -99,20 +137,12 @@ test('normal journey: departing → transit → preparing → arrived, each anno
     const sizes = await page.evaluate(() => ['#journey-arrival h2', '#journey-arrival .journey-planet', '#journey-arrival .journey-arrived'].map((q) => parseFloat(getComputedStyle(document.querySelector(q)).fontSize)));
     assert.ok(sizes[0] > sizes[1] && sizes[0] > sizes[2], `heading leads ${sizes}`);
     assert.equal(await page.locator('#journey-arrival .journey-arrived').textContent(), '✓ Arrived');
-    assert.equal(await page.locator('#journey-arrival button:visible').count(), 1);
+    assert.equal(await page.locator('#journey-arrival button:visible').count(), 3);
+    assert.equal(await page.locator('#journey-view-passport').isVisible(), true);
     assert.equal(await page.locator('#journey-explore').textContent(), 'Explore Jezero Dome');
     assert.equal(await page.locator('#base-panel .horizon').isVisible(), false, 'Explore already opens the horizon');
-    assert.equal(await page.locator('#base-panel .golden').isVisible(), true, 'the sunset view is a separate action');
-    // …that says it moves the clock (a visible second line, and its description).
-    assert.equal(await page.locator('#base-panel .golden .chip-note').textContent(), 'Changes local time to near sunset');
-    assert.equal(await page.locator('#base-panel .golden .chip-note').isVisible(), true);
-    assert.equal(await page.evaluate(() => document.querySelector('#base-panel .golden').getAttribute('aria-describedby')), 'golden-note');
-    // The base overview stays in the Overview tab (gravity, local time, sunrise/sunset), quieter while the card shows.
-    assert.equal(await page.locator('#base-tab-overview').getAttribute('aria-selected'), 'true');
-    const facts = await page.evaluate(() => { const dl = document.querySelector('#base-panel dl'); return { text: dl.textContent, shown: !!dl.getClientRects().length && !dl.closest('[hidden]'), ariaHidden: !!dl.closest('[aria-hidden="true"],[inert]'), opacity: parseFloat(getComputedStyle(document.querySelector('#base-panel')).opacity) }; });
-    assert.ok(/3\.7 m\/s²/.test(facts.text) && /Local solar time/.test(facts.text) && /Sunrise/.test(facts.text), facts.text);
-    assert.ok(facts.shown && !facts.ariaHidden, 'facts visible and in the accessibility tree');
-    assert.ok(facts.opacity < 1, `panel de-emphasized (opacity ${facts.opacity})`);
+    assert.equal(await page.locator('#base-panel').isVisible(), false);
+    assert.equal(await page.locator('#journey-open-base').textContent(), 'Open base controls');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'journey-explore');
     assert.equal(await page.locator('#journey-status').isVisible(), false);
     // Enter on the focused action opens the existing horizon view; the card and status go.
@@ -126,6 +156,36 @@ test('normal journey: departing → transit → preparing → arrived, each anno
     await page.locator('#base-panel .horizon').waitFor({ state: 'visible' });
     await page.waitForTimeout(300);
     assert.equal(await page.locator('#journey-arrival').isVisible(), false);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('arrival replaces the base panel until explicitly dismissed at tablet width', async () => {
+  const { page, context, errors } = await open('lang=en', { viewport: { width: 718, height: 772 } });
+  try {
+    await launch(page);
+    await flyAndLand(page);
+    await page.locator('#journey-open-base').waitFor();
+    assert.ok(await page.locator('#journey-arrival').evaluate(el => el.scrollWidth <= el.clientWidth),
+      'full-width actions fit without horizontal scrolling');
+    assert.equal(await page.locator('#base-panel').isVisible(), false);
+    await page.locator('#journey-open-base').click();
+    await page.locator('#base-panel').waitFor();
+    assert.equal(await page.locator('#journey-arrival').isVisible(), false);
+    await page.waitForFunction(() => document.activeElement?.id === 'base-tab-overview', null, { timeout: 3000 });
+    assert.equal(await page.locator('#base-panel .golden').isVisible(), true, 'the sunset view is a separate action');
+    // …that says it moves the clock (a visible second line, and its description).
+    assert.equal(await page.locator('#base-panel .golden .chip-note').textContent(), 'Changes local time to near sunset');
+    assert.equal(await page.locator('#base-panel .golden .chip-note').isVisible(), true);
+    assert.equal(await page.evaluate(() => document.querySelector('#base-panel .golden').getAttribute('aria-describedby')), 'golden-note');
+    // The base overview stays in the Overview tab (gravity, local time, sunrise/sunset), after opening the controls.
+    assert.equal(await page.locator('#base-tab-overview').getAttribute('aria-selected'), 'true');
+    const facts = await page.evaluate(() => { const dl = document.querySelector('#base-panel dl'); return { text: dl.textContent, shown: !!dl.getClientRects().length && !dl.closest('[hidden]'), ariaHidden: !!dl.closest('[aria-hidden="true"],[inert]'), opacity: parseFloat(getComputedStyle(document.querySelector('#base-panel')).opacity) }; });
+    assert.ok(/3\.7 m\/s²/.test(facts.text) && /Local solar time/.test(facts.text) && /Sunrise/.test(facts.text), facts.text);
+    assert.ok(facts.shown && !facts.ariaHidden, 'facts visible and in the accessibility tree');
+    assert.equal(facts.opacity, 1);
+    await page.locator('#base-tab-travel').click();
+    assert.equal(await page.locator('#base-tab-travel').getAttribute('aria-selected'), 'true');
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
@@ -151,26 +211,32 @@ test('countdown cancelled: the message goes; no status for another route', async
 test('slow destination (?journeysim=slow): Mars and a readable "Preparing" status stay; exploring waits; then Arrived', async () => {
   const { page, context, errors } = await open('lang=en&journeysim=slow');
   try {
-    await launch(page); await flyAndLand(page);
-    const t0 = Date.now();
-    await page.waitForFunction(() => window.__app.journey.prep.state === 'loading');
-    for (let i = 0; i < 3; i++) {
-      const s = await page.evaluate(() => ({ phase: window.__app.journey.phase, mode: window.__app.modes.mode, base: window.__app.mission.base?.base.id, text: document.querySelector('#journey-status .journey-text').textContent, focus: window.__app.state.focus }));
-      assert.equal(s.phase, 'preparing'); assert.equal(s.mode, 'baseView'); assert.equal(s.base, 'jezero'); assert.equal(s.text, 'Preparing Jezero Dome…');
-      assert.equal(await page.locator('#journey-status .journey-route').textContent(), 'Tanegashima → Jezero Dome');
-      const r = await rect(page, '#journey-status');
-      assert.ok(r && r.top >= 0 && r.bottom <= 800 && r.height >= 20, `status on screen ${JSON.stringify(r)}`);
-      await page.waitForTimeout(700);
+    await launch(page);
+    // Looked at from inside the page, at every frame while it loads: on a slow machine the simulated 4 s are only a few frames.
+    const watched = page.evaluate(async () => {
+      const a = window.__app, frame = () => new Promise(requestAnimationFrame);
+      while (a.journey.prep.state !== 'loading') await frame();
+      const t0 = performance.now(), samples = [];
+      await frame(); await frame(); // drawn
+      while (a.journey.prep.state === 'loading') {
+        const r = document.querySelector('#journey-status').getBoundingClientRect();
+        samples.push({ phase: a.journey.phase, mode: a.modes.mode, base: a.mission.base?.base.id, text: document.querySelector('#journey-status .journey-text').textContent,
+          route: document.querySelector('#journey-status .journey-route').textContent, horizon: a.mission.horizon, card: document.querySelector('#journey-arrival').getClientRects().length,
+          disabled: [...document.querySelectorAll('#base-panel :is(.horizon, .golden)')].map((b) => b.disabled), top: r.top, bottom: r.bottom, height: r.height });
+        // The horizon view (exploring) is held until ready: asked for once, every later frame shows it was refused.
+        if (samples.length === 1) a.bus.emit({ type: 'toggleHorizon' });
+        await frame();
+      }
+      while (a.journey.phase !== 'arrived') await frame();
+      return { samples, took: performance.now() - t0 };
+    });
+    const [{ samples, took }] = await Promise.all([watched, flyAndLand(page)]);
+    assert.ok(samples.length >= 3, `${samples.length} frames seen while loading`);
+    for (const { top, bottom, height, ...s } of samples) {
+      assert.deepEqual(s, { phase: 'preparing', mode: 'baseView', base: 'jezero', text: 'Preparing Jezero Dome…', route: 'Tanegashima → Jezero Dome', horizon: null, card: 0, disabled: [true, true] });
+      assert.ok(top >= 0 && bottom <= 800 && height >= 20, `status on screen ${JSON.stringify({ top, bottom, height })}`);
     }
-    // The horizon view (exploring) is held until ready.
-    await page.evaluate(() => window.__app.bus.emit({ type: 'toggleHorizon' }));
-    await page.waitForTimeout(200);
-    assert.equal(await page.evaluate(() => window.__app.mission.horizon), null);
-    assert.equal(await page.locator('#journey-arrival').isVisible(), false);
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#base-panel :is(.horizon, .golden)')].map((b) => b.disabled)), [true, true]);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/preparing-en-desk.png` });
-    await page.waitForFunction(() => window.__app.journey.phase === 'arrived');
-    assert.ok(Date.now() - t0 >= 3500, `arrived after ${Date.now() - t0} ms (simulated 4 s)`);
+    assert.ok(took >= 3500, `arrived after ${took} ms (simulated 4 s)`);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
@@ -292,6 +358,7 @@ for (const [vpName, viewport] of [['desk', DESK], ['phone', PHONE], ['land', LAN
               const preview = document.querySelector('#preview');
               const toast = document.querySelector('#gesture-flash');
               preview.hidden = false;
+              toast.hidden = false; // its own few seconds may be over by now on a slow machine; its place is what is measured
               preview.classList.toggle('tucked', tucked);
               return { camera: preview.getBoundingClientRect().toJSON(), toast: toast.getBoundingClientRect().toJSON() };
             }, tucked);
@@ -525,6 +592,23 @@ test('Europa → Tanegashima (no journey banner): Earth map clears Landing Help 
   } finally { await context.close(); }
 });
 
+test('landing at Tanegashima while the ground view still loads: the site label is not over the globe, where it could cover Auto-land', async () => {
+  const { page, context, errors } = await open('lang=my&base=conamara', { viewport: { width: 641, height: 501 }, hasTouch: true });
+  try {
+    await page.route(/\/spaceport(2127)?\/.*\.glb/, () => {}); // never answered: the ground view stays loading
+    await page.waitForFunction(() => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === 'conamara');
+    await page.evaluate(() => { window.__app.bus.emit({ type: 'chooseDestination', baseId: 'cape' }); window.__app.bus.emit({ type: 'launch' }); });
+    await page.waitForFunction(() => window.__app.modes.mode === 'travel' && window.__app.mission.trip);
+    await page.evaluate(() => { const t = window.__app.mission.trip; t.elapsed = t.seconds - 0.01; });
+    await page.waitForFunction(() => window.__app.modes.mode === 'docking' && window.__app.localSpaceport.status === 'loading');
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => window.__app.localSpaceport.active), false);
+    assert.equal(await page.locator('#japan-site-marker').isVisible(), false);
+    assert.deepEqual(await landingOutOfReach(page), []);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 /** The landing's Earth map button beside the card's Hand steering button: look, size, text contrast, what it covers. */
 const mapButtonLook = (page) => page.evaluate(() => {
   const map = document.querySelector('.spaceport-navigation:not([hidden]) button'), steering = document.querySelector('#mission-overlay.is-landing .steering');
@@ -532,7 +616,7 @@ const mapButtonLook = (page) => page.evaluate(() => {
   const light = (color) => { const [r, g, b] = color.match(/[\d.]+/g).slice(0, 3).map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
   const { color, backgroundColor } = getComputedStyle(map), [dark, bright] = [light(color), light(backgroundColor)].sort((a, b) => a - b);
   const box = map.getBoundingClientRect();
-  const covers = ['#mission-overlay .mission-actions', '#mission-overlay .landing-help > summary', '#mission-overlay .auto-land', '#mission-overlay .steering', '#mission-hud', '#journey-status', '#hand-control', '#menu'].filter((selector) => {
+  const covers = ['#mission-overlay .mission-actions', '#mission-overlay .landing-help > summary', '#mission-overlay .auto-land', '#mission-overlay .steering', '#mission-hud', '#journey-status', '#hand-control', '#mission-camera', '#menu'].filter((selector) => {
     const r = document.querySelector(selector)?.getBoundingClientRect();
     return r?.width && r.height && r.left < box.right && box.left < r.right && r.top < box.bottom && box.top < r.bottom;
   });
@@ -597,6 +681,8 @@ test('Tanegashima return: opening the phone sheet hides the arrival card until f
     await returnToTanegashima(page);
     const card = page.locator('#journey-arrival'), handle = page.locator('#base-panel .base-sheet-handle');
     const checkFolded = async () => {
+      // The two take their places over a few frames (about 0.15 s) after either appears; then they must stay clear.
+      await page.waitForFunction(() => { const [p, c] = ['#base-panel', '#journey-arrival'].map((s) => document.querySelector(s).getBoundingClientRect()); return c.bottom <= p.top; }, null, { timeout: 3000 });
       const panel = await rect(page, '#base-panel'), close = await rect(page, '#base-panel > .close');
       assert.ok(!overlaps(panel, await rect(page, '#journey-arrival')), 'card clears the folded panel');
       assert.ok(close.top >= panel.top && close.bottom <= panel.bottom, 'close button fits inside the panel');
@@ -648,9 +734,9 @@ test('Tanegashima return after the picker was used: its button does not stick ou
     await page.waitForFunction(() => window.__app.modes.mode === 'baseView' && window.__app.mission.base?.base.id === 'jezero');
     // Every visitor plans a trip with the picker, which then stays loaded. (The other tests fly without it.)
     await page.locator('#plan-tanegashima-return').evaluate((button) => button.click());
-    await page.locator('.picker-card[data-screen="select"]').waitFor({ state: 'visible' });
-    await page.locator('#destination-picker .picker-back').click();
-    await page.locator('.picker-card[data-screen="select"]').waitFor({ state: 'hidden' });
+    await page.locator('.sl-selector').waitFor({ state: 'visible' });
+    await page.locator('#destination-picker .sl-exit').click();
+    await page.locator('.sl-selector').waitFor({ state: 'hidden' });
     await returnToTanegashima(page);
     const choose = page.locator('#picker-open'), card = page.locator('#journey-arrival'), handle = page.locator('#base-panel .base-sheet-handle');
     for (const size of [{ width: 390, height: 664 }, { width: 750, height: 340 }]) {
@@ -707,7 +793,7 @@ test('arrival card after a return trip, sideways in a phone\'s browser: Explore,
 });
 
 test('Tanegashima on the ground, upright in a phone\'s browser: the mission HUD does not hide the panel\'s title', async () => {
-  const { page, context, errors } = await open('lang=my&site=ground&base=tanegashima', { viewport: { width: 390, height: 664 }, hasTouch: true });
+  const { page, context, errors } = await open('lang=my&site=ground&base=tanegashima&flags=spaceport2125', { viewport: { width: 390, height: 664 }, hasTouch: true });
   try {
     await page.waitForFunction(() => document.body.classList.contains('local-spaceport-view') && document.querySelector('#base-title')?.getClientRects().length);
     await page.waitForTimeout(800); // the panel settles
@@ -725,9 +811,9 @@ test('Redmi return: Burmese arrival survives rotation and Travel stays tappable 
   const { page, context, errors } = await open('lang=my&base=jezero&date=2026-12-21T12:30Z', { viewport: portrait, hasTouch: true });
   try {
     await page.locator('#plan-tanegashima-return').evaluate((button) => button.click());
-    await page.locator('.picker-card[data-screen="select"]').waitFor();
-    await page.locator('#destination-picker .picker-back').tap();
-    await page.locator('.picker-card[data-screen="select"]').waitFor({ state: 'hidden' });
+    await page.locator('.sl-selector').waitFor();
+    await page.locator('#destination-picker .sl-exit').tap();
+    await page.locator('.sl-selector').waitFor({ state: 'hidden' });
     await returnToTanegashima(page);
     const handle = page.locator('#base-panel .base-sheet-handle');
     const card = page.locator('#journey-arrival');
@@ -766,7 +852,7 @@ test('Redmi return: Burmese arrival survives rotation and Travel stays tappable 
     assert.ok(recap.bottom > bounds.top && recap.bottom <= bounds.bottom, 'can read the end of the recap');
     await card.evaluate(el => { el.scrollTop = 0; });
     assert.ok(!overlaps(await rect(page, '#journey-arrival'), await rect(page, '#base-panel')));
-    await handle.tap({ timeout: 5000 });
+    await handle.tap();
     await page.waitForTimeout(500);
     await shot('sheet');
     const tabs = await page.locator('#base-panel .base-tab').evaluateAll((buttons) => buttons.map((b) => {
@@ -777,9 +863,9 @@ test('Redmi return: Burmese arrival survives rotation and Travel stays tappable 
     assert.ok(await page.locator('#picker-open').isVisible());
     assert.equal(await card.isVisible(), false);
     assert.ok(!overlaps(await rect(page, '#menu'), await rect(page, '#picker-open')));
-    await page.locator('#base-tab-overview').tap({ timeout: 5000 });
+    await page.locator('#base-tab-overview').tap(); // a covered button still fails: the tap waits, it does not go through
     await page.locator('#base-tab-overview[aria-selected="true"]').waitFor({ timeout: 5000 });
-    await page.locator('#base-tab-travel').tap({ timeout: 5000 });
+    await page.locator('#base-tab-travel').tap();
     await page.locator('#base-tab-travel[aria-selected="true"]').waitFor({ timeout: 5000 });
     await handle.tap();
     await checkCard();

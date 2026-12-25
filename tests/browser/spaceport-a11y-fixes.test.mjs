@@ -182,10 +182,10 @@ test('ground canvas keeps keyboard shortcuts after click-drag and during Tanegas
     await page.keyboard.press('ArrowRight');
     const picker = page.locator('#destination-picker');
     if (await picker.isVisible({ timeout: 2000 }).catch(() => false)) {
-      const firstSelected = await page.locator('#destination-picker .picker-target[data-state="selected"]').getAttribute('data-base');
+      const firstSelected = await page.locator('#destination-picker .sl-world[aria-pressed="true"]').getAttribute('data-world');
       assert.ok(firstSelected, 'ArrowRight must select a destination in the picker');
       await page.keyboard.press('ArrowRight');
-      const secondSelected = await page.locator('#destination-picker .picker-target[data-state="selected"]').getAttribute('data-base');
+      const secondSelected = await page.locator('#destination-picker .sl-world[aria-pressed="true"]').getAttribute('data-world');
       assert.notEqual(secondSelected, firstSelected, 'second ArrowRight must step to the next destination');
       await page.keyboard.press('Escape');
       await picker.waitFor({ state: 'hidden', timeout: 5000 });

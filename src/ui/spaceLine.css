@@ -1,0 +1,320 @@
+@import './terminalPalette.css';
+@import './terminalHeader.css';
+
+/* SPACE LINE experiment. Keep mode visibility, touch targets, scrolling and
+   safe-area placement under the existing HUD and journey layout owners. */
+:root {
+  --sl-key: #102538;
+  --sl-active: #143949;
+  --sl-ink: #041625;
+  --sl-grid: repeating-linear-gradient(90deg, #000 0 8px, transparent 8px 11px);
+}
+.sl-guide, .sl-phases, .sl-cue { display: none; }
+header.hud.top, #info.panel, #timebar, body.mission-active #mission-hud,
+#mission-overlay.is-landing .mission-actions, #mission-overlay.is-flight .flight-card,
+#journey-status:not([data-phase="failed"]) {
+  border: 1px solid var(--sl-line);
+  background: var(--sl-shell);
+  border-radius: var(--sl-edge);
+  box-shadow: 0 8px 24px #0004;
+}
+header.hud.top h1 > .sl-brand:first-child {
+  display: inline-flex;
+  align-items: center;
+  font: italic 900 16px/1 Arial, sans-serif;
+  letter-spacing: .11em;
+  color: white;
+  vertical-align: middle;
+}
+.sl-brand svg { width: 35px; color: var(--sl-cyan); margin-right: 5px; }
+.sl-brand span { color: var(--sl-cyan); margin-left: 3px; }
+.top .title-full, .top .title-short {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+#focus, #info .card-head h2, #gesture .label, #mission-overlay .altitude-value { color: var(--sl-cyan); }
+#focus { letter-spacing: -.025em; }
+#timebar input.speed { accent-color: var(--sl-cyan); }
+#timebar button, #clean-view, #menu, #info .chip, #hand-control, #camera-off,
+#mission-overlay .skip, #mission-overlay.is-landing button.steering, .spaceport-navigation button {
+  border-radius: 6px;
+  background-color: #102538;
+  border-color: #75cddd55;
+  color: #f2fbff;
+}
+#hand-control, #mission-overlay.is-landing button.auto-land:not([aria-pressed="true"]),
+#info button.chip.visit-base {
+  background: var(--sl-cyan);
+  border-color: transparent;
+  color: #041625;
+  border-radius: 6px;
+  font-weight: 700;
+}
+#info .chip:hover, #timebar button:hover, #clean-view:hover, #menu:hover,
+#hand-control:hover, #camera-off:hover, #mission-overlay button.chip:hover, .spaceport-navigation button:hover {
+  background: #ccfbff;
+  color: #031426;
+}
+#info dt, #mission-hud dt, #mission-overlay .altitude-label, #journey-status .journey-route { color: #a6c3d4; }
+#info dd, #mission-hud dd { color: #fff; font-variant-numeric: tabular-nums; }
+#info .card-head { border-bottom: 1px solid var(--sl-line); }
+#info .details dt:has(+ dd .visit-base) { display: none; }
+#info .details dd:has(.visit-base) { grid-column: 1/-1; }
+#info .visit-base { width: 100%; min-height: 40px; }
+#mission-overlay .sl-cue svg { width: 44px; margin-inline-end: 12px; vertical-align: middle; }
+@media (max-height: 660px), (max-width: 800px) {
+  #mission-overlay .sl-cue svg { display: none; }
+}
+#info .details p { margin-top: 10px; }
+#info .close { border-color: var(--sl-line); color: white; }
+#mission-hud .fuel .fill:not(.low), #mission-overlay .altitude .fill { background: var(--sl-cyan); }
+#mission-hud .fuel, #mission-overlay .altitude { mask-image: var(--sl-grid); }
+#mission-overlay .altitude-value { font-weight: 700; }
+#mission-overlay .sl-cue:not([hidden]) {
+  display: block;
+  border-top: 1px solid var(--sl-line);
+  color: var(--sl-cyan);
+  padding-top: 9px;
+  margin: 12px 0 0;
+  font-size: .84rem;
+  line-height: 1.55;
+}
+#mission-overlay .sl-cue[data-hand="off"] { color: #c2d6df; }
+#mission-overlay .sl-cue[data-hand="steer"] { color: #91ffcd; }
+@media (min-width: 1000px) and (min-height: 650px) {
+  body:is([data-mode="solarView"],[data-mode="focus"]):not(.immersive,.guided-mode,.destination-flow)
+    header.hud.top:has(#gesture[hidden]):not(:has(#loading:not([hidden]))) .sl-guide {
+    display: flex;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--sl-line);
+    align-items: center;
+    gap: 14px;
+    max-width: 268px;
+  }
+  .sl-guide svg { flex: none; width: 52px; filter: drop-shadow(0 0 8px #31dafa55); }
+  .sl-guide strong { color: white; font-size: .94rem; }
+  .sl-guide p { color: #aac3d5; margin: 5px 0 0; font-size: .81rem; line-height: 1.6; }
+  .top h1 > .sl-brand:first-child { margin-bottom: 7px; }
+  header.hud.top #hand-control, header.hud.top #camera-off { padding: 7px 10px; font-size: .76rem; }
+  #info.panel { padding: 20px; width: 328px; right: calc(24px + var(--sar)); }
+  #info .card-head h2 { font-size: 1.65rem; margin-bottom: 12px; }
+  #info dl { gap: 10px; }
+  #info dd { text-align: right; }
+  #info .details p { font-size: .94rem; margin: 16px 0; }
+  #info .moons { padding-top: 12px; border-top: 1px solid var(--sl-line); }
+  #info .chip { padding: 7px 10px; }
+  body.mission-active:not(.guided-mode,.clean-view,.photo-mode) .sl-phases {
+    display: flex;
+    position: fixed;
+    top: calc(20px + var(--sat));
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 4;
+    color: #bbcfdd;
+    font-size: .78rem;
+    text-shadow: 0 1px 4px #000;
+    pointer-events: none;
+  }
+  .sl-phases span { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+  .sl-phases span:not(:last-child)::after { content: ""; width: 4vw; margin: 0 12px 0 4px; height: 1px; background: #7fcfda93; }
+  .sl-phases span::before { content: ""; width: 6px; height: 6px; border: 1px solid; border-radius: 50%; }
+  [data-mode="launch"] .sl-phases span:first-child, [data-mode="travel"] .sl-phases span:nth-child(2),
+  [data-mode="docking"] .sl-phases span:last-child { color: var(--sl-cyan); font-weight: bold; }
+  [data-mode="launch"] .sl-phases span:first-child::before, [data-mode="travel"] .sl-phases span:nth-child(2)::before,
+  [data-mode="docking"] .sl-phases span:last-child::before { background: currentColor; box-shadow: 0 0 10px currentColor; }
+
+  body.mission-active:not(.guided-mode) #mission-overlay.is-flight {
+    top: auto;
+    bottom: calc(76px + var(--sab));
+  }
+  body.mission-active:not(.guided-mode) #mission-hud {
+    width: 224px;
+    padding: 18px;
+    font-size: .84rem;
+  }
+  body.mission-active #mission-hud .fuel { height: 5px; }
+  body.mission-active #mission-hud dl { row-gap: 10px; }
+  body.mission-active #mission-hud canvas { width: 132px; border: 1px solid var(--sl-line); border-radius: 50%; }
+  body.mission-active #mission-hud dd { font-weight: 600; }
+  #mission-overlay.is-landing .landing-heading { font-size: 1.1rem; color: white; }
+  #mission-overlay.is-landing .altitude { height: 7px; }
+  #mission-overlay.is-landing .altitude-label { align-items: center; font-size: .9rem; }
+  #mission-overlay.is-landing .altitude-value { font-size: 1.3rem; }
+  #mission-overlay.is-landing .landing-alignment { font-size: .9rem; margin: 14px 0; }
+}
+@media (max-width: 700px), (max-height: 500px) {
+  header.hud.top h1 > .sl-brand:first-child { font-size: 13px; }
+  .sl-brand svg { width: 26px; }
+  #info.panel { border-radius: 15px 15px 0 0; }
+  #mission-overlay .sl-cue:not([hidden]) { margin-top: 6px; padding-top: 5px; font-size: .74rem; }
+}
+@media (max-height: 500px), (max-width: 360px) {
+  #mission-overlay .sl-cue[data-hand] { display: none; }
+}
+#mission-overlay .sl-cue[data-hand="off"] svg { display: none; }
+/* Planet labels are decorative. Keep them behind the camera controls. */
+body:is([data-mode="solarView"],[data-mode="focus"]) header.hud.top { z-index: 3; }
+
+/* Wide flight deck follows the team display. Keep the original placements
+   when the Earth map or guided missions need their own controls. */
+@media (min-width: 1180px) and (min-height: 680px) {
+  body.mission-active:not(.guided-mode):not(:has(.spaceport-navigation:not([hidden]))) #mission-hud {
+    left: auto;
+    right: calc(24px + var(--sar));
+    top: calc(116px + var(--sat));
+  }
+  body.mission-active:not(.guided-mode):not(:has(.spaceport-navigation:not([hidden]))) #mission-overlay.is-landing {
+    top: 0;
+  }
+  body.mission-active:not(.guided-mode):not(:has(.spaceport-navigation:not([hidden]))) #mission-overlay.is-landing .mission-actions {
+    top: calc(116px + var(--sat));
+    left: calc(24px + var(--sal));
+    right: auto;
+    max-height: calc(100dvh - 140px - var(--sat) - var(--sab));
+  }
+  body.mission-active:not(.guided-mode):not(:has(.spaceport-navigation:not([hidden]))) #mission-overlay.is-flight {
+    left: calc(24px + var(--sal));
+    top: calc(116px + var(--sat));
+    bottom: auto;
+    max-width: 320px;
+    transform: none;
+  }
+}
+
+/* Shared surfaces. The sheet owners still control their own anchors, scrolling,
+   hit areas, visibility and focus traps, including on short landscape screens. */
+#base-panel.panel, #mission-overlay.explore, #destination-picker .picker-sheet,
+#destination-picker .picker-card, #destination-picker[data-dock="true"] .picker-card,
+body #journey-arrival, body footer.hud.bottom #footer-menu,
+#passport-panel.panel, #weight-panel.panel, #build-panel.panel,
+#mission-hud.panel, .postcard-dialog, .mission-resume, #photo-toast.toast {
+  background: var(--sl-shell);
+  border-color: var(--sl-line);
+  border-radius: var(--sl-edge);
+  box-shadow: 0 12px 36px #0006;
+  scrollbar-color: #43788b #061221;
+}
+#base-panel .base-heading h2, #mission-overlay.explore .explore-title,
+#passport-panel .head h2, #weight-panel h2, #build-panel h2,
+#destination-picker :is(.picker-name, .picker-info-name, .picker-route-planet),
+#footer-menu .settings-head h2, #footer-menu .settings-label { color: var(--sl-cyan); }
+#base-panel .base-heading .kind, #base-panel dt, #mission-overlay.explore .explore-hint,
+#mission-hud dt, #destination-picker .picker-hint { color: #aec7d7; }
+#base-panel dd, #mission-hud dd { font-variant-numeric: tabular-nums; }
+#base-panel .base-heading h2:lang(my), #journey-arrival h2:lang(my),
+#mission-overlay.explore .explore-title:lang(my) { line-height: 1.5; letter-spacing: normal; }
+#base-panel .base-tabs, #footer-menu .settings-memories {
+  border-color: var(--sl-line);
+}
+#base-panel .base-tabs { background: #040d19; border-radius: 8px; }
+#base-panel .base-tab[aria-selected="true"], #base-panel .destinations .chip[aria-pressed="true"],
+#mission-overlay.explore :is(.explore-preset,.explore-landmark)[aria-pressed="true"],
+body footer.hud.bottom #footer-menu .settings-options button[aria-pressed="true"] {
+  background: var(--sl-active);
+  color: var(--sl-cyan);
+  border-color: var(--sl-cyan);
+  box-shadow: inset 3px 0 var(--sl-cyan);
+}
+#base-panel .spaceport-entry button, #base-panel .destinations .chip,
+#base-panel .base-view-actions button, #jezero-practice button,
+#destination-picker[data-dock="true"] .picker-plan, #destination-picker :is(.picker-back,.picker-all,.picker-details),
+#mission-overlay.explore :is(.landmarks-toggle,.explore-preset,.explore-landmark,.restore-time),
+#passport-panel .chip, #journey-arrival .chip, #weight-panel button,
+body footer.hud.bottom #footer-menu .settings-options > :is(button,a),
+body footer.hud.bottom #settings-close {
+  border-color: var(--sl-line);
+  border-radius: 6px;
+  background-color: var(--sl-key);
+  color: #eaf7ff;
+}
+#base-panel .base-travel .launch:not(:disabled), #base-panel .spaceport-entry #explore-spaceport:not(:disabled),
+#journey-arrival .journey-explore, #mission-overlay.explore .explore-return,
+#mission-overlay.explore .moon-explore-return, .postcard-dialog .postcard-download,
+#base-panel #plan-jezero-journey, #base-panel #plan-tanegashima-return {
+  border-color: transparent;
+  color: var(--sl-ink);
+  background: var(--sl-cyan);
+  border-radius: 6px;
+  font-weight: 700;
+  box-shadow: none;
+}
+#base-panel .base-travel .launch:hover:not(:disabled), #base-panel .spaceport-entry #explore-spaceport:hover:not(:disabled),
+#journey-arrival .journey-explore:hover, #mission-overlay.explore .explore-return:hover,
+#base-panel :is(#plan-jezero-journey,#plan-tanegashima-return):hover { background: #c4fdff; }
+#base-panel .base-tab, #base-panel .base-travel .launch, #destination-picker .picker-confirm,
+#mission-overlay.explore .explore-return { border-radius: 6px; }
+body footer.hud.bottom #footer-menu .settings-options > :is(button,a):is(:hover,:focus-visible),
+#base-panel .destinations .chip:hover, #base-panel .spaceport-entry button:hover,
+#mission-overlay.explore .explore-preset:hover, #journey-arrival .chip:hover {
+  background-color: #17425a;
+  border-color: var(--sl-cyan);
+  color: white;
+}
+#base-panel :focus-visible, #footer-menu :focus-visible, #destination-picker :focus-visible {
+  outline-color: var(--sl-cyan);
+}
+#destination-picker .picker-dock-surface { border-color: var(--sl-line); border-radius: var(--sl-edge); }
+#destination-picker .picker-sheet-head, #passport-panel .head { background-color: #081827; }
+#destination-picker .picker-card[data-screen="select"] .picker-confirm:enabled {
+  --charge-base: var(--sl-cyan);
+  --charge-fill: #eaffff;
+  color: var(--sl-ink);
+}
+#destination-picker .picker-card[data-screen="confirm"] .picker-confirm:enabled {
+  --charge-base: #0c4662;
+  --charge-fill: #006a76;
+  box-shadow: inset 0 0 0 1px var(--sl-cyan);
+}
+#destination-picker .picker-target[data-state="selected"] {
+  color: white;
+  border-color: var(--sl-cyan);
+  background-color: var(--sl-active);
+}
+#mission-hud .fuel .fill:not(.low) { background-color: var(--sl-cyan); }
+#journey-arrival .journey-arrived { color: #94fbd4; }
+#weight-panel input { border-color: var(--sl-line); background-color: #040d19; color: white; }
+@media (max-width: 700px) {
+  #base-panel.panel, #destination-picker .picker-sheet { border-radius: 16px 16px 0 0; }
+}
+
+/* Local map markers must never sit on top of an open drawer or a stamp. */
+body.menu-open :is(.japan-site-marker,.mission-resume),
+body:has(:is(#passport-panel,#weight-panel):not([hidden])) :is(.japan-site-marker,.mission-resume) {
+  visibility: hidden;
+}
+@media (max-width: 640px) {
+  body.menu-open #base-panel,
+  body:has(:is(#passport-panel,#weight-panel):not([hidden])) #base-panel {
+    visibility: hidden;
+  }
+}
+#passport-panel.panel, #weight-panel.panel, body footer.hud.bottom #footer-menu {
+  background-color: #050d19;
+}
+#passport-panel .stamp.latest {
+  background: #10313c;
+  border-color: var(--sl-cyan);
+}
+#passport-panel .stamp .stamp-latest {
+  background: var(--sl-cyan);
+  color: var(--sl-ink);
+  border-radius: 4px;
+}
+#passport-panel .stamp .when, #weight-panel .worlds li.current { color: var(--sl-cyan); }
+#destination-picker[data-dock] .picker-card[data-screen] {
+  background: var(--sl-shell);
+  border-color: var(--sl-line);
+  border-radius: var(--sl-edge);
+}
+#destination-picker .picker-card[data-screen] .picker-confirm { border-radius: 6px; }
+#destination-picker:lang(my) .picker-card[data-phone][data-screen="confirm"] .picker-route-leg {
+  line-height: 1.65;
+}
+
+/* Fit three lines of Burmese route text alongside the boarding pass and controls. */
+#destination-picker[data-dock="false"]:lang(my) .picker-card[data-phone="landscape"][data-screen="confirm"] .picker-route-leg {
+  line-height: 22px;
+}
+#destination-picker[data-dock="false"]:lang(my) .picker-card[data-phone="landscape"][data-screen="confirm"] .picker-route-base {
+  font-size: .9rem;
+}

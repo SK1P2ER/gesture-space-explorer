@@ -34,12 +34,13 @@ export interface Picker {
  * nothing here can meet a binding before its declaration.
  */
 export interface PickerFlowHost {
+  readonly mobileDevice?: boolean;
   /** ?flags=planetarium: the picker is a dock beside the globe, with inspect and the journey plan. */
   planetarium: boolean;
   /** The picker and the flow exist at all (the flags, or the Tanegashima ground link). */
   pickerEnabled: boolean;
   guided: GuidedMission | null;
-  state: Pick<AppState, 'menuOpen' | 'passportOpen' | 'weightOpen' | 'lang'>;
+  state: Pick<AppState, 'menuOpen' | 'passportOpen' | 'weightOpen' | 'lang'> & Partial<Pick<AppState, 'passport'>>;
   modes: Pick<ModeMachine, 'mode'>;
   mission: Pick<
     Mission,
@@ -349,6 +350,11 @@ export class PickerFlowController {
   choose(baseId: string) {
     if (!this.owns() || this.inputBlocked()) return;
     const flow = this._flow;
+    const atlas = this._picker?.view.atlas;
+    if (atlas && !atlas.root.hidden) {
+      atlas.preview = baseId.startsWith('@atlas-') ? baseId : null;
+      if (atlas.preview) return;
+    }
     if (this.guidedStep()) this.h.guided!.chooseDestination(baseId);
     else if (baseId === '@journey') {
       if (!this._journeyOpen) this.togglePlan();
@@ -377,6 +383,7 @@ export class PickerFlowController {
       return;
     }
     if (flow!.screen === 'select') {
+      if (this._picker?.view.atlas?.preview) return;
       if (this.h.planetarium && !this._journeyOpen) return;
       const id = flow!.confirmRequest();
       if (!id) return;
@@ -738,12 +745,22 @@ export class PickerFlowController {
   /** One detection while the picker owns input: 👆 focus and selection, 👍 confirmation (Guided confirms itself). */
   observe(input: PickerInput): PickerAction {
     const picker = this._picker!;
-    return picker.logic.observe(input, picker.view.currentTargets, this.h.viewport(), {
+    const action = picker.logic.observe(input, picker.view.currentTargets, this.h.viewport(), {
       active: true,
-      selected: this.selected(),
+      selected: picker.view.atlas?.preview ?? this.selected(),
+      boarding: picker.view.usesAtlas && !this.h.planetarium && !this.guidedStep() && this._flow?.screen === 'confirm',
+      mobile: this.h.mobileDevice === true,
+      atlas: picker.view.atlas?.root.hidden === false,
+      terminal: this.guidedStep() || this.h.planetarium ? undefined : this._flow?.screen === 'confirm' ? 'confirm' : 'select',
       confirmByGesture:
-        !this.guidedStep() && (!this.h.planetarium || this._journeyOpen || this._flow?.screen === 'confirm'),
+        !picker.view.atlas?.preview && !this.guidedStep() && (!this.h.planetarium || this._journeyOpen || this._flow?.screen === 'confirm'),
     });
+    const atlas = picker.view.atlas;
+    if (atlas && !this.h.planetarium && !this.guidedStep()) {
+      if (action.cancel) atlas.gestureCue('back');
+      if (action.confirm) atlas.gestureCue(atlas.root.hidden ? 'launch' : 'lock');
+    }
+    return action;
   }
 
   /**
@@ -802,14 +819,19 @@ export class PickerFlowController {
       inspecting: this._inspecting,
       journeyOpen: this._journeyOpen,
       handControl: f.handControl,
+      mobileDevice: this.h.mobileDevice,
       lang: state.lang,
       marker: f.marker,
       currentBase: mission.base?.base.id ?? null,
+      passport: state.passport,
       selected: this.selected(),
       hover: picker.logic.hover,
+      scanned: picker.logic.scanned,
       focusProgress: picker.logic.focusProgress,
       confirmProgress: this.guidedStep() ? guided!.holdProgress : picker.logic.confirmProgress,
-      waitingRelease: this.guidedStep() ? guided!.holdWaitingRelease : picker.logic.waitingRelease,
+      waitingRelease: this.guidedStep() ? guided!.holdWaitingRelease :
+        picker.view.usesAtlas && !this.h.planetarium && flow?.screen === 'confirm'
+          ? !!f.handControl && picker.logic.boarding.waiting : picker.logic.waitingRelease,
       // Guided's own button words (guidedMission.ts), or Launch's (screen 3; screen 2's Confirm words are the view's).
       confirmLabel: this.guidedStep()
         ? { en: '👍 Confirm', ja: '👍 確認', my: '👍 အတည်ပြုရန်' }[state.lang]
