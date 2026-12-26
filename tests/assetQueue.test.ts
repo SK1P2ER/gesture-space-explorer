@@ -42,6 +42,55 @@ describe('retries', () => {
     expect(text((await loading).data)).toBe('whole'); expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  /** The first `size` bytes of "0123456789", then a reset. */
+  const cut = (size: number, headers: Record<string, string> = { etag: '"v1"' }) => {
+    let sent = false;
+    return new Response(new ReadableStream<Uint8Array>({
+      pull(c) { if (sent) c.error(new TypeError('network error')); else { sent = true; c.enqueue(new TextEncoder().encode('0123456789'.slice(0, size))); } },
+    }, { highWaterMark: 0 }), { headers: { 'content-length': '10', ...headers } });
+  };
+  const rest = (from: number, body = '0123456789'.slice(from)) => new Response(body, { status: 206, headers: { etag: '"v1"', 'content-range': `bytes ${from}-9/10`, 'content-length': String(body.length) } });
+
+  it('goes on where a broken file stopped, still within three tries', async () => {
+    const seen: number[] = [], fetch = vi.fn().mockResolvedValueOnce(cut(4)).mockResolvedValueOnce(new Response('', { status: 503 })).mockResolvedValueOnce(rest(4));
+    const loading = new AssetQueue({ fetch }).load('a', { onProgress: (p) => seen.push(p) });
+    await vi.runAllTimersAsync();
+    expect(text((await loading).data)).toBe('0123456789'); expect(fetch).toHaveBeenCalledTimes(3); expect(seen).toEqual([.4, 1, 1]);
+    expect(fetch.mock.calls[0][1].headers).toBeUndefined();
+    expect(fetch.mock.calls[2][1].headers).toEqual({ Range: 'bytes=4-', 'If-Range': '"v1"' });
+  });
+  it.each([
+    ['the server sends the whole file', () => new Response('whole')],
+    ['the file has no ETag', () => new Response('whole'), {}],
+  ] as const)('starts again when %s', async (_, answer, headers?: Record<string, string>) => {
+    const fetch = vi.fn().mockResolvedValueOnce(headers ? cut(4, headers) : cut(4)).mockResolvedValueOnce(answer()), loading = new AssetQueue({ fetch }).load('a');
+    await vi.runAllTimersAsync();
+    expect(text((await loading).data)).toBe('whole');
+    if (headers) expect(fetch.mock.calls[1][1].headers).toBeUndefined();
+  });
+  it('goes on after a compressed start: a range is counted in, and sent as, plain bytes', async () => {
+    const start = cut(4, { etag: 'W/"v1"', 'content-encoding': 'br', 'content-length': '7' });
+    const fetch = vi.fn().mockResolvedValueOnce(start).mockResolvedValueOnce(rest(4)), loading = new AssetQueue({ fetch }).load('a');
+    await vi.runAllTimersAsync();
+    expect(text((await loading).data)).toBe('0123456789');
+    expect(fetch.mock.calls[1][1].headers).toEqual({ Range: 'bytes=4-', 'If-Range': '"v1"' });
+  });
+  it.each([
+    ['a compressed part', () => new Response('zip', { status: 206, headers: { 'content-range': 'bytes 4-9/10', 'content-encoding': 'br' } })],
+    ['another part', () => rest(2)],
+    ['a refusal of the range', () => new Response('', { status: 416 })],
+  ])('drops what it has when the server answers with %s', async (_, answer) => {
+    const fetch = vi.fn().mockResolvedValueOnce(cut(4)).mockResolvedValueOnce(answer()).mockResolvedValueOnce(new Response('whole')), loading = new AssetQueue({ fetch }).load('a');
+    await vi.runAllTimersAsync();
+    expect(text((await loading).data)).toBe('whole'); expect(fetch.mock.calls[2][1].headers).toBeUndefined();
+  });
+  it('does not take a file that ends too early for a whole one', async () => {
+    const short = new Response('0123', { headers: { etag: '"v1"', 'content-length': '10' } });
+    const fetch = vi.fn().mockResolvedValueOnce(short).mockResolvedValueOnce(rest(4)), loading = new AssetQueue({ fetch }).load('a');
+    await vi.runAllTimersAsync();
+    expect(text((await loading).data)).toBe('0123456789');
+  });
+
   it.each([408, 429, 500, 502, 503, 504])('tries HTTP %i three times, then gives up with its status', async (status) => {
     const fetch = vi.fn(async () => new Response('', { status }));
     const loading = new AssetQueue({ fetch }).load('a').catch((e: unknown) => e);

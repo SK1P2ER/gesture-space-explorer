@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { fetchDecoder, loadAsset } from '../../net/assetQueue';
+import { type AssetOptions, fetchDecoder, loadAsset } from '../../net/assetQueue';
 
 /** One entry of the city's material table (manifest.json). */
 export interface CitySurface { color: number[]; rough: number; metal: number; strength: number; emit: number[]; alpha: number }
@@ -16,7 +16,7 @@ export function createSource(signal?: AbortSignal) {
   decoder.catch(() => {}); // reported by the files that need it
   const draco = new DRACOLoader().setDecoderPath(path).setWorkerLimit(Math.min(4, navigator.hardwareConcurrency || 2));
   const gltf = new GLTFLoader().setDRACOLoader(draco);
-  const bytes = async (name: string) => (await loadAsset(BASE + name, { signal, priority: 1 })).data;
+  const bytes = async (name: string, options?: AssetOptions) => (await loadAsset(BASE + name, { signal, priority: 1, ...options })).data;
   return {
     bytes,
     json: async <T>(name: string) => JSON.parse(new TextDecoder().decode(await bytes(name))) as T,

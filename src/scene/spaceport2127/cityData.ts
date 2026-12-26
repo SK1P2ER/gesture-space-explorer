@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { within } from '../../net/sharedLoad';
 import { createSource, isClear, merge, meshesOf, type SourceMesh, type Surfaces } from './assets';
 import type { RampStop } from './materials';
 import { CITY_MATRIX } from './place';
@@ -14,6 +15,9 @@ export const TIERS: Record<Tier, { plants: readonly [number, number, number]; ke
   // `least` (radius by distance, about 3 pixels) is left out.
   low: { plants: [0, 70, 1000], keep: .4, lod: {}, base: 2, shadow: 0, crowd: false, phone: true, least: .004 },
 };
+
+/** How long the city waits for its crowd; the whole city has 40 s (main.ts). */
+const CROWD_MS = 28_000;
 
 interface PlantKind { count: number; offset: number; boulder?: boolean }
 export interface Actor {
@@ -110,10 +114,15 @@ export async function loadCity(tier: Tier, signal?: AbortSignal): Promise<CityDa
       return { list, tracks: new Float32Array(track), groups };
     };
 
-    const skin = async (file: SkinFile): Promise<Skin> => {
-      const [mesh, index, rotation, position] = await Promise.all([file.mesh, file.index, file.rotation, file.position].map(source.bytes));
+    // 19 MB of walkers and wakes: they come last, and a city without them is better than none.
+    const skin = async (file: SkinFile): Promise<Skin | null> => within(CROWD_MS, signal, async (end) => {
+      const [mesh, index, rotation, position] = await Promise.all([file.mesh, file.index, file.rotation, file.position].map((name) => source.bytes(name, { signal: end, priority: .5 })));
       return unpackSkin(file, new Float32Array(mesh), new Uint32Array(index), new Uint16Array(rotation), new Float32Array(position));
-    };
+    }).catch((error) => {
+      signal?.throwIfAborted();
+      console.warn(`The city opens without ${file.mesh}`, error);
+      return null;
+    });
 
     const [sky, sea, modules, plantData, actorData, people, wakes] = await Promise.all([
       source.hdr('sky.hdr').then((file) => prepareSky(file as Parameters<typeof prepareSky>[0])),

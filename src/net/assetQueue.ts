@@ -2,6 +2,7 @@ export class AssetError extends Error {
   constructor(readonly url: string, readonly status: number, readonly retryAfterMs = 0) { super(`HTTP ${status} for ${url}`); }
 }
 export interface Asset { data: ArrayBuffer; type: string }
+interface Started { parts: Uint8Array[]; size: number; total: number; tag: string; type: string }
 export interface AssetOptions {
   /** Aborted when the view that needs the file is left: an open request ends, a waiting one never starts. */
   signal?: AbortSignal;
@@ -20,8 +21,8 @@ const transient = (error: unknown) => !(error instanceof AssetError) || error.st
 
 /**
  * Downloads the app's large files a few at a time. On some networks the connection to the host is reset while many
- * files share it, and all of them break at once. Each file is then tried again on its own, later each time and never
- * at the same moment as the others, so that a weak connection is not flooded with everything it has just dropped.
+ * files share it, and all of them break at once. Each file is then tried again on its own, from where it stopped, later each
+ * time and not at the same moment as the others, so that a weak connection is not flooded with everything it has just dropped.
  */
 export class AssetQueue {
   private open = 0;
@@ -32,10 +33,11 @@ export class AssetQueue {
   }
 
   async load(url: string, options: AssetOptions = {}): Promise<Asset> {
+    const file: Started = { parts: [], size: 0, total: 0, tag: '', type: '' };
     for (let attempt = 1; ; attempt++) {
       await this.enter(options);
       let failure: unknown;
-      try { return await this.request(url, options); } catch (error) { failure = error; } finally { this.leave(); }
+      try { return await this.request(url, options, file); } catch (error) { failure = error; } finally { this.leave(); }
       options.signal?.throwIfAborted();
       if (attempt >= this.o.attempts || !transient(failure)) throw failure;
       const backoff = this.o.baseMs * 2 ** (attempt - 1) * (.5 + this.o.random() / 2);
@@ -57,33 +59,45 @@ export class AssetQueue {
   /** Hands the place to the next file, or frees it. */
   private leave() { const next = this.waiting.shift(); if (next) next.go(); else this.open--; }
 
-  private async request(url: string, { signal, onProgress }: AssetOptions): Promise<Asset> {
+  /** One try. What arrives is kept in `file`, so that the next try can go on from there. */
+  private async request(url: string, { signal, onProgress }: AssetOptions, file: Started): Promise<Asset> {
     const own = new AbortController(), quit = () => own.abort(signal!.reason);
     signal?.addEventListener('abort', quit, { once: true });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const alive = () => { clearTimeout(timer); timer = setTimeout(() => own.abort(new Error(`No data for ${this.o.stallMs} ms: ${url}`)), this.o.stallMs); };
     try {
       alive();
-      const answer = await this.o.fetch(url, { signal: own.signal });
-      if (!answer.ok) {
+      // The server goes on only if the file is still the same one; otherwise it sends all of it.
+      const from = file.tag ? file.size : 0;
+      const answer = await this.o.fetch(url, { signal: own.signal, ...(from && { headers: { Range: `bytes=${from}-`, 'If-Range': file.tag } }) });
+      const header = (name: string) => answer.headers.get(name) ?? '', plain = !header('content-encoding');
+      const resumed = answer.status === 206 && plain && from > 0 && header('content-range').startsWith(`bytes ${from}-`);
+      // An answer such as 503 says nothing about the file: what came before it still counts.
+      if (!resumed && (answer.ok || answer.status === 416)) { file.parts = []; file.size = 0; file.tag = ''; }
+      if (!answer.ok || (answer.status === 206 && !resumed)) {
         void answer.body?.cancel().catch(() => {});
-        throw new AssetError(url, answer.status, (Number(answer.headers.get('retry-after')) || 0) * 1000);
+        if (from && (answer.ok || answer.status === 416)) throw new Error(`The rest of ${url} did not come`);
+        throw new AssetError(url, answer.status, (Number(header('retry-after')) || 0) * 1000);
       }
-      const total = Number(answer.headers.get('content-length')) || 0, parts: Uint8Array[] = [];
-      let size = 0;
+      if (!resumed) {
+        // A compressed answer has a weak tag; the plain bytes that a range is made of carry the same one, strong.
+        file.tag = header('etag').replace(/^W\//, ''); file.type = header('content-type');
+        file.total = plain ? Number(header('content-length')) || 0 : 0;
+      }
       const reader = answer.body?.getReader();
       while (reader) {
         alive();
         const { done, value } = await reader.read();
         if (done) break;
-        parts.push(value); size += value.length;
-        if (total) onProgress?.(Math.min(1, size / total));
+        file.parts.push(value); file.size += value.length;
+        if (file.total) onProgress?.(Math.min(1, file.size / file.total));
       }
+      if (file.size < file.total) throw new Error(`${url} ended after ${file.size} of ${file.total} bytes`);
       onProgress?.(1);
-      const data = new Uint8Array(size);
+      const data = new Uint8Array(file.size);
       let at = 0;
-      for (const part of parts) { data.set(part, at); at += part.length; }
-      return { data: data.buffer, type: answer.headers.get('content-type') ?? '' };
+      for (const part of file.parts) { data.set(part, at); at += part.length; }
+      return { data: data.buffer, type: file.type };
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', quit); }
   }
 }

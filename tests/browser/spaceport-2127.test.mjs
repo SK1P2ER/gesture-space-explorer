@@ -27,10 +27,10 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
-async function open(address, { block = null, answer = (route) => route.abort(), ground = true } = {}) {
-  const context = await browser.newContext({ viewport: PHONE, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+async function open(address, { block = null, answer = (route) => route.abort(), ground = true, desktop = false } = {}) {
+  const context = await browser.newContext(desktop ? { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' } : { viewport: PHONE, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+  if (!desktop) await context.addInitScript(() => localStorage.setItem('gse.quality', 'low'));
   await context.addInitScript(() => {
-    localStorage.setItem('gse.quality', 'low');
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('test: no camera', 'NotAllowedError'); };
     window.__contexts = [];
     const get = HTMLCanvasElement.prototype.getContext;
@@ -147,6 +147,16 @@ test('a connection that resets every file once still brings the city, at most th
     assert.ok(tries.size > 10, `${tries.size} files`);
     assert.ok([...tries.values()].every((n) => n === 2), JSON.stringify([...tries]));
     assert.ok(most <= 3, `${most} at once`);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('a city whose walkers and wakes do not arrive opens without them', async (t) => {
+  if (!CARD) return t.skip('needs a graphics card');
+  const { context, page, errors, requests } = await open(CITY_LINK, { block: /\/(people|wakes)_[^/]*\.bin$/, desktop: true });
+  try {
+    assert.equal(await designed(page), true);
+    assert.ok(requests.some((r) => /people_/.test(r)), 'the walkers were asked for');
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
