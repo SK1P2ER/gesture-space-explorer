@@ -46,7 +46,7 @@ export class TrackingSession {
   readonly id = ++nextSessionId;
   readonly ready: Promise<void>;
   private readonly controller = new AbortController();
-  private readonly startupTimer: ReturnType<typeof setTimeout>;
+  private startupTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   private camera: CameraHandle | null = null;
   private tracker: HandTracker | null = null;
@@ -66,11 +66,17 @@ export class TrackingSession {
     cameraEvents.emit({ type: 'session-created', sessionId: this.id });
     deps.state.status = { kind: 'loading', progress: 0 };
     // startCamera releases a late stream if the permission request outlives this session.
-    this.startupTimer = setTimeout(() => this.dispose(this.camera ? 'err.tracker' : 'err.camera-timeout'), STARTUP_TIMEOUT_MS);
+    this.waitForStart();
     window.addEventListener('pagehide', this.onPageHide);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     this.onVisibilityChange(); // a page opened in the background fires nothing until it shows, and must not ask for the camera before then
     this.ready = this.initialize();
+  }
+
+  /** From here the start may take 20 s. With the camera on, every part of the download that arrives begins them anew. */
+  private waitForStart() {
+    clearTimeout(this.startupTimer);
+    this.startupTimer = setTimeout(() => this.dispose(this.camera ? 'err.tracker' : 'err.camera-timeout'), STARTUP_TIMEOUT_MS);
   }
 
   get cancelled() {
@@ -120,7 +126,9 @@ export class TrackingSession {
     const trackerPromise = loadCode(() => import('../tracking/handTracker')).then(async ({ createHandTracker }) => {
       if (!this.current()) return null;
       const tracker = await createHandTracker(config.tracking, (p) => {
-        if (this.current() && deps.state.status.kind === 'loading') deps.state.status = { kind: 'loading', progress: p };
+        if (!this.current() || deps.state.status.kind !== 'loading') return;
+        deps.state.status = { kind: 'loading', progress: p };
+        if (this.camera) this.waitForStart();
       }, controller.signal);
       if (!this.current()) {
         tracker.dispose();
@@ -144,6 +152,7 @@ export class TrackingSession {
         return;
       }
       this.camera = camera;
+      if (!this.tracker) this.waitForStart();
     } catch (e) {
       if (this.current()) this.dispose(`err.${cameraErrorCode(e)}`);
       return;

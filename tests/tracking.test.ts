@@ -184,6 +184,38 @@ describe('tracking session lifecycle and cancellation', () => {
     }
   });
 
+  it('waits for a slow download as long as it moves, then gives up 20 s after it stops', async () => {
+    let progress!: (fraction: number) => void;
+    create.mockImplementationOnce((_, onProgress) => { progress = onProgress; return new Promise(() => {}); });
+    vi.useFakeTimers();
+    try {
+      start();
+      for (let i = 1; i <= 4; i++) { await vi.advanceTimersByTimeAsync(15_000); progress(i / 5); }
+      expect(deps.state.status).toEqual({ kind: 'loading', progress: .8 });
+      await vi.advanceTimersByTimeAsync(19_999); expect(deps.state.status.kind).toBe('loading');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(deps.state.status).toEqual({ kind: 'keyboard', reason: 'err.tracker' });
+      expectCameraReleased();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not wait longer for the camera because the download moves', async () => {
+    let progress!: (fraction: number) => void;
+    getUserMedia.mockReturnValueOnce(new Promise(() => {}));
+    create.mockImplementationOnce((_, onProgress) => { progress = onProgress; return new Promise(() => {}); });
+    vi.useFakeTimers();
+    try {
+      start();
+      await vi.advanceTimersByTimeAsync(15_000); progress(.5);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(deps.state.status).toEqual({ kind: 'keyboard', reason: 'err.camera-timeout' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('releases a running preview when the detector never finishes starting', async () => {
     const pending = deferred<HandTracker>();
     create.mockReturnValueOnce(pending.promise);

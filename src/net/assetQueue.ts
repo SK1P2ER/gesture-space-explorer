@@ -8,6 +8,7 @@ export interface AssetOptions {
   signal?: AbortSignal;
   /** Higher goes first: 2 the rocket and the hand model, 1 the port on the screen, 0 (the default) the planets behind it. */
   priority?: number;
+  /** Called for every part that arrives; 0 while the size is unknown. */
   onProgress?: (fraction: number) => void;
 }
 interface QueueOptions {
@@ -97,7 +98,7 @@ export class AssetQueue {
         const { done, value } = await reader.read();
         if (done) break;
         file.parts.push(value); file.size += value.length;
-        if (file.total) onProgress?.(Math.min(1, file.size / file.total));
+        onProgress?.(file.total ? Math.min(1, file.size / file.total) : 0);
       }
       if (file.size < file.total) throw new Error(`${url} ended after ${file.size} of ${file.total} bytes`);
       onProgress?.(1);
