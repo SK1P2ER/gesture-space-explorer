@@ -1,0 +1,53 @@
+/* Compact by default. Keep the toggle reachable even on short landscape displays. */
+#performance-dashboard {
+  position: fixed;
+  z-index: 14;
+  inset: calc(6px + var(--sat)) calc(6px + var(--sar)) calc(6px + var(--sab)) auto;
+  width: min(19rem, calc(100vw - var(--sar) - var(--sal) - 12px));
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  flex-direction: column;
+  pointer-events: none;
+  color: var(--sl-text);
+  font: 12px/1.4 ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+#performance-dashboard button {
+  pointer-events: auto;
+  background: var(--sl-key);
+  border: 1px solid var(--sl-line);
+  color: var(--sl-cyan);
+  border-radius: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 4px 9px;
+  flex-shrink: 0;
+  cursor: pointer;
+  font: inherit;
+}
+#performance-dashboard > button {
+  background: var(--sl-shell);
+  border-radius: var(--sl-edge);
+  min-width: 11ch;
+}
+#performance-dashboard button:disabled { color: var(--sl-muted); cursor: default; }
+#performance-dashboard button:focus-visible { outline: 2px solid var(--sl-cyan); outline-offset: -3px; }
+#performance-details {
+  pointer-events: auto;
+  width: 100%;
+  background: var(--sl-surface);
+  border: 1px solid var(--sl-line);
+  border-radius: var(--sl-edge);
+  padding: 7px;
+  margin-top: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+#performance-details table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+#performance-details :is(th, td) { padding: 2px; overflow-wrap: anywhere; text-align: end; font-weight: normal; }
+#performance-details th:first-child { text-align: start; color: var(--sl-muted); }
+#performance-details tr:first-child th { color: var(--sl-cyan); border-bottom: 1px solid var(--sl-line); }
+#performance-details > div { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+#performance-details button { flex: 1 1 auto; }

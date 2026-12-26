@@ -104,7 +104,7 @@ export class LocalSpaceport {
       }catch(error){scene.dispose();throw error;}
     }).catch(error=>{if(this.controller!==controller)return;this.loadingScene=null;this.status='failed';console.warn('Ground spaceport unavailable; Earth map remains usable',error);}).finally(()=>clearTimeout(deadline));
   }
-  render(state:SpaceportVehicle,dt:number,low:boolean,night:number,insets:Readonly<Insets>,reduced:boolean,scale=1){this.resolutionScale=Math.max(.6,scale);if(this.active)this.scene?.render(state,dt,low,night,insets,reduced,this.resolutionScale,this.sunElevation);}
+  render(state:SpaceportVehicle,dt:number,low:boolean,night:number,insets:Readonly<Insets>,reduced:boolean,scale=1,present=true){this.resolutionScale=Math.max(.6,scale);if(this.active)this.scene?.render(state,dt,low,night,insets,reduced,this.resolutionScale,this.sunElevation,present);}
   private release(){this.controller?.abort();this.controller=null;this.loadingScene?.dispose();this.loadingScene=null;this.scene?.dispose();this.scene=null;this.status='idle';this.fallback=false;this.filesReady=0;}
   dispose(){this.release();this.host.remove();}
 }

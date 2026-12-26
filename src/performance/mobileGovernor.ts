@@ -1,0 +1,111 @@
+import type { QualitySetting } from '../quality';
+
+/** Baseline switch for matched device trials. Never override an explicit user tier. */
+export function useMobileGovernor(mobile: boolean, setting: QualitySetting, params: URLSearchParams) {
+  return mobile && setting === 'auto' && params.get('mobilePerf') !== 'off';
+}
+
+/**
+ * Mobile Auto only. Profiles scale the existing detail tier, never select assets.
+ * Frame intervals come from every animation callback, including skipped draws.
+ * Pacing gates presentation only. It must never gate input, simulation or capture.
+ */
+const steps = [
+  { tier: 'economy', scale: 0.65, fps: 30 },
+  { tier: 'economy', scale: 0.75, fps: 30 },
+  { tier: 'balanced', scale: 0.85, fps: 60 },
+  { tier: 'high', scale: 1, fps: 60 },
+] as const;
+
+const WINDOW_MS = 1000;
+const AFTER_STEP_MS = 1500;
+const RECOVERY_WINDOWS = 5;
+const SLOW_WINDOWS = 2;
+const STALL_MS = 250;
+
+export class MobileGovernor {
+  /** Raw animation interval for AutoTier. A 120 Hz screen need not sustain 120 renders. */
+  readonly targetMs = 1000 / 60;
+  private step = steps.length - 1;
+  private elapsed = 0;
+  private frames = 0;
+  private slow = 0;
+  private fast = 0;
+  private settleMs = 0;
+  private sinceUpgrade = Infinity;
+  private recoveryDelay = 0;
+  private nextDraw = -Infinity;
+  private lastTick = -Infinity;
+
+  get scale() { return steps[this.step].scale; }
+  get targetFps() { return steps[this.step].fps; }
+  get tier() { return steps[this.step].tier; }
+  get reducedEffects() { return this.tier !== 'high'; }
+
+  /** A new tier or a photo starts at the full resolution of the active quality profile. */
+  reset() {
+    this.step = steps.length - 1;
+    this.recoveryDelay = this.settleMs = 0;
+    this.sinceUpgrade = Infinity;
+    this.resetTiming();
+  }
+
+  /** Keep the current resolution across pauses. Never treat hidden time as load or recovery. */
+  resetTiming() {
+    this.elapsed = this.frames = this.slow = this.fast = 0;
+    this.nextDraw = this.lastTick = -Infinity;
+  }
+
+  /** Return true only when the render target needs resizing. */
+  frame(dtMs: number): boolean {
+    if (!(dtMs > 0) || dtMs > STALL_MS) {
+      this.resetTiming();
+      return false;
+    }
+    this.sinceUpgrade += dtMs;
+    this.recoveryDelay = Math.max(0, this.recoveryDelay - dtMs);
+    if (this.settleMs > 0) {
+      this.settleMs -= dtMs;
+      return false;
+    }
+    this.elapsed += dtMs;
+    this.frames++;
+    if (this.elapsed < WINDOW_MS) return false;
+
+    const fps = 1000 * this.frames / this.elapsed;
+    this.elapsed = this.frames = 0;
+    // Separate boundaries avoid bouncing at the transition. A steady 30 Hz
+    // display can regain the normal economy scale without needing 60 Hz.
+    const slowBelow = this.step === 3 ? 50 : this.step === 2 ? 42 : 26;
+    const fastAbove = this.step === 0 ? 29 : 56;
+    this.slow = fps < slowBelow ? this.slow + 1 : 0;
+    this.fast = fps >= fastAbove && !this.recoveryDelay ? this.fast + 1 : 0;
+    if (this.step > 0 && this.slow >= SLOW_WINDOWS) {
+      // A trial that immediately overloaded the device should not repeat every few seconds.
+      if (this.sinceUpgrade < 7000) this.recoveryDelay = 20_000;
+      this.step--;
+    } else if (this.step < steps.length - 1 && this.fast >= RECOVERY_WINDOWS) {
+      this.sinceUpgrade = 0;
+      this.step++;
+    } else return false;
+
+    this.settleMs = AFTER_STEP_MS;
+    this.resetTiming();
+    return true;
+  }
+
+  /** Carry fractional vsync error (e.g. 90 Hz to 60 fps), discard missed slots after a stall. */
+  shouldDraw(nowMs: number, force = false): boolean {
+    if (!Number.isFinite(nowMs)) return force;
+    const period = 1000 / this.targetFps;
+    const restart = force || nowMs < this.lastTick || nowMs - this.nextDraw >= period;
+    this.lastTick = nowMs;
+    if (restart) {
+      this.nextDraw = nowMs + period;
+      return true;
+    }
+    if (nowMs + 0.5 < this.nextDraw) return false;
+    this.nextDraw += period;
+    return true;
+  }
+}

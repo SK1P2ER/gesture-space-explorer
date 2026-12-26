@@ -173,7 +173,7 @@ export class LocalSpaceportScene {
     const next=this.pendingVehicle=this.makeVehicle(low);
     void next.ready.then(()=>{if(this.disposed||this.pendingVehicle!==next){next.dispose();return;}this.pendingVehicle=null;this.vehicle.dispose();this.vehicle=next;this.scene.add(next.group);});
   }
-  render(state:SpaceportVehicle,dt:number,low:boolean,night:number,insets:Readonly<Insets>,reduced:boolean,resolutionScale=1,sunElevation=40) {
+  render(state:SpaceportVehicle,dt:number,low:boolean,night:number,insets:Readonly<Insets>,reduced:boolean,resolutionScale=1,sunElevation=40,present=true) {
     if(this.disposed||!this.collision)return;
     this.resolutionScale=Math.max(.6,resolutionScale);
     this.setQuality(low);this.fit();this.renderer.shadowMap.enabled=!low;this.sun.castShadow=!low;this.vehicle.setShadows(!low);
@@ -218,7 +218,8 @@ export class LocalSpaceportScene {
     const frameHeight = this.docking ? 1 : Math.max(.48, 1 - insets.top - insets.bottom);
     this.camera.fov = p24VerticalFov(P24_CAMERAS.overview, width / height, frameHeight, frameWidth);
     this.camera.setViewOffset(width,height,(insets.right-insets.left)*width/2,(insets.bottom-insets.top)*height/2,width,height);
-    this.camera.updateMatrixWorld();this.spceLine?.updateLod(this.camera);this.renderer.render(this.scene,this.camera);
+    this.camera.updateMatrixWorld();this.spceLine?.updateLod(this.camera);
+    if(present)this.renderer.render(this.scene,this.camera);
   }
   get vehicleObject(){return this.vehicle.group;}
   private disposeModel(){

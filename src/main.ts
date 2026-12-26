@@ -21,6 +21,8 @@ import {readCheckpoint,writeCheckpoint} from './app/checkpoint';
 import {ResumeMission} from './ui/resumeMission';
 import { updateBoardingDebug } from './ui/boardingDebug';
 import { StudioStage } from './scene/studioStage';
+import { MobileGovernor, useMobileGovernor } from './performance/mobileGovernor';
+import type { PresentationMonitor } from './performance/presentationMonitor';
 import { drawBehindAtlas } from './performance/atlasRender';
 import {JapanDetail} from './scene/japanDetail';
 import {LocalSpaceport} from './scene/localSpaceport';
@@ -136,7 +138,21 @@ const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
 // never loads or drops a texture.
 const device = currentDevice();
 const mobileDevice = isMobile(device);
-const governor = new ResolutionGovernor();
+const entryQuery = new URLSearchParams(location.search);
+const adaptive = new MobileGovernor();
+const standard = new ResolutionGovernor();
+const selectGovernor = () => useMobileGovernor(mobileDevice, state.qualitySetting, entryQuery) ? adaptive : standard;
+let governor = selectGovernor();
+let monitor: PresentationMonitor | undefined;
+let forcePresent = true;
+let lastStage = '';
+function restartSampling() {
+  adaptive.resetTiming();
+  monitor?.reset();
+  forcePresent = true;
+}
+document.addEventListener('visibilitychange', restartSampling);
+canvas.addEventListener('webglcontextrestored', restartSampling);
 // v2.4 Auto (quality.ts AutoTier): capable devices get High, weak ones stay on Low, learned per device.
 const newAutoTier = () => new AutoTier(autoStartTier(device), readAutoMemory(storage), { version: __APP_VERSION__, now: Date.now, remember: (m) => writeAutoMemory(m, storage) });
 let autoTier = state.qualitySetting === 'auto' ? newAutoTier() : null;
@@ -172,12 +188,13 @@ pipeline.setSamples(PROFILES[state.quality].msaa);
 const ultraGuard = new UltraGuard();
 
 function resize() {
+  forcePresent = true;
   renderer.setPixelRatio(pixelRatio());
   renderer.setSize(innerWidth, innerHeight, false);
   pipeline.setSize(innerWidth, innerHeight);
   rig.resize(innerWidth / innerHeight);
 }
-addEventListener('resize', resize);
+addEventListener('resize', () => { restartSampling(); resize(); });
 resize();
 canvas.addEventListener('webglcontextlost', () => system.suspendTextureUploads());
 canvas.addEventListener('webglcontextrestored', () => system.reloadTextures());
@@ -188,6 +205,7 @@ let prewarmPending = false;
 function setQualitySetting(setting: QualitySetting) {
   state.qualitySetting = setting;
   saveQuality(setting, storage);
+  governor = selectGovernor();
   autoTier = setting === 'auto' ? newAutoTier() : null;
   setQuality(autoTier ? autoTier.tier : (setting as Quality));
 }
@@ -197,6 +215,7 @@ function setQuality(quality: Quality) {
   pipeline.bloomEnabled = PROFILES[quality].bloom;
   pipeline.setSamples(PROFILES[quality].msaa);
   if (quality === 'ultra') ultraGuard.rearm();
+  restartSampling();
   governor.reset(); // a new tier starts at its full resolution
   applyBaseLighting?.();
   resize();
@@ -248,7 +267,7 @@ const photo = new PhotoFlow(
 );
 
 // Dev builds only: a handle for poking at the scene from the console or test scripts.
-if (import.meta.env.DEV) Object.assign(window, { __app: { renderer, system, pipeline, config, rig, clock, extras, modes, governor, get autoTier() { return autoTier; }, get mission() { return mission; }, get showcases() { return showcases; }, get build() { return build; }, bus, get journey() { return { tracker: journeyTracker, prep: journeyPrep, view: journeyView, phase: journeyPhase }; } } });
+if (import.meta.env.DEV) Object.assign(window, { __app: { renderer, system, pipeline, config, rig, clock, extras, modes, get governor() { return governor; }, get autoTier() { return autoTier; }, get mission() { return mission; }, get showcases() { return showcases; }, get build() { return build; }, bus, get journey() { return { tracker: journeyTracker, prep: journeyPrep, view: journeyView, phase: journeyPhase }; } } });
 const labels = new PlanetLabels();
 
 // Mouse hover → name label (only while not dragging).
@@ -439,7 +458,6 @@ const skyLabels = new SkyLabels();
 const cityTooHeavy = softwareGl(renderer.getContext());
 const bareAddress = !location.search && !cityTooHeavy;
 if (bareAddress) history.replaceState(history.state, '', `${location.pathname}?base=tanegashima&site=ground${location.hash}`);
-const entryQuery = new URLSearchParams(location.search);
 const FLAGS = new Set((entryQuery.get('flags') ?? '').split(',').filter(Boolean));
 // The combined AstroLife/Guided URL opens the passenger prototype directly.
 const shellCode = FLAGS.has('astrolife') && !FLAGS.has('guided') ? await import('./shell/shell') : null;
@@ -865,7 +883,13 @@ photo.toast.shareButton.addEventListener('click', () => bus.emit({ type: 'shareP
 photo.toast.saveButton.addEventListener('click', () => bus.emit({ type: 'savePhoto' }));
 attachKeyboardAndMouse(canvas, bus, config, pickAt, buildPointer);
 
-const debugUrl = new URLSearchParams(location.search).has('debug');
+const performanceView = entryQuery.get('debug') === 'performance';
+const debugUrl = entryQuery.has('debug') && !performanceView;
+if (performanceView) {
+  void Promise.all([import('./performance/presentationMonitor'), import('./performance/dashboard')])
+    .then(([metrics, ui]) => { monitor = new metrics.PresentationMonitor(new ui.PerformanceDashboard()); })
+    .catch(error => console.warn('Performance dashboard unavailable', error));
+}
 document.querySelector('#version')!.textContent = `v${__APP_VERSION__}`;
 
 // ?debug → 🩺 Diagnostics, beside Copy report. The panel and its recorder load when first opened, and nothing is
@@ -912,9 +936,9 @@ bus.on((intent) => {
 });
 const trackingDeps: TrackingDeps = {
   state, bus, gestures, extras, overlay, recorder, gestureHud, gestureMessage: (intent) => gestureMessage(intent, state, clock),
-  timing:(...values)=>{runtimeMetrics.tracking(...values);diagnostics?.timing(values[0],values[1],values[2]);},
+  timing:(...values)=>{monitor?.hand(performance.now());runtimeMetrics.tracking(...values);diagnostics?.timing(values[0],values[1],values[2]);},
   // A count or a 👍 held when the camera stopped must be made again in the next session.
-  stopped: () => { handSteering.release(mission.dock); countdownGesture.reset(); guided?.cameraStopped(); pickerFlow.picker?.logic.trackingLost(); spaceport.trackingStopped(); practice.handLost(); },
+  stopped: () => { monitor?.stopHand(); handSteering.release(mission.dock); countdownGesture.reset(); guided?.cameraStopped(); pickerFlow.picker?.logic.trackingLost(); spaceport.trackingStopped(); practice.handLost(); },
   frameMode: () => modes.mode,
   // In Build mode the pinch grabs modules: the engine's pinch-zoom is dropped there.
   // While the 3D picker owns input, none of the engine's own actions apply: 👆's dwell-select, ✋'s rotate, ✌️, ✊.
@@ -1211,7 +1235,15 @@ renderer.setAnimationLoop((now) => {
     // The mission clock and auto-tier pause while exploring or presenting launch.
     const dt = frameSeconds(now - lastNow);
     lastNow = now;
-    spaceport.update(dt, reducedMotion.matches);
+    const preview = spaceport.viewer;
+    if (preview) monitor?.begin(preview.renderer.info);
+    try {
+      spaceport.update(dt, reducedMotion.matches);
+    } finally {
+      monitor?.end(now, 'Launch preview', state.quality, 1);
+    }
+    if (governor === adaptive) adaptive.resetTiming();
+    forcePresent = true;
     if (boardingFlight && spaceport.viewer?.departureShot === 'follow') {
       pickerFlow.picker?.view.atlas.missionAudio('liftoff', state.lang);
     }
@@ -1228,8 +1260,13 @@ renderer.setAnimationLoop((now) => {
     setQualitySetting('high');
     gestureHud.flash(t('ultraTooSlow', state.lang));
   }
-  if (governor.frame(now - lastNow)) resize();
-  const autoSwitch = autoTier?.frame(now - lastNow, lastCpuMs, governor.targetMs, canSwitchTier());
+  // An opaque atlas or a hidden tab is not evidence of spare rendering capacity.
+  const adaptiveOn = governor === adaptive;
+  const measuring = !adaptiveOn || (!document.hidden && pickerFlow.picker?.view.atlas.root.hidden !== false);
+  if (measuring && governor.frame(now - lastNow)) { monitor?.reset(); resize(); }
+  // Never learn a higher detail tier from intentionally cheaper frames.
+  const learn = measuring && (!adaptiveOn || state.quality === 'high' || adaptive.scale === 1);
+  const autoSwitch = learn ? autoTier?.frame(now - lastNow, lastCpuMs, governor.targetMs, canSwitchTier()) : null;
   if (autoSwitch && autoSwitch !== state.quality) setQuality(autoSwitch);
   const dt = frameSeconds(now - lastNow);
   lastNow = now;
@@ -1333,7 +1370,7 @@ renderer.setAnimationLoop((now) => {
     resize();
   }
   if (overlay.enabled) {
-    const target = governor.targetMs;
+    const target = adaptiveOn ? 1000 / adaptive.targetFps : governor.targetMs;
     overlay.resolutionInfo = `${Math.round((localSpaceport.active?Math.max(.6,governor.scale):governor.scale) * 100)}% · ${(localSpaceport.renderer??renderer).getPixelRatio().toFixed(2)}x · holds ${target ? Math.round(1000 / target) : '—'} fps`;
     overlay.tierInfo = autoTier ? `Auto: ${autoTier.describe()}` : `${state.qualitySetting} (fixed)`;
   }
@@ -1374,18 +1411,35 @@ renderer.setAnimationLoop((now) => {
     menuPause.setAttribute('aria-pressed', String(clock.paused));
   }
   debug.frameStats?.beginGpu();
-  pipeline.bloomEnabled=PROFILES[state.quality].bloom;pipeline.exposureScale=1;
+  pipeline.bloomEnabled = PROFILES[state.quality].bloom && !(adaptiveOn && adaptive.reducedEffects);
+  pipeline.exposureScale=1;
   // SPIKE: one view is drawn per frame: the studio, or the ground view, or the solar-system pipeline.
   const atlasVisible = picker?.view.atlas.root.hidden === false;
   const capturing = !!(photo.pending || sceneCopy || moonPostcardRequest);
   const drawStage = drawBehindAtlas(mobileDevice, modes.mode === 'baseView', atlasVisible, capturing);
-  if (studioOn) {
-    if (drawStage) studioStage!.render(renderer, config.render.exposure, innerWidth / innerHeight);
-  } else if (localSpaceport.active && atJapan) {
-    if (drawStage) localSpaceport.render({phase:modes.mode as 'baseView'|'launch'|'docking',stacked:mission.vehicleStacked,docking:mission.dock?.state??null},holdLanding?0:dt,state.quality==='low',japanNight,rig.viewInsets,reducedMotion.matches,governor.scale);
-  } else if (!atlasVisible || photo.pending || sceneCopy) {
-    // The opaque full-screen map covers the scene. Keep simulation and inputs live.
-    pipeline.render();
+  const ground = !studioOn && localSpaceport.active && atJapan;
+  const visible = studioOn || ground ? drawStage : !atlasVisible || capturing;
+  // Always draw the first frame after a resize/transition and all capture/flight frames.
+  // Only the final draw is paced. Controls, physics and city animation still tick every callback.
+  const stage = !visible ? 'Atlas' : studioOn ? 'Studio' : ground ? 'Ground' : modes.mode;
+  const critical = stage !== lastStage || capturing || modes.mode === 'launch' || modes.mode === 'docking' || !!mission.countdown;
+  const present = visible && (!adaptiveOn || adaptive.shouldDraw(now, critical || forcePresent));
+  lastStage = stage;
+  forcePresent = !visible;
+  const stageRenderer = ground ? localSpaceport.renderer : renderer;
+  if (present && stageRenderer) monitor?.begin(stageRenderer.info);
+  try {
+    if (studioOn) {
+      if (present) studioStage!.render(renderer, config.render.exposure, innerWidth / innerHeight);
+    } else if (ground) {
+      if (drawStage) localSpaceport.render({phase:modes.mode as 'baseView'|'launch'|'docking',stacked:mission.vehicleStacked,docking:mission.dock?.state??null},holdLanding?0:dt,state.quality==='low',japanNight,rig.viewInsets,reducedMotion.matches,governor.scale,present);
+    } else if (present) {
+      pipeline.render();
+    }
+  } finally {
+    if (present || !visible) monitor?.end(now, stage,
+      adaptiveOn ? `${state.quality} / ${adaptive.tier} · ${adaptive.targetFps}` : state.quality,
+      ground ? localSpaceport.resolutionScale : governor.scale);
   }
   // With the picker flag, the vehicle marker yields to the picker's way in (the button never moves to dodge it).
   const touchdown = boardingFlight && mission.dock?.state.outcome === 'landed' && !reducedMotion.matches;
@@ -1398,7 +1452,7 @@ renderer.setAnimationLoop((now) => {
   // With the picker flag it also yields to screen 1's way in, like the vehicle marker (the way in never moves).
   // While landing, the button beside the landing card opens the ground view; the label could lie over Auto-land.
   japanViewControls.update(japanBase.group,rig.camera,earthMapVisible&&modes.mode!=='docking'&&!localSpaceport.active&&!spaceport.active&&!owning,picker?.view.entryZone()??null);
-  showcases.afterRender();
+  if (!adaptiveOn || present) showcases.afterRender();
   debug.frameStats?.endGpu();
   photo.afterRender();
   if (moonPostcardRequest) {
@@ -1608,7 +1662,7 @@ renderer.setAnimationLoop((now) => {
   }
   lastCpuMs = performance.now() - cpuStart;
   const frameEnd = performance.now();
-  runtimeMetrics.render(frameEnd);
+  if (!adaptiveOn || present) runtimeMetrics.render(frameEnd);
   diagnostics?.frame(frameEnd, diagnosticsContext);
   debug.frameStats?.frame(now, lastCpuMs);
 });
