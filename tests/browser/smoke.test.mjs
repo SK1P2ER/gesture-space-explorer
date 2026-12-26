@@ -102,7 +102,8 @@ async function open({ path = '/', camera = 'denied', delayFirstCamera = false, v
   const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
   const context = await browser.newContext({
     viewport, reducedMotion: 'reduce', acceptDownloads: true, permissions: [...(camera === 'fake' ? ['camera'] : []), ...permissions],
-    ...(bypass ? { extraHTTPHeaders: { 'x-vercel-protection-bypass': bypass, 'x-vercel-set-bypass-cookie': 'true' } } : {}),
+    // Vercel adds a toolbar of its own to previews (never to production), and the app's security policy blocks it.
+    extraHTTPHeaders: { ...(process.env.SMOKE_URL && { 'x-vercel-skip-toolbar': '1' }), ...(bypass && { 'x-vercel-protection-bypass': bypass, 'x-vercel-set-bypass-cookie': 'true' }) },
     ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' } : {}),
   });
   page = await context.newPage();
@@ -706,18 +707,27 @@ test('Launch Preview recovers after connectivity drops during the model download
   }
 });
 
+test('the departure board comes, styled, after its style sheet is lost once', async (t) => {
+  if (!process.env.SMOKE_PREVIEW) return t.skip('only a build has style sheets of its own');
+  let asked = 0;
+  await open({ path: '/?site=ground&base=tanegashima&flags=spaceport2127&lang=en', setup: (page) =>
+    page.route(/\/assets\/terminalHud-[^/]*\.css$/, (route) => (++asked === 1 ? route.abort('connectionreset') : route.continue())) });
+  await page.locator('#terminal-start').waitFor({ state: 'attached' });
+  assert.equal(asked, 2);
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('link[rel=stylesheet]')].filter((l) => /terminalHud/.test(l.href) && l.sheet).length), 1);
+});
+
 test('opt-in Launch Preview loads and retries only the lite model from the globe', async () => {
   const models = [];
   const variant = '**/spaceport/tanegashima-m03-lite.glb';
-  let abortFirst = true;
+  let drops = 3; // each file is tried three times before the passenger is asked
   await open({ path: '/?base=tanegashima&lang=en&previewModel=lite', setup: page => {
     page.on('request', request => {
       const path = new URL(request.url()).pathname;
       if (/\/spaceport\/tanegashima-m03(?:-lite)?\.glb$/.test(path)) models.push(path);
     });
     return page.route(variant, route => {
-      if (!abortFirst) return route.continue();
-      abortFirst = false;
+      if (drops-- <= 0) return route.continue();
       return route.abort('internetdisconnected');
     });
   } });
@@ -735,7 +745,7 @@ test('opt-in Launch Preview loads and retries only the lite model from the globe
   await page.waitForFunction(() => Number(document.querySelector('#spaceport-timeline')?.value) > 0.5);
   await preview.locator('[data-ui="spaceport-close"]').click();
   await preview.waitFor({ state: 'hidden' });
-  assert.deepEqual(models, ['/spaceport/tanegashima-m03-lite.glb', '/spaceport/tanegashima-m03-lite.glb']);
+  assert.deepEqual(models, Array(4).fill('/spaceport/tanegashima-m03-lite.glb'));
 });
 
 test('Builder (?flags=build): opens at Jezero and closes again', async () => {

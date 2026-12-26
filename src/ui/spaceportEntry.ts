@@ -1,3 +1,4 @@
+import { loadCode } from '../net/loadCode';
 import type { Lang } from '../data/bodies';
 import type { SpaceportView } from './spaceportView';
 import type { DesignModule } from '../scene/portDesign';
@@ -15,7 +16,7 @@ export class SpaceportEntry {
    */
   groundView: { save: () => unknown; restore: (pose: unknown) => void } | null = null;
   /** Set by ?flags=spaceport2126 or spaceport2127, so the launch leaves the same port the visitor explored. Null: the authored port. */
-  loadDesign: (() => Promise<DesignModule>) | null = null;
+  loadDesign: ((signal: AbortSignal) => Promise<DesignModule>) | null = null;
   private owner: SpaceportView | null = null;
   private loading: Promise<SpaceportView> | null = null;
   private pending: { kind:'preview'|'mission'; close:()=>void; cancel:()=>void; timer:ReturnType<typeof setTimeout>|null } | null = null;
@@ -65,7 +66,7 @@ export class SpaceportEntry {
   }
   private async ensure() {
     if (this.owner) return this.owner;
-    if (!this.loading) this.loading = import('./spaceportView').then(({SpaceportView})=>{
+    if (!this.loading) this.loading = loadCode(() => import('./spaceportView')).then(({SpaceportView})=>{
       const view = new SpaceportView(this.loadDesign);
       if (this.disposed) { view.dispose(); throw new Error('Spaceport owner disposed'); }
       this.owner = view; return view;

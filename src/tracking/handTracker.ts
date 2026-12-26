@@ -1,5 +1,6 @@
 import { FilesetResolver, HandLandmarker, type HandLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { Config } from '../config';
+import { loadAsset } from '../net/assetQueue';
 import type { HandFrame } from './types';
 
 const BASE = import.meta.env.BASE_URL;
@@ -38,21 +39,49 @@ export function resolveInitialDelegate(userAgent: string, search = ''): Delegate
   return SAFARI_UA.test(userAgent) ? 'CPU' : 'GPU';
 }
 
+type Engine = { wasmLoaderPath: string; wasmBinaryPath: string };
+/**
+ * MediaPipe fetches its engine with a single try. It is fetched here instead, and MediaPipe finds it on the page.
+ * The 13.5 MB file comes packed (4 MB, made by scripts/copy-mediapipe-assets.mjs): unlike a file that the host packs
+ * on the way, a download of it that broke can go on from where it stopped.
+ */
+async function fetchEngine(paths: Engine, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<Engine> {
+  const packed = typeof DecompressionStream === 'function';
+  const [loader, engine] = await Promise.all([
+    loadAsset(paths.wasmLoaderPath, { signal, priority: 2 }),
+    loadAsset(paths.wasmBinaryPath + (packed ? '.gzip' : ''), { signal, onProgress, priority: 2 }),
+  ]);
+  let binary = engine.data;
+  const [a, b] = new Uint8Array(engine.data, 0, Math.min(2, engine.data.byteLength));
+  if (a === 0x1f && b === 0x8b) {
+    // Written in one piece: a stream of many small ones waits for a frame between each two.
+    const { readable, writable } = new DecompressionStream('gzip'), writer = writable.getWriter(), unpacked = new Response(readable).arrayBuffer();
+    await Promise.all([writer.write(new Uint8Array(engine.data)), writer.close(), unpacked]);
+    binary = await unpacked;
+  }
+  signal?.throwIfAborted();
+  return {
+    wasmLoaderPath: URL.createObjectURL(new Blob([loader.data], { type: 'text/javascript' })),
+    wasmBinaryPath: URL.createObjectURL(new Blob([binary], { type: 'application/wasm' })),
+  };
+}
+
 export async function createHandTracker(
   cfg: Config['tracking'],
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
 ): Promise<HandTracker> {
   signal?.throwIfAborted();
+  const shares = [0, 0], report = (which: number) => (fraction: number) => { shares[which] = fraction; onProgress((shares[0] + shares[1]) / 2); };
   const [fileset, model] = await Promise.all([
-    FilesetResolver.forVisionTasks(WASM_PATH),
-    fetchWithProgress(MODEL_PATH, onProgress, signal),
+    FilesetResolver.forVisionTasks(WASM_PATH).then((paths) => fetchEngine(paths, report(0), signal)),
+    loadAsset(MODEL_PATH, { signal, onProgress: report(1), priority: 2 }),
   ]);
   signal?.throwIfAborted();
 
   const create = (delegate: Delegate) =>
     HandLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetBuffer: model, delegate },
+      baseOptions: { modelAssetBuffer: new Uint8Array(model.data), delegate },
       runningMode: 'VIDEO',
       numHands: cfg.numHands,
       minHandDetectionConfidence: cfg.minHandDetectionConfidence,
@@ -72,7 +101,7 @@ export async function createHandTracker(
     console.warn('[tracker] GPU delegate failed, falling back to CPU', e);
     delegate = 'CPU';
     landmarker = await create(delegate);
-  }
+  } finally { for (const url of Object.values(fileset)) URL.revokeObjectURL(url); }
 
   // MediaPipe creation is not abortable. A task created after cancellation is still ours to close.
   if (signal?.aborted) {
@@ -162,28 +191,4 @@ function toFrame(result: HandLandmarkerResult, t: number): HandFrame {
       };
     }),
   };
-}
-
-async function fetchWithProgress(url: string, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<Uint8Array> {
-  const res = await fetch(url, { signal });
-  if (!res.ok || !res.body) throw new Error(`Failed to load ${url}: HTTP ${res.status}`);
-  const total = Number(res.headers.get('content-length')) || 0;
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.length;
-    if (total) onProgress(received / total);
-  }
-  onProgress(1);
-  const out = new Uint8Array(received);
-  let offset = 0;
-  for (const c of chunks) {
-    out.set(c, offset);
-    offset += c.length;
-  }
-  return out;
 }

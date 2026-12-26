@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { type AssetOptions, loadAsset } from '../../net/assetQueue';
+import { fetchDecoder } from '../../net/decoder';
 
 /** One entry of the city's material table (manifest.json). */
 export interface CitySurface { color: number[]; rough: number; metal: number; strength: number; emit: number[]; alpha: number }
@@ -10,26 +12,19 @@ export type Surfaces = Record<string, CitySurface | undefined>;
 const BASE = `${import.meta.env.BASE_URL}spaceport2127/`;
 
 /** Fetches the city's files; the decoder's workers live only as long as the loading. */
-export function createSource() {
-  const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}spaceport/draco/`).setWorkerLimit(Math.min(4, navigator.hardwareConcurrency || 2));
+export function createSource(signal?: AbortSignal) {
+  const draco = new DRACOLoader().setWorkerLimit(Math.min(4, navigator.hardwareConcurrency || 2));
+  const decoder = fetchDecoder(signal).then((files) => { draco.setDecoderPath(files); });
+  decoder.catch(() => {}); // reported by the files that need it
   const gltf = new GLTFLoader().setDRACOLoader(draco);
-  const get = async (name: string): Promise<Response> => {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        const answer = await fetch(BASE + name);
-        if (answer.ok) return answer;
-        throw new Error(`${name}: HTTP ${answer.status}`);
-      } catch (error) {
-        if (attempt >= 3 || /HTTP 4/.test(String(error))) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 250 * attempt * attempt));
-      }
-    }
-  };
-  const bytes = async (name: string) => (await get(name)).arrayBuffer();
+  const bytes = async (name: string, options?: AssetOptions) => (await loadAsset(BASE + name, { signal, priority: 1, ...options })).data;
   return {
     bytes,
-    json: async <T>(name: string) => (await get(name)).json() as Promise<T>,
-    glb: async (name: string) => (await gltf.parseAsync(await bytes(name), '')).scene,
+    json: async <T>(name: string) => JSON.parse(new TextDecoder().decode(await bytes(name))) as T,
+    glb: async (name: string) => {
+      const [data] = await Promise.all([bytes(name), decoder]);
+      return (await gltf.parseAsync(data, '')).scene;
+    },
     hdr: async (name: string) => new HDRLoader().parse(await bytes(name)),
     dispose: () => draco.dispose(),
   };

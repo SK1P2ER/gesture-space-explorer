@@ -27,10 +27,10 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
-async function open(address, { block = null, ground = true } = {}) {
-  const context = await browser.newContext({ viewport: PHONE, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+async function open(address, { block = null, answer = (route) => route.abort(), ground = true, desktop = false } = {}) {
+  const context = await browser.newContext(desktop ? { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' } : { viewport: PHONE, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+  if (!desktop) await context.addInitScript(() => localStorage.setItem('gse.quality', 'low'));
   await context.addInitScript(() => {
-    localStorage.setItem('gse.quality', 'low');
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('test: no camera', 'NotAllowedError'); };
     window.__contexts = [];
     const get = HTMLCanvasElement.prototype.getContext;
@@ -45,7 +45,7 @@ async function open(address, { block = null, ground = true } = {}) {
   const errors = [], requests = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('request', (r) => requests.push(new URL(r.url()).pathname));
-  if (block) await page.route(block, (route) => route.abort());
+  if (block) await page.route(block, answer);
   await page.goto(url + address);
   if (ground) await grounded(page);
   return { context, page, errors, requests };
@@ -127,6 +127,55 @@ test('a city that cannot be downloaded leaves the authored port, and a flight ca
     assert.equal(await designed(page), false);
     await page.locator('#terminal-start').click();
     await page.locator('#destination-picker .sl-selector').waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('a connection that resets every file once still brings the city, at most three files at a time', async () => {
+  const tries = new Map();
+  let now = 0, most = 0;
+  const answer = async (route) => {
+    const { pathname } = new URL(route.request().url()), n = (tries.get(pathname) ?? 0) + 1;
+    tries.set(pathname, n); most = Math.max(most, ++now);
+    await new Promise((r) => setTimeout(r, 30));
+    now--;
+    await (n === 1 ? route.abort('connectionreset') : route.continue());
+  };
+  const { context, page, errors } = await open(CITY_LINK, { block: /\/spaceport2127\/[^?]*\.(glb|bin|json|hdr)$/, answer });
+  try {
+    assert.equal(await designed(page), true);
+    assert.ok(tries.size > 10, `${tries.size} files`);
+    assert.ok([...tries.values()].every((n) => n === 2), JSON.stringify([...tries]));
+    assert.ok(most <= 3, `${most} at once`);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('a city whose walkers and wakes do not arrive opens without them', async (t) => {
+  if (!CARD) return t.skip('needs a graphics card');
+  const { context, page, errors, requests } = await open(CITY_LINK, { block: /\/(people|wakes)_[^/]*\.bin$/, desktop: true });
+  try {
+    assert.equal(await designed(page), true);
+    assert.ok(requests.some((r) => /people_/.test(r)), 'the walkers were asked for');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('leaving the port while the city loads ends its downloads', async () => {
+  const held = []; // never answered
+  const { context, page, errors } = await open(CITY_LINK, { block: /\/spaceport2127\/[^?]*\.glb$/, answer: (route) => { held.push(route.request()); }, ground: false });
+  try {
+    while (held.length < 3) await page.waitForTimeout(50);
+    await page.evaluate(() => window.__app.localSpaceport.map());
+    await page.waitForTimeout(500);
+    assert.ok(held.every((request) => !request.failure()), 'behind the picker the city keeps loading');
+    await page.evaluate(() => window.__app.localSpaceport.leave());
+    await page.waitForTimeout(1500);
+    const asked = held.length;
+    assert.ok(asked <= 3, `${asked} at once`);
+    assert.ok(held.every((request) => request.failure()), 'every open request is ended');
+    await page.waitForTimeout(1500);
+    assert.equal(held.length, asked, 'nothing is asked for again');
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

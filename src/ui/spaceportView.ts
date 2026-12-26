@@ -1,3 +1,4 @@
+import { loadCode } from '../net/loadCode';
 import type { P24CameraName } from '../scene/p24BlenderLook';
 import type { Lang } from '../data/bodies';
 import type { SpaceportPreview, SpaceportCamera } from '../scene/spaceportPreview';
@@ -145,7 +146,7 @@ export class SpaceportView {
   private pulseUntil = 0;
   private pulsed: HTMLElement | null = null;
 
-  constructor(private readonly loadDesign: (() => Promise<DesignModule>) | null = null) {
+  constructor(private readonly loadDesign: ((signal: AbortSignal) => Promise<DesignModule>) | null = null) {
     this.dialog.id = 'spaceport-view';
     this.dialog.dataset.ui = 'spaceport-dialog';
     this.dialog.setAttribute('aria-labelledby', 'spaceport-title');
@@ -630,8 +631,8 @@ export class SpaceportView {
     for (const element of this.controls.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button,input')) element.disabled = true;
     try {
       const [{ SpaceportPreview }, design] = await Promise.all([
-        import('../scene/spaceportPreview'),
-        this.loadDesign?.().catch((error) => { console.warn('The redesigned port is unavailable; showing the authored port', error); return null; }) ?? null,
+        loadCode(() => import('../scene/spaceportPreview')),
+        this.loadDesign?.(request.signal).catch((error) => { if (!request.signal.aborted) console.warn('The redesigned port is unavailable; showing the authored port', error); return null; }) ?? null,
       ]);
       if (request.signal.aborted || !this.active) return;
       this.viewer = new SpaceportPreview(this.stage, this.low, id => this.inspect(id), design);

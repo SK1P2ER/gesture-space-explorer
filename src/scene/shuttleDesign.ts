@@ -1,4 +1,6 @@
+import { loadCode } from '../net/loadCode';
 import * as THREE from 'three';
+import { loadAsset } from '../net/assetQueue';
 
 // The two baked meshes come directly from rocket-launch.blend. Cache the CPU
 // template; every live rocket owns its geometry, materials and texture handles.
@@ -18,9 +20,10 @@ const templates = new Map<'low' | 'high', Promise<Template>>();
 export async function loadShuttleDesign(quality: 'low' | 'high'): Promise<ShuttleDesign> {
   let pending = templates.get(quality);
   if (!pending) {
-    pending = import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) =>
-      new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}rocket/shuttle-${quality}.glb`),
-    ).then(({ scene }) => {
+    pending = Promise.all([
+      loadCode(() => import('three/addons/loaders/GLTFLoader.js')),
+      loadAsset(`${import.meta.env.BASE_URL}rocket/shuttle-${quality}.glb`, { priority: 2 }),
+    ]).then(([{ GLTFLoader }, { data }]) => new GLTFLoader().parseAsync(data, `${import.meta.env.BASE_URL}rocket/`)).then(({ scene }) => {
       const booster = scene.getObjectByName('rocket_booster');
       const orbiter = scene.getObjectByName('rocket_orbiter');
       if (!booster || !orbiter) throw new Error('Shuttle asset is missing its stages');
