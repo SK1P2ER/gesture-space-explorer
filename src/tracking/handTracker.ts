@@ -39,6 +39,28 @@ export function resolveInitialDelegate(userAgent: string, search = ''): Delegate
   return SAFARI_UA.test(userAgent) ? 'CPU' : 'GPU';
 }
 
+type Engine = { wasmLoaderPath: string; wasmBinaryPath: string };
+/**
+ * MediaPipe fetches its engine with a single try. It is fetched here instead, and MediaPipe finds it on the page.
+ * The 13.5 MB file comes packed (4 MB, made by scripts/copy-mediapipe-assets.mjs): unlike a file that the host packs
+ * on the way, a download of it that broke can go on from where it stopped.
+ */
+async function fetchEngine(paths: Engine, signal?: AbortSignal): Promise<Engine> {
+  const packed = typeof DecompressionStream === 'function';
+  const [loader, engine] = await Promise.all([
+    loadAsset(paths.wasmLoaderPath, { signal, priority: 2 }),
+    loadAsset(paths.wasmBinaryPath + (packed ? '.gzip' : ''), { signal, priority: 2 }),
+  ]);
+  let binary = new Blob([engine.data]);
+  const [a, b] = new Uint8Array(engine.data, 0, Math.min(2, engine.data.byteLength));
+  if (a === 0x1f && b === 0x8b) binary = await new Response(binary.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+  signal?.throwIfAborted();
+  return {
+    wasmLoaderPath: URL.createObjectURL(new Blob([loader.data], { type: 'text/javascript' })),
+    wasmBinaryPath: URL.createObjectURL(new Blob([binary], { type: 'application/wasm' })),
+  };
+}
+
 export async function createHandTracker(
   cfg: Config['tracking'],
   onProgress: (fraction: number) => void,
@@ -46,7 +68,7 @@ export async function createHandTracker(
 ): Promise<HandTracker> {
   signal?.throwIfAborted();
   const [fileset, model] = await Promise.all([
-    FilesetResolver.forVisionTasks(WASM_PATH),
+    FilesetResolver.forVisionTasks(WASM_PATH).then((paths) => fetchEngine(paths, signal)),
     loadAsset(MODEL_PATH, { signal, onProgress, priority: 2 }),
   ]);
   signal?.throwIfAborted();
@@ -73,7 +95,7 @@ export async function createHandTracker(
     console.warn('[tracker] GPU delegate failed, falling back to CPU', e);
     delegate = 'CPU';
     landmarker = await create(delegate);
-  }
+  } finally { for (const url of Object.values(fileset)) URL.revokeObjectURL(url); }
 
   // MediaPipe creation is not abortable. A task created after cancellation is still ours to close.
   if (signal?.aborted) {

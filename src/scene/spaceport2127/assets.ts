@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { type AssetOptions, fetchDecoder, loadAsset } from '../../net/assetQueue';
+import { type AssetOptions, loadAsset } from '../../net/assetQueue';
+import { fetchDecoder } from '../../net/decoder';
 
 /** One entry of the city's material table (manifest.json). */
 export interface CitySurface { color: number[]; rough: number; metal: number; strength: number; emit: number[]; alpha: number }
@@ -12,9 +13,9 @@ const BASE = `${import.meta.env.BASE_URL}spaceport2127/`;
 
 /** Fetches the city's files; the decoder's workers live only as long as the loading. */
 export function createSource(signal?: AbortSignal) {
-  const path = `${import.meta.env.BASE_URL}spaceport/draco/`, decoder = fetchDecoder(path, signal);
+  const draco = new DRACOLoader().setWorkerLimit(Math.min(4, navigator.hardwareConcurrency || 2));
+  const decoder = fetchDecoder(signal).then((files) => { draco.setDecoderPath(files); });
   decoder.catch(() => {}); // reported by the files that need it
-  const draco = new DRACOLoader().setDecoderPath(path).setWorkerLimit(Math.min(4, navigator.hardwareConcurrency || 2));
   const gltf = new GLTFLoader().setDRACOLoader(draco);
   const bytes = async (name: string, options?: AssetOptions) => (await loadAsset(BASE + name, { signal, priority: 1, ...options })).data;
   return {

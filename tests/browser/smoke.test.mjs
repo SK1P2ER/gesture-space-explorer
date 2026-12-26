@@ -102,7 +102,8 @@ async function open({ path = '/', camera = 'denied', delayFirstCamera = false, v
   const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
   const context = await browser.newContext({
     viewport, reducedMotion: 'reduce', acceptDownloads: true, permissions: [...(camera === 'fake' ? ['camera'] : []), ...permissions],
-    ...(bypass ? { extraHTTPHeaders: { 'x-vercel-protection-bypass': bypass, 'x-vercel-set-bypass-cookie': 'true' } } : {}),
+    // Vercel adds a toolbar of its own to previews (never to production), and the app's security policy blocks it.
+    extraHTTPHeaders: { ...(process.env.SMOKE_URL && { 'x-vercel-skip-toolbar': '1' }), ...(bypass && { 'x-vercel-protection-bypass': bypass, 'x-vercel-set-bypass-cookie': 'true' }) },
     ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' } : {}),
   });
   page = await context.newPage();

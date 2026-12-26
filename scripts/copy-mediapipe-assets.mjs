@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import { cp, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -36,6 +37,10 @@ if (!existsSync(join(wasmSrc, 'vision_wasm_internal.wasm'))) fail(`WASM not foun
 await rm(join(root, 'public', 'mediapipe'), { recursive: true, force: true });
 await mkdir(wasmDest, { recursive: true });
 await cp(wasmSrc, wasmDest, { recursive: true });
+// The app takes these (src/tracking/handTracker.ts). Not named .gz: some servers would unpack that on the way.
+for (const name of ['vision_wasm_internal.wasm', 'vision_wasm_nosimd_internal.wasm']) {
+  await writeFile(join(wasmDest, `${name}.gzip`), gzipSync(await readFile(join(wasmSrc, name)), { level: 9 }));
+}
 
 // --- Model --------------------------------------------------------------
 // Copy the checked-in model from assets/models/. If it is missing, download it

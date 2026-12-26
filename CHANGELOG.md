@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- **Weak connections:** when the connection breaks while the app loads the spaceport, the rocket, the planets or the hand model, each broken file goes on from where it stopped, in up to three tries, a little later each time. If only the walkers and the boats' wakes are missing, the city opens without them. Parts of the app that load later, such as the departure board, are asked for again too. Before, a file that broke halfway was lost and the city could stay away. At most three of these files load at once, the port on the screen before the planets behind it, a file that does not exist is not asked for again, and leaving the port ends its downloads.
+- **Weak connections:** when the connection breaks while the app loads the spaceport, the rocket, the planets or hand control, each broken file goes on from where it stopped, in up to three tries, a little later each time. If only the walkers and the boats' wakes are missing, the city opens without them. Parts of the app that load later, such as the departure board, are asked for again too. Before, a file that broke halfway was lost and the city could stay away. At most three of these files load at once, the port on the screen before the planets behind it, a file that does not exist is not asked for again, and leaving the port ends its downloads.
 - After a very slow city download, the simpler spaceport now gets its full time to open.
 
 ## 2.8.0 — 2026-12-26

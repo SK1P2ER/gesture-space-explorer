@@ -115,7 +115,3 @@ export function pause(ms: number, signal?: AbortSignal): Promise<void> {
 const queue = new AssetQueue();
 /** Every large file goes through one queue, so the cap holds for the whole page. */
 export const loadAsset = (url: string, options?: AssetOptions) => queue.load(url, options);
-
-/** Brings the Draco decoder's files into the browser's cache, where DRACOLoader (which tries only once) then finds them. */
-export const fetchDecoder = (path: string, signal?: AbortSignal) =>
-  Promise.all(['draco_wasm_wrapper.js', 'draco_decoder.wasm'].map((name) => loadAsset(path + name, { signal, priority: 1 })));

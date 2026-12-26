@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {fetchDecoder,loadAsset} from '../net/assetQueue';
+import {loadAsset} from '../net/assetQueue';
+import {fetchDecoder} from '../net/decoder';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {rememberMeshes} from './authoredMeshes';
@@ -27,7 +28,7 @@ export class LocalSpaceportScene {
   private readonly controls:OrbitControls;
   private readonly sun=new THREE.DirectionalLight(0xfff1dc,3);
   private readonly ambient=new THREE.HemisphereLight(0xdfe9ff,0x777a76,1.2);
-  private readonly draco=new DRACOLoader().setDecoderPath(`${ROOT}draco/`).setWorkerLimit(1);
+  private readonly draco=new DRACOLoader().setWorkerLimit(1);
   private model:THREE.Group|null=null;
   private spceLine:SpceLineVehicle|null=null;
   private authoredStack:THREE.Object3D|null=null;
@@ -80,7 +81,8 @@ export class LocalSpaceportScene {
   private makeVehicle(low:boolean){return new Rocket({design:'shuttle',engines:5,quality:low?'low':'high',textureSize:low?64:512});}
   async load(signal:AbortSignal) {
     try {
-      let [asset,metadata,vehicleData]=await Promise.all([loadAsset(`${ROOT}tanegashima-m03.glb`,{signal,priority:1}),loadAsset(`${ROOT}site.json`,{signal,priority:1}),this.designModule?null:fetchSpceLineVehicle(ROOT,signal),fetchDecoder(`${ROOT}draco/`,signal)]);
+      let [asset,metadata,vehicleData,decoder]=await Promise.all([loadAsset(`${ROOT}tanegashima-m03.glb`,{signal,priority:1}),loadAsset(`${ROOT}site.json`,{signal,priority:1}),this.designModule?null:fetchSpceLineVehicle(ROOT,signal),fetchDecoder(signal)]);
+      this.draco.setDecoderPath(decoder);
       const site=JSON.parse(new TextDecoder().decode(metadata.data)) as SpaceportSite;
       const gltf=await new GLTFLoader().setDRACOLoader(this.draco).parseAsync(asset.data,ROOT);
       this.model=gltf.scene;
