@@ -51,7 +51,7 @@ export async function fetchSpceLineVehicle(
   signal: AbortSignal,
 ): Promise<SpceLineFetchData> {
   const [carBuf, paxBuf] = await Promise.all(['spce-line.glb', 'spce-line-passengers.glb'].map(
-    (name) => loadAsset(assetRoot + name, { signal }).then(({ data }) => data, () => null),
+    (name) => loadAsset(assetRoot + name, { signal, priority: 1 }).then(({ data }) => data, () => null),
   ));
   return { carBuf, paxBuf };
 }

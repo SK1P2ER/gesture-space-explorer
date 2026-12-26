@@ -5,8 +5,8 @@ export interface Asset { data: ArrayBuffer; type: string }
 export interface AssetOptions {
   /** Aborted when the view that needs the file is left: an open request ends, a waiting one never starts. */
   signal?: AbortSignal;
-  /** Goes before the files that wait. */
-  urgent?: boolean;
+  /** Higher goes first: 2 the rocket and the hand model, 1 the port on the screen, 0 (the default) the planets behind it. */
+  priority?: number;
   onProgress?: (fraction: number) => void;
 }
 interface QueueOptions {
@@ -25,10 +25,10 @@ const transient = (error: unknown) => !(error instanceof AssetError) || error.st
  */
 export class AssetQueue {
   private open = 0;
-  private readonly waiting: (() => void)[] = [];
+  private readonly waiting: { priority: number; go: () => void }[] = [];
   private readonly o: Required<QueueOptions>;
   constructor(options: QueueOptions = {}) {
-    this.o = { limit: 4, attempts: 3, baseMs: 500, stallMs: 20_000, random: Math.random, fetch: (url, init) => fetch(url, init), ...options };
+    this.o = { limit: 3, attempts: 3, baseMs: 500, stallMs: 20_000, random: Math.random, fetch: (url, init) => fetch(url, init), ...options };
   }
 
   async load(url: string, options: AssetOptions = {}): Promise<Asset> {
@@ -43,18 +43,19 @@ export class AssetQueue {
     }
   }
 
-  private enter({ signal, urgent }: AssetOptions): Promise<void> {
+  private enter({ signal, priority = 0 }: AssetOptions): Promise<void> {
     signal?.throwIfAborted();
     if (this.open < this.o.limit) { this.open++; return Promise.resolve(); }
     return new Promise((resolve, reject) => {
-      const go = () => { signal?.removeEventListener('abort', quit); resolve(); };
-      const quit = () => { this.waiting.splice(this.waiting.indexOf(go), 1); reject(signal!.reason); };
+      const turn = { priority, go: () => { signal?.removeEventListener('abort', quit); resolve(); } };
+      const quit = () => { this.waiting.splice(this.waiting.indexOf(turn), 1); reject(signal!.reason); };
       signal?.addEventListener('abort', quit, { once: true });
-      if (urgent) this.waiting.unshift(go); else this.waiting.push(go);
+      const at = this.waiting.findIndex((other) => other.priority < priority);
+      this.waiting.splice(at < 0 ? this.waiting.length : at, 0, turn);
     });
   }
   /** Hands the place to the next file, or frees it. */
-  private leave() { const next = this.waiting.shift(); if (next) next(); else this.open--; }
+  private leave() { const next = this.waiting.shift(); if (next) next.go(); else this.open--; }
 
   private async request(url: string, { signal, onProgress }: AssetOptions): Promise<Asset> {
     const own = new AbortController(), quit = () => own.abort(signal!.reason);
@@ -98,3 +99,7 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
 const queue = new AssetQueue();
 /** Every large file goes through one queue, so the cap holds for the whole page. */
 export const loadAsset = (url: string, options?: AssetOptions) => queue.load(url, options);
+
+/** Brings the Draco decoder's files into the browser's cache, where DRACOLoader (which tries only once) then finds them. */
+export const fetchDecoder = (path: string, signal?: AbortSignal) =>
+  Promise.all(['draco_wasm_wrapper.js', 'draco_decoder.wasm'].map((name) => loadAsset(path + name, { signal, priority: 1 })));

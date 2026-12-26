@@ -47,7 +47,7 @@ export async function createHandTracker(
   signal?.throwIfAborted();
   const [fileset, model] = await Promise.all([
     FilesetResolver.forVisionTasks(WASM_PATH),
-    loadAsset(MODEL_PATH, { signal, onProgress, urgent: true }),
+    loadAsset(MODEL_PATH, { signal, onProgress, priority: 2 }),
   ]);
   signal?.throwIfAborted();
 

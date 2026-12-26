@@ -91,13 +91,12 @@ describe('backoff', () => {
 });
 
 describe('concurrency', () => {
-  it('keeps at most four requests open and starts the next when one ends', async () => {
+  it('keeps at most three requests open and starts the next when one ends', async () => {
     const { fetch, open } = hanging(), queue = new AssetQueue({ fetch });
     const all = Promise.all(['a', 'b', 'c', 'd', 'e', 'f'].map((n) => queue.load(n)));
-    await settle(); expect(open.map((o) => o.url)).toEqual(['a', 'b', 'c', 'd']);
-    open[1].answer(ok()); await settle(); expect(open.map((o) => o.url)).toEqual(['a', 'b', 'c', 'd', 'e']);
-    for (const o of open) o.answer(ok());
-    await settle(); open[5].answer(ok());
+    await settle(); expect(open.map((o) => o.url)).toEqual(['a', 'b', 'c']);
+    open[1].answer(ok()); await settle(); expect(open.map((o) => o.url)).toEqual(['a', 'b', 'c', 'd']);
+    for (let i = 0; i < 6; i++) { open[i].answer(ok()); await settle(); }
     expect(await all).toHaveLength(6);
   });
 
@@ -121,7 +120,7 @@ describe('concurrency', () => {
     });
     const queue = new AssetQueue({ fetch }), all = Promise.all(Array.from({ length: 30 }, (_, i) => queue.load(`f${i}`)));
     await vi.runAllTimersAsync();
-    expect(await all).toHaveLength(30); expect(most).toBe(4); expect(fetch).toHaveBeenCalledTimes(90);
+    expect(await all).toHaveLength(30); expect(most).toBe(3); expect(fetch).toHaveBeenCalledTimes(90);
   });
 
   it('gives its place away while it waits to retry', async () => {
@@ -131,12 +130,12 @@ describe('concurrency', () => {
     await vi.runAllTimersAsync(); await Promise.all(both);
   });
 
-  it('lets an urgent file pass those that wait', async () => {
+  it('takes what is needed first, and equal files in their order', async () => {
     const { fetch, open } = hanging(), queue = new AssetQueue({ fetch, limit: 1 });
-    const all = [queue.load('a'), queue.load('b'), queue.load('hand', { urgent: true })];
-    for (let i = 0; i < 3; i++) { await settle(); open[i].answer(ok()); }
+    const all = [queue.load('a'), queue.load('planet'), queue.load('city1', { priority: 1 }), queue.load('hand', { priority: 2 }), queue.load('city2', { priority: 1 })];
+    for (let i = 0; i < 5; i++) { await settle(); open[i].answer(ok()); }
     await Promise.all(all);
-    expect(open.map((o) => o.url)).toEqual(['a', 'hand', 'b']);
+    expect(open.map((o) => o.url)).toEqual(['a', 'hand', 'city1', 'city2', 'planet']);
   });
 });
 

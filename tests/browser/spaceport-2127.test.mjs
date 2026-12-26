@@ -131,7 +131,7 @@ test('a city that cannot be downloaded leaves the authored port, and a flight ca
   } finally { await context.close(); }
 });
 
-test('a connection that resets every file once still brings the city, at most four files at a time', async () => {
+test('a connection that resets every file once still brings the city, at most three files at a time', async () => {
   const tries = new Map();
   let now = 0, most = 0;
   const answer = async (route) => {
@@ -146,7 +146,7 @@ test('a connection that resets every file once still brings the city, at most fo
     assert.equal(await designed(page), true);
     assert.ok(tries.size > 10, `${tries.size} files`);
     assert.ok([...tries.values()].every((n) => n === 2), JSON.stringify([...tries]));
-    assert.ok(most <= 4, `${most} at once`);
+    assert.ok(most <= 3, `${most} at once`);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
@@ -162,7 +162,7 @@ test('leaving the port while the city loads ends its downloads', async () => {
     await page.evaluate(() => window.__app.localSpaceport.leave());
     await page.waitForTimeout(1500);
     const asked = held.length;
-    assert.ok(asked <= 4, `${asked} at once`);
+    assert.ok(asked <= 3, `${asked} at once`);
     assert.ok(held.every((request) => request.failure()), 'every open request is ended');
     await page.waitForTimeout(1500);
     assert.equal(held.length, asked, 'nothing is asked for again');

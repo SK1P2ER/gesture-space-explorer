@@ -21,7 +21,7 @@ export async function loadShuttleDesign(quality: 'low' | 'high'): Promise<Shuttl
   if (!pending) {
     pending = Promise.all([
       import('three/addons/loaders/GLTFLoader.js'),
-      loadAsset(`${import.meta.env.BASE_URL}rocket/shuttle-${quality}.glb`, { urgent: true }),
+      loadAsset(`${import.meta.env.BASE_URL}rocket/shuttle-${quality}.glb`, { priority: 2 }),
     ]).then(([{ GLTFLoader }, { data }]) => new GLTFLoader().parseAsync(data, `${import.meta.env.BASE_URL}rocket/`)).then(({ scene }) => {
       const booster = scene.getObjectByName('rocket_booster');
       const orbiter = scene.getObjectByName('rocket_orbiter');
