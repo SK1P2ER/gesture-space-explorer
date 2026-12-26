@@ -12,6 +12,8 @@ export interface AssetOptions {
 }
 interface QueueOptions {
   limit?: number; attempts?: number; baseMs?: number; stallMs?: number;
+  /** A try that adds this much to a file that can be resumed is not counted. The file's size bounds how often that happens. */
+  stepBytes?: number;
   random?: () => number; fetch?: (url: string, init?: RequestInit) => Promise<Response>;
 }
 
@@ -31,18 +33,21 @@ export class AssetQueue {
   private readonly waiting: { priority: number; go: () => void }[] = [];
   private readonly o: Required<QueueOptions>;
   constructor(options: QueueOptions = {}) {
-    this.o = { limit: 3, attempts: 3, baseMs: 500, stallMs: 20_000, random: Math.random, fetch: (url, init) => fetch(url, init), ...options };
+    this.o = { limit: 3, attempts: 3, baseMs: 500, stallMs: 20_000, stepBytes: 1_000_000, random: Math.random, fetch: (url, init) => fetch(url, init), ...options };
   }
 
   async load(url: string, options: AssetOptions = {}): Promise<Asset> {
     const file: Started = { parts: [], size: 0, total: 0, tag: '', type: '' };
+    let kept = 0;
     for (let attempt = 1; ; attempt++) {
       await this.enter(options);
       let failure: unknown;
       try { return await this.request(url, options, file); } catch (error) { failure = error; } finally { this.leave(); }
       options.signal?.throwIfAborted();
-      if (attempt >= this.o.attempts || !transient(failure)) throw failure;
-      const wait = backoff(attempt, this.o.baseMs, this.o.random);
+      if (!transient(failure)) throw failure;
+      if (file.tag && file.size >= kept + this.o.stepBytes) { kept = file.size; attempt = 0; }
+      else if (attempt >= this.o.attempts) throw failure;
+      const wait = backoff(Math.max(1, attempt), this.o.baseMs, this.o.random);
       await pause(Math.min(MAX_WAIT_MS, Math.max(wait, failure instanceof AssetError ? failure.retryAfterMs : 0)), options.signal);
     }
   }

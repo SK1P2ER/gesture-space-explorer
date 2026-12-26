@@ -59,6 +59,31 @@ describe('retries', () => {
     expect(fetch.mock.calls[0][1].headers).toBeUndefined();
     expect(fetch.mock.calls[2][1].headers).toEqual({ Range: 'bytes=4-', 'If-Range': '"v1"' });
   });
+  describe('a large file', () => {
+    /** Two bytes from `from` on, then a reset. */
+    const two = (from: number, tag = '"v1"') => {
+      let sent = false;
+      return new Response(new ReadableStream<Uint8Array>({
+        pull(c) { if (sent) c.error(new TypeError('network error')); else { sent = true; c.enqueue(new TextEncoder().encode('0123456789'.slice(from, from + 2))); } },
+      }, { highWaterMark: 0 }), { status: from ? 206 : 200, headers: { ...(tag && { etag: tag }), ...(from && { 'content-range': `bytes ${from}-9/10` }) } });
+    };
+    it('does not use up a try that brought a good part of it', async () => {
+      const fetch = vi.fn(async (_: string, init?: RequestInit) => { const from = Number(/\d+/.exec((init!.headers as Record<string, string> | undefined)?.Range ?? '0')); return from === 8 ? rest(8) : two(from); });
+      const loading = new AssetQueue({ fetch, stepBytes: 2 }).load('a');
+      await vi.runAllTimersAsync();
+      expect(text((await loading).data)).toBe('0123456789'); expect(fetch).toHaveBeenCalledTimes(5);
+    });
+    it('gives up after three tries in a row that brought too little', async () => {
+      const fetch = vi.fn().mockResolvedValueOnce(two(0)).mockRejectedValue(reset()), loading = new AssetQueue({ fetch, stepBytes: 2 }).load('a').catch(() => 'failed');
+      await vi.runAllTimersAsync();
+      expect(await loading).toBe('failed'); expect(fetch).toHaveBeenCalledTimes(4);
+    });
+    it('counts every try when the file has to begin anew each time', async () => {
+      const fetch = vi.fn(async () => two(0, '')), loading = new AssetQueue({ fetch, stepBytes: 2 }).load('a').catch(() => 'failed');
+      await vi.runAllTimersAsync();
+      expect(await loading).toBe('failed'); expect(fetch).toHaveBeenCalledTimes(3);
+    });
+  });
   it.each([
     ['the server sends the whole file', () => new Response('whole')],
     ['the file has no ETag', () => new Response('whole'), {}],
