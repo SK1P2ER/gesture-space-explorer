@@ -1,3 +1,4 @@
+import { loadCode } from '../net/loadCode';
 import * as THREE from 'three';
 import { loadAsset } from '../net/assetQueue';
 
@@ -20,7 +21,7 @@ export async function loadShuttleDesign(quality: 'low' | 'high'): Promise<Shuttl
   let pending = templates.get(quality);
   if (!pending) {
     pending = Promise.all([
-      import('three/addons/loaders/GLTFLoader.js'),
+      loadCode(() => import('three/addons/loaders/GLTFLoader.js')),
       loadAsset(`${import.meta.env.BASE_URL}rocket/shuttle-${quality}.glb`, { priority: 2 }),
     ]).then(([{ GLTFLoader }, { data }]) => new GLTFLoader().parseAsync(data, `${import.meta.env.BASE_URL}rocket/`)).then(({ scene }) => {
       const booster = scene.getObjectByName('rocket_booster');

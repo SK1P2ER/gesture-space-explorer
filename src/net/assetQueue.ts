@@ -16,6 +16,8 @@ interface QueueOptions {
 }
 
 const MAX_WAIT_MS = 10_000;
+/** Doubles with every try; half of it is chance, so that files lost together do not come back together. */
+export const backoff = (attempt: number, baseMs = 500, random = Math.random) => baseMs * 2 ** (attempt - 1) * (.5 + random() / 2);
 /** A broken connection has no status. Of the answers, only these can be different the next time. */
 const transient = (error: unknown) => !(error instanceof AssetError) || error.status === 408 || error.status === 429 || error.status >= 500;
 
@@ -40,8 +42,8 @@ export class AssetQueue {
       try { return await this.request(url, options, file); } catch (error) { failure = error; } finally { this.leave(); }
       options.signal?.throwIfAborted();
       if (attempt >= this.o.attempts || !transient(failure)) throw failure;
-      const backoff = this.o.baseMs * 2 ** (attempt - 1) * (.5 + this.o.random() / 2);
-      await pause(Math.min(MAX_WAIT_MS, Math.max(backoff, failure instanceof AssetError ? failure.retryAfterMs : 0)), options.signal);
+      const wait = backoff(attempt, this.o.baseMs, this.o.random);
+      await pause(Math.min(MAX_WAIT_MS, Math.max(wait, failure instanceof AssetError ? failure.retryAfterMs : 0)), options.signal);
     }
   }
 
@@ -102,7 +104,7 @@ export class AssetQueue {
   }
 }
 
-function pause(ms: number, signal?: AbortSignal): Promise<void> {
+export function pause(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const quit = () => { clearTimeout(timer); reject(signal!.reason); };
     const timer = setTimeout(() => { signal?.removeEventListener('abort', quit); resolve(); }, ms);

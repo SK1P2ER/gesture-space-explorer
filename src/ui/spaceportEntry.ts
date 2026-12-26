@@ -1,3 +1,4 @@
+import { loadCode } from '../net/loadCode';
 import type { Lang } from '../data/bodies';
 import type { SpaceportView } from './spaceportView';
 import type { DesignModule } from '../scene/portDesign';
@@ -65,7 +66,7 @@ export class SpaceportEntry {
   }
   private async ensure() {
     if (this.owner) return this.owner;
-    if (!this.loading) this.loading = import('./spaceportView').then(({SpaceportView})=>{
+    if (!this.loading) this.loading = loadCode(() => import('./spaceportView')).then(({SpaceportView})=>{
       const view = new SpaceportView(this.loadDesign);
       if (this.disposed) { view.dispose(); throw new Error('Spaceport owner disposed'); }
       this.owner = view; return view;

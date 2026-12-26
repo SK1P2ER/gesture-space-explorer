@@ -1,3 +1,4 @@
+import { loadCode } from '../net/loadCode';
 import { config } from '../config';
 import type { GestureEngine } from '../gestures/engine';
 import type { ExtraGestures } from '../gestures/extras';
@@ -116,7 +117,7 @@ export class TrackingSession {
     const { video, deps, controller } = this;
     if (!this.current()) return; // stopped in the constructor: the page is hidden
     // Start both loads together; handle detector rejection immediately even while camera permission is pending.
-    const trackerPromise = import('../tracking/handTracker').then(async ({ createHandTracker }) => {
+    const trackerPromise = loadCode(() => import('../tracking/handTracker')).then(async ({ createHandTracker }) => {
       if (!this.current()) return null;
       const tracker = await createHandTracker(config.tracking, (p) => {
         if (this.current() && deps.state.status.kind === 'loading') deps.state.status = { kind: 'loading', progress: p };

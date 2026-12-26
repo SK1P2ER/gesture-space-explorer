@@ -1,3 +1,4 @@
+import { loadCode } from '../net/loadCode';
 import type {LocalSpaceportScene,GroundPose} from './localSpaceportScene';
 import type {DesignModule} from './portDesign';
 import type {ViewpointId} from './spaceport/types';
@@ -70,7 +71,7 @@ export class LocalSpaceport {
     let deadline=limit();
     // A redesign that cannot be fetched must not cost the visitor the port: the authored one opens instead.
     const design=this.loadDesign?.(controller.signal).catch(error=>{if(!controller.signal.aborted)console.warn('The redesigned port is unavailable; opening the authored port',error);return null;})??null;
-    void Promise.all([import('./localSpaceportScene'),design]).then(async([{LocalSpaceportScene},designModule])=>{
+    void Promise.all([loadCode(()=>import('./localSpaceportScene')),design]).then(async([{LocalSpaceportScene},designModule])=>{
       if(controller.signal.aborted)return;
       // However long the design took, what opens now gets its full time.
       clearTimeout(deadline);deadline=limit();

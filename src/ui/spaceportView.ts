@@ -1,3 +1,4 @@
+import { loadCode } from '../net/loadCode';
 import type { P24CameraName } from '../scene/p24BlenderLook';
 import type { Lang } from '../data/bodies';
 import type { SpaceportPreview, SpaceportCamera } from '../scene/spaceportPreview';
@@ -630,7 +631,7 @@ export class SpaceportView {
     for (const element of this.controls.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button,input')) element.disabled = true;
     try {
       const [{ SpaceportPreview }, design] = await Promise.all([
-        import('../scene/spaceportPreview'),
+        loadCode(() => import('../scene/spaceportPreview')),
         this.loadDesign?.(request.signal).catch((error) => { if (!request.signal.aborted) console.warn('The redesigned port is unavailable; showing the authored port', error); return null; }) ?? null,
       ]);
       if (request.signal.aborted || !this.active) return;

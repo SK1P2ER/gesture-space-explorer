@@ -706,6 +706,16 @@ test('Launch Preview recovers after connectivity drops during the model download
   }
 });
 
+test('the departure board comes, styled, after its style sheet is lost once', async (t) => {
+  if (!process.env.SMOKE_PREVIEW) return t.skip('only a build has style sheets of its own');
+  let asked = 0;
+  await open({ path: '/?site=ground&base=tanegashima&flags=spaceport2127&lang=en', setup: (page) =>
+    page.route(/\/assets\/terminalHud-[^/]*\.css$/, (route) => (++asked === 1 ? route.abort('connectionreset') : route.continue())) });
+  await page.locator('#terminal-start').waitFor({ state: 'attached' });
+  assert.equal(asked, 2);
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('link[rel=stylesheet]')].filter((l) => /terminalHud/.test(l.href) && l.sheet).length), 1);
+});
+
 test('opt-in Launch Preview loads and retries only the lite model from the globe', async () => {
   const models = [];
   const variant = '**/spaceport/tanegashima-m03-lite.glb';
