@@ -168,7 +168,14 @@ export class AssetQueue {
 function waitForNetwork(signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
+    // A brief disconnect should recover automatically. Longer outages should
+    // return control to the view's Retry action before its own timeout.
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new DOMException('Still offline', 'NetworkError'));
+    }, MAX_WAIT_MS);
     const cleanup = () => {
+      clearTimeout(timer);
       window.removeEventListener('online', resume);
       signal.removeEventListener('abort', cancel);
     };

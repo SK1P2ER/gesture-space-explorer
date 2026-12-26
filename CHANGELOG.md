@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- **Weak connections** — Three files can download at a time. The app waits for a connection when offline. It resumes interrupted downloads only when the server confirms the same file and byte range. Compressed responses and files without a strong validator restart from the beginning. Three unsuccessful tries normally stop a download. Each additional 1 MB retained resets that count, subject to 12 requests and 90 seconds per file including queue time. Shorter view limits still apply. Missing walkers or boat wakes no longer prevent the city from opening.
+- **Weak connections** — Three files can download at a time. The app waits up to 10 seconds for a connection when offline, then lets the view offer a retry or fallback. It resumes interrupted downloads only when the server confirms the same file and byte range. Compressed responses and files without a strong validator restart from the beginning. Three unsuccessful tries normally stop a download. Each additional 1 MB retained resets that count, subject to 12 requests and 90 seconds per file including queue time. Shorter view limits still apply. Missing walkers or boat wakes no longer prevent the city from opening.
 - **Camera privacy** — Cancelling hand tracking releases temporary engine URLs. If startup keeps making slow progress, the camera still shuts off after two minutes of initialization following camera acquisition.
 - **Spaceport** — The ground view shows how many city files have loaded. Choose the smaller port during loading, or retry the city from the fallback view.
 - After a very slow city download, the simpler spaceport now gets its full time to open.

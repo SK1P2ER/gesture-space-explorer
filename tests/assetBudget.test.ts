@@ -106,3 +106,16 @@ it('rechecks connectivity after waiting for a slot without charging an attempt',
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('returns control to Retry after a sustained outage and never replays stale work', async () => {
+  const win = offline(), fetch = vi.fn(async () => new Response('ok'));
+  const queue = new AssetQueue({ fetch });
+  const pending = queue.load('model').catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await pending).toMatchObject({ name: 'NetworkError' });
+  expect(vi.getTimerCount()).toBe(0);
+  win.navigator.onLine = true;
+  win.dispatchEvent(new Event('online'));
+  await queue.load('model');
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
