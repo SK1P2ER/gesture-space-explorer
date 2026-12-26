@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { preparePrivateMediaPipe } from './scripts/mediapipe-privacy/prepare.mjs';
@@ -11,6 +13,22 @@ const mediapipeVersion: string = JSON.parse(
 ).version;
 const appVersion: string = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 
+// Pin decoded public assets to the build, independently of CDN compression and ETags.
+function assetIntegrity() {
+  const entries: Record<string, [number, string]> = {};
+  for (const dir of ['spaceport2127', 'spaceport', 'textures', 'models', 'mediapipe', 'rocket']) {
+    const folder = join(root, 'public', dir);
+    for (const file of readdirSync(folder, { recursive: true, withFileTypes: true })) {
+      if (!file.isFile() || /\.(md|txt)$/i.test(file.name)) continue;
+      const path = join(file.parentPath, file.name);
+      const bytes = readFileSync(path);
+      const key = dir + '/' + path.slice(folder.length + 1).replaceAll('\\', '/');
+      entries[key] = [bytes.length, createHash('sha256').update(bytes).digest('hex')];
+    }
+  }
+  return Object.fromEntries(Object.entries(entries).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+}
+
 export default defineConfig(async () => ({
   resolve: {
     // Use hash-verified patched copies; never rewrite installed dependencies.
@@ -21,6 +39,7 @@ export default defineConfig(async () => ({
   },
   define: {
     __MEDIAPIPE_VERSION__: JSON.stringify(mediapipeVersion),
+    __ASSET_INTEGRITY__: JSON.stringify(assetIntegrity()),
     __APP_VERSION__: JSON.stringify(appVersion),
   },
   server: {

@@ -5,6 +5,13 @@ import { config } from '../src/config';
 import { createHandTracker, resolveInitialDelegate, type HandTracker } from '../src/tracking/handTracker';
 import { deferred, FakeVideo } from './helpers/media';
 
+// These detector fixtures use synthetic bytes, independent of the installed model.
+vi.mock('../src/net/assetQueue', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/net/assetQueue')>();
+  const queue = new actual.AssetQueue();
+  return { ...actual, loadAsset: queue.load.bind(queue) };
+});
+
 vi.mock('@mediapipe/tasks-vision', () => ({
   FilesetResolver: { forVisionTasks: vi.fn() },
   HandLandmarker: { createFromOptions: vi.fn() },

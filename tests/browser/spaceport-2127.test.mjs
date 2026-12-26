@@ -55,6 +55,17 @@ const grounded = async (page) => {
   await page.waitForSelector('#scene[data-site-detail="ready"]', { state: 'attached' });
 };
 const designed = (page) => page.evaluate(() => !!window.__app.localSpaceport.scene?.design);
+// Exercise the same controls for the automatic fallback and a voluntary switch.
+async function roundTripViaEarthMap(page, requests) {
+  const before = requests.filter((r) => CITY.test(r)).length;
+  await page.locator('#earth-map').evaluate((button) => button.click());
+  await page.waitForFunction(() => !window.__app.localSpaceport.requested && !document.querySelector('#enter-spaceport').hidden);
+  await page.locator('#enter-spaceport').evaluate((button) => button.click());
+  assert.equal(await page.evaluate(() => window.__app.localSpaceport.active), true, 'the ready port returns immediately');
+  await grounded(page);
+  assert.equal(await designed(page), false);
+  assert.equal(requests.filter((r) => CITY.test(r)).length, before, 'Earth map did not restart city downloads');
+}
 const query = (page) => page.evaluate(() => Object.fromEntries(new URLSearchParams(location.search)));
 
 test('the bare address opens the city, and the address bar then names it', async (t) => {
@@ -122,9 +133,10 @@ test('without a graphics card the bare address opens the solar system, and the p
 });
 
 test('a city that cannot be downloaded leaves the authored port, and a flight can still be planned', async () => {
-  const { context, page, errors } = await open(CITY_LINK, { block: /\/spaceport2127\/[^?]*\.(glb|bin|json|hdr)/ });
+  const { context, page, errors, requests } = await open(CITY_LINK, { block: /\/spaceport2127\/[^?]*\.(glb|bin|json|hdr)/ });
   try {
     assert.equal(await designed(page), false);
+    await roundTripViaEarthMap(page, requests);
     await page.locator('#terminal-start').click();
     await page.locator('#destination-picker .sl-selector').waitFor();
     assert.deepEqual(errors, []);
@@ -147,6 +159,7 @@ test('on a phone, switch a slow city to the smaller port, preview it and retry t
     await grounded(page);
     assert.equal(await designed(page), false);
     assert.ok(held.length && held.every((r) => r.failure()), 'the smaller port cancels the pending city files');
+    await roundTripViaEarthMap(page, requests);
     const count = () => requests.filter((r) => CITY.test(r)).length;
     const before = count();
     await page.locator('#terminal-details').tap();
@@ -256,4 +269,32 @@ test('the Launch Preview shows the city, every view moves the camera, and the la
     assert.ok(heights.every(Number.isFinite), `${heights}`);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
+});
+
+test('loading the city shows progress and the data saver before scrolling, including after rotation', async () => {
+  for (const lang of ['en', 'my', 'ja']) {
+    const { context, page, errors } = await open('/?base=tanegashima&site=ground&flags=spaceport2127&lang=' + lang, {
+      block: /\/spaceport2127\/[^?]*\.glb$/, ground: false, answer: () => {}, // keep the city loading
+    });
+    try {
+      await page.locator('.spaceport-view-caption').filter({ hasText: /[1-9]/ }).waitFor();
+      for (const [width, height] of [[390, 664], [844, 390], [856, 226], [568, 232], [390, 844], [1366, 768]]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForFunction(() => {
+          const panel = document.querySelector('#base-panel');
+          const box = panel.getBoundingClientRect();
+          const menu = document.querySelector('#menu').getBoundingClientRect();
+          const hit = document.elementFromPoint(menu.left + menu.width / 2, menu.top + menu.height / 2);
+          if (hit?.closest('#picker-entry')) return false;
+          return panel.scrollTop === 0 && ['.spaceport-view-caption', '#spaceport-data-mode'].every((selector) => {
+            const node = document.querySelector(selector), r = node.getBoundingClientRect();
+            return r.width && r.height && r.top >= box.top && r.bottom <= box.bottom &&
+              r.left >= box.left && r.right <= box.right && node.scrollWidth <= node.clientWidth &&
+              node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          });
+        }, null, { timeout: 5000 }).catch((e) => assert.fail([lang, width, height, e.message].join(' ')));
+      }
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
 });

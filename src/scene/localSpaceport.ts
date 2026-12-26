@@ -20,13 +20,15 @@ export class LocalSpaceport {
   resolutionScale=1;
   /** Set by ?flags=spaceport2126 or spaceport2127: fetches the redesign. Null (the default): the authored port, and nothing extra is loaded. */
   loadDesign:((signal:AbortSignal,onFile?:()=>void)=>Promise<DesignModule>)|null=null;
-  /** Only this visit. A failing city falls back to the same view as choosing the smaller port. */
-  simple=false;
+  /** Use less data lasts until Retry city or a new page. A network fallback belongs only to its scene. */
+  private preferSimple=false;
+  private fallback=false;
+  get simple(){return this.preferSimple||this.fallback;}
   filesReady=0;
   selectSimple(simple:boolean){
     if(!this.loadDesign)return;
     this.release();
-    this.simple=simple;
+    this.preferSimple=simple;
     this.enter();
   }
   /** Elevation of the Sun over the port, degrees (the redesign's sky follows it). */
@@ -54,7 +56,7 @@ export class LocalSpaceport {
   /** Hides the port behind another screen, such as the destination picker; a download goes on for the way back. */
   map(){this.requested=false;this.suppressed=true;this.host.hidden=true;}
   /** The visitor chose to leave the port: what is still loading ends. */
-  leave(){if(this.status==='loading'||this.simple)this.release();this.map();}
+  leave(){if(this.status==='loading')this.release();this.map();}
   reset(){this.scene?.reset();}
   get activeView():ViewpointId|null{return this.scene?.activeView??null;}
   goTo(id:ViewpointId,reduced:boolean){this.scene?.goTo(id,reduced);}
@@ -84,7 +86,7 @@ export class LocalSpaceport {
       if(!controller.signal.aborted&&controller===this.controller)this.filesReady++;
     }).catch(error=>{
       if(!controller.signal.aborted&&controller===this.controller){
-        this.simple=true;
+        this.fallback=true;
         console.warn('The redesigned port is unavailable; opening the authored port',error);
       }
       return null;
@@ -103,6 +105,6 @@ export class LocalSpaceport {
     }).catch(error=>{if(this.controller!==controller)return;this.loadingScene=null;this.status='failed';console.warn('Ground spaceport unavailable; Earth map remains usable',error);}).finally(()=>clearTimeout(deadline));
   }
   render(state:SpaceportVehicle,dt:number,low:boolean,night:number,insets:Readonly<Insets>,reduced:boolean,scale=1){this.resolutionScale=Math.max(.6,scale);if(this.active)this.scene?.render(state,dt,low,night,insets,reduced,this.resolutionScale,this.sunElevation);}
-  private release(){this.controller?.abort();this.controller=null;this.loadingScene?.dispose();this.loadingScene=null;this.scene?.dispose();this.scene=null;this.status='idle';this.simple=false;this.filesReady=0;}
+  private release(){this.controller?.abort();this.controller=null;this.loadingScene?.dispose();this.loadingScene=null;this.scene?.dispose();this.scene=null;this.status='idle';this.fallback=false;this.filesReady=0;}
   dispose(){this.release();this.host.remove();}
 }

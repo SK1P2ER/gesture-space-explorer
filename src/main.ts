@@ -1486,7 +1486,7 @@ renderer.setAnimationLoop((now) => {
   basePanel.render(modes.mode === 'baseView' && !mission.horizon && !sheetAside ? mission.base?.base ?? null : null, state.lang, mission.destination?.base.id ?? null, hereSky, build.enabled,
     spaceportAvailable ? spaceport.root : mission.base?.base.id === RETURN_ROUTE.from ? jezeroViewActions
       : mission.base?.base.id === MOON_RETURN_ROUTE.from ? moonViewActions : cinematicAvailable ? cinematicControls.root : undefined,
-    bookedJourney && bookedJourney.from === mission.base?.base.id ? 'travel' : 'overview');
+    bookedJourney && bookedJourney.from === mission.base?.base.id ? 'travel' : 'overview', spaceportAvailable ? japanViewControls.notice : undefined);
   if (pickerFlow.openPortOverview && spaceportAvailable && !sheetAside) {
     pickerFlow.openPortOverview = false;
     basePanel.showOverview();

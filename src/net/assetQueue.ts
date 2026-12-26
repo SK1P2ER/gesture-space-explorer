@@ -6,13 +6,16 @@ interface Started { parts: Uint8Array[]; size: number; total: number; tag: strin
 export interface AssetOptions {
   /** Aborted when the view that needs the file is left: an open request ends, a waiting one never starts. */
   signal?: AbortSignal;
-  /** Higher goes first: 2 the rocket and the hand model, 1 the port on the screen, 0 (the default) the planets behind it. */
+  /** Higher goes first: 3 hand tracking, 2 rocket, 1 visible port, 0 (default) background textures. */
   priority?: number;
   /** Called for every part that arrives; 0 while the size is unknown. */
   onProgress?: (fraction: number) => void;
 }
+type IntegrityMap = Readonly<Record<string, readonly [bytes: number, sha256: string] | undefined>>;
+declare const __ASSET_INTEGRITY__: IntegrityMap;
 interface QueueOptions {
-  /** Absolute limits include progress-making retries and time waiting for a slot. */
+  integrity?: IntegrityMap;
+  /** Includes retries, backoff and offline waits. Time queued behind other files is free. */
   deadlineMs?: number; maxRequests?: number;
   limit?: number; attempts?: number; baseMs?: number; stallMs?: number;
   /** A try that adds this much to a file that can be resumed is not counted. The file's size bounds how often that happens. */
@@ -34,10 +37,11 @@ const transient = (error: unknown) => !(error instanceof AssetError) || error.st
  */
 export class AssetQueue {
   private open = 0;
+  private handDownloads = 0;
   private readonly waiting: { priority: number; go: () => void }[] = [];
   private readonly o: Required<QueueOptions>;
   constructor(options: QueueOptions = {}) {
-    this.o = { deadlineMs: 90_000, maxRequests: 12, limit: 3, attempts: 3, baseMs: 500, stallMs: 20_000, stepBytes: 1_000_000, random: Math.random, fetch: (url, init) => fetch(url, init), ...options };
+    this.o = { integrity: {}, deadlineMs: 240_000, maxRequests: 12, limit: 3, attempts: 3, baseMs: 500, stallMs: 20_000, stepBytes: 1_000_000, random: Math.random, fetch: (url, init) => fetch(url, init), ...options };
   }
 
   async load(url: string, options: AssetOptions = {}): Promise<Asset> {
@@ -45,34 +49,47 @@ export class AssetQueue {
     const cancel = () => life.abort(options.signal?.reason);
     options.signal?.throwIfAborted();
     options.signal?.addEventListener('abort', cancel, { once: true });
-    const deadline = setTimeout(() => life.abort(new DOMException('Asset download timed out', 'TimeoutError')), this.o.deadlineMs);
+    // A healthy hand model transfer can exceed 90 s when sharing a 1 Mbit/s link.
+    // Keep a hard cap even for a trickle of data, but pause it while waiting for a slot.
+    const job = { ...options, signal: life.signal };
+    const expire = () => life.abort(new DOMException('Asset download timed out', 'TimeoutError'));
+    let remaining = this.o.deadlineMs, started = performance.now();
+    let deadline = setTimeout(expire, remaining);
+    const enter = async () => {
+      clearTimeout(deadline);
+      remaining -= performance.now() - started;
+      if (remaining <= 0) expire();
+      await this.enter(job);
+      started = performance.now();
+      deadline = setTimeout(expire, remaining);
+    };
     try {
-      return await this.download(url, { ...options, signal: life.signal });
+      return await this.download(url, job, enter);
     } finally {
       clearTimeout(deadline);
       options.signal?.removeEventListener('abort', cancel);
     }
   }
 
-  private async download(url: string, options: AssetOptions & { signal: AbortSignal }): Promise<Asset> {
+  private async download(url: string, options: AssetOptions & { signal: AbortSignal }, enter: () => Promise<void>): Promise<Asset> {
     const file: Started = { parts: [], size: 0, total: 0, tag: '', type: '' };
     let kept = 0, attempt = 0, count = 0;
     for (;;) {
       // While disconnected, don't occupy one of the three shared slots.
-      if (offline()) await waitForNetwork(options.signal);
-      await this.enter(options);
+      const probe = offline() && await waitForNetwork(options.signal);
+      await enter();
       let failure: unknown;
       try {
         options.signal.throwIfAborted();
         // The connection may have gone away while another file held this slot.
-        if (offline()) continue;
+        if (!probe && offline()) continue;
         count++;
-        const asset = await this.request(url, options, file);
+        const asset = await this.request(url, options, file, count > 1);
         options.signal.throwIfAborted();
         return asset;
-      } catch (error) { failure = error; } finally { this.leave(); }
+      } catch (error) { failure = error; } finally { this.leave(options.priority); }
       options.signal.throwIfAborted();
-      if (!transient(failure) || count >= this.o.maxRequests) throw failure;
+      if ((probe && offline()) || !transient(failure) || count >= this.o.maxRequests) throw failure;
       if (file.tag && file.size >= kept + this.o.stepBytes) { kept = file.size; attempt = 0; }
       else if (++attempt >= this.o.attempts) throw failure;
       const wait = backoff(Math.max(1, attempt), this.o.baseMs, this.o.random);
@@ -82,20 +99,35 @@ export class AssetQueue {
 
   private enter({ signal, priority = 0 }: AssetOptions): Promise<void> {
     signal?.throwIfAborted();
-    if (this.open < this.o.limit) { this.open++; return Promise.resolve(); }
     return new Promise((resolve, reject) => {
       const turn = { priority, go: () => { signal?.removeEventListener('abort', quit); resolve(); } };
       const quit = () => { this.waiting.splice(this.waiting.indexOf(turn), 1); reject(signal!.reason); };
       signal?.addEventListener('abort', quit, { once: true });
       const at = this.waiting.findIndex((other) => other.priority < priority);
       this.waiting.splice(at < 0 ? this.waiting.length : at, 0, turn);
+      this.drain();
     });
   }
-  /** Hands the place to the next file, or frees it. */
-  private leave() { const next = this.waiting.shift(); if (next) next.go(); else this.open--; }
+  private leave(priority = 0) {
+    this.open--;
+    if (priority === 3) this.handDownloads--;
+    this.drain();
+  }
+
+  /** Leave running transfers alone. Hold new background textures during hand startup
+   * so they don't consume its limited preview time. Foreground city and rocket still run. */
+  private drain() {
+    while (this.open < this.o.limit && this.waiting.length) {
+      if (this.handDownloads && this.waiting[0].priority <= 0) break;
+      const next = this.waiting.shift()!;
+      this.open++;
+      if (next.priority === 3) this.handDownloads++;
+      next.go();
+    }
+  }
 
   /** One try. What arrives is kept in `file`, so that the next try can go on from there. */
-  private async request(url: string, { signal, onProgress }: AssetOptions, file: Started): Promise<Asset> {
+  private async request(url: string, { signal, onProgress }: AssetOptions, file: Started, retry: boolean): Promise<Asset> {
     signal?.throwIfAborted();
     const own = new AbortController(), quit = () => own.abort(signal!.reason);
     signal?.addEventListener('abort', quit, { once: true });
@@ -104,8 +136,16 @@ export class AssetQueue {
     try {
       alive();
       // The server goes on only if the file is still the same one; otherwise it sends all of it.
+      const key = url.split(/[?#]/, 1)[0].replace(/^\//, '');
+      const expected = this.o.integrity[key];
+      const digest = expected && globalThis.crypto?.subtle;
       const from = file.tag ? file.size : 0;
-      const answer = await this.o.fetch(url, { signal: own.signal, ...(from && { headers: { Range: `bytes=${from}-`, 'If-Range': file.tag } }) });
+      const answer = await this.o.fetch(url, {
+        signal: own.signal,
+        // Never replay an incomplete or stale cache entry after failed validation.
+        ...(retry && { cache: 'reload' as const }),
+        ...(from && { headers: { Range: `bytes=${from}-`, 'If-Range': file.tag } }),
+      });
       const discard = () => { file.parts = []; file.size = file.total = 0; file.tag = ''; };
       const invalid = () => {
         discard();
@@ -133,20 +173,25 @@ export class AssetQueue {
       } else {
         if (answer.status !== 200 || headers.has('content-range')) invalid();
         discard();
-        // Fetch returns decoded bytes, whereas byte offsets refer to the encoded
-        // representation. Neither those offsets nor weak tags can validate a prefix.
-        file.tag = plain && /^"[\x21\x23-\x7e\x80-\xff]*"$/.test(tag) ? tag : '';
+        // A packed weak tag is only a hint for If-Range. Only use it when the
+        // assembled, decoded bytes can be verified independently against the build.
+        const hint = plain ? tag : digest && tag.startsWith('W/') ? tag.slice(2) : '';
+        file.tag = /^"[\x21\x23-\x7e\x80-\xff]*"$/.test(hint) ? hint : '';
         file.type = headers.get('content-type') ?? '';
         file.total = plain ? Number(length) : 0;
       }
       const knownSize = answer.status === 206 || (plain && length !== null);
+      if (expected) {
+        if (knownSize && file.total !== expected[0]) invalid();
+        file.total = expected[0];
+      }
       const reader = answer.body?.getReader();
       while (reader) {
         alive();
         const { done, value } = await reader.read();
         own.signal.throwIfAborted();
         if (done) break;
-        if (knownSize && value.length > file.total - file.size) {
+        if ((expected || knownSize) && value.length > file.total - file.size) {
           discard();
           void reader.cancel().catch(() => {});
           throw new Error(`Excess bytes for ${url}`);
@@ -156,30 +201,34 @@ export class AssetQueue {
         if (!file.total || file.size < file.total) onProgress?.(file.total ? file.size / file.total : 0);
       }
       if (file.size < file.total) throw new Error(`${url} ended after ${file.size} of ${file.total} bytes`);
-      onProgress?.(1);
       const data = new Uint8Array(file.size);
       let at = 0;
       for (const part of file.parts) { data.set(part, at); at += part.length; }
+      if (digest && expected) {
+        const hash = new Uint8Array(await digest.digest('SHA-256', data));
+        own.signal.throwIfAborted();
+        if (Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('') !== expected[1]) {
+          discard();
+          throw new Error(`Asset digest mismatch for ${url}`);
+        }
+      }
+      onProgress?.(1);
       return { data: data.buffer, type: file.type };
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', quit); }
   }
 }
 
-function waitForNetwork(signal: AbortSignal): Promise<void> {
+/** True on timeout. onLine can stay false on a working network, so allow one real probe. */
+function waitForNetwork(signal: AbortSignal): Promise<boolean> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    // A brief disconnect should recover automatically. Longer outages should
-    // return control to the view's Retry action before its own timeout.
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new DOMException('Still offline', 'NetworkError'));
-    }, MAX_WAIT_MS);
+    const timer = setTimeout(() => { cleanup(); resolve(true); }, MAX_WAIT_MS);
     const cleanup = () => {
       clearTimeout(timer);
       window.removeEventListener('online', resume);
       signal.removeEventListener('abort', cancel);
     };
-    const resume = () => { cleanup(); resolve(); };
+    const resume = () => { cleanup(); resolve(false); };
     const cancel = () => { cleanup(); reject(signal.reason); };
     window.addEventListener('online', resume);
     signal.addEventListener('abort', cancel, { once: true });
@@ -195,6 +244,6 @@ export function pause(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-const queue = new AssetQueue();
+const queue = new AssetQueue({ integrity: typeof __ASSET_INTEGRITY__ === 'undefined' ? {} : __ASSET_INTEGRITY__ });
 /** Every large file goes through one queue, so the cap holds for the whole page. */
 export const loadAsset = (url: string, options?: AssetOptions) => queue.load(url, options);

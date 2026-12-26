@@ -19,6 +19,8 @@ const TEXT={
 };
 export class JapanViewControls {
  readonly root=document.createElement('div');
+ readonly notice=document.createElement('div');
+ private offerSimple=false;
  private readonly enter=document.createElement('button');private readonly map=document.createElement('button');private readonly reset=document.createElement('button');
  private readonly caption=document.createElement('p');private readonly marker=document.createElement('button');private readonly floating=document.createElement('div');private readonly toggle=document.createElement('button');
  private readonly dataMode=document.createElement('button');
@@ -40,7 +42,8 @@ export class JapanViewControls {
   this.floating.className='spaceport-navigation';this.floating.hidden=true;this.toggle.id='spaceport-view-toggle';
   for(const [button,handler]of [[this.enter,enter],[this.marker,enter],[this.map,map],[this.reset,reset],[this.toggle,()=>this.requested?map():enter()]] as const){button.type='button';button.classList.add('chip');button.addEventListener('click',()=>{handler();button.blur();});}
   this.dataMode.type='button';this.dataMode.className='chip';this.dataMode.id='spaceport-data-mode';this.dataMode.hidden=true;
-  this.dataMode.addEventListener('click',()=>this.city?.selectSimple(!this.city.simple));
+  this.notice.className='spaceport-download';this.notice.hidden=true;
+  this.dataMode.addEventListener('click',()=>this.city?.selectSimple(this.offerSimple));
   this.root.append(this.caption,this.enter,this.dataMode,this.map,this.reset);this.floating.append(this.toggle);document.body.append(this.marker,this.floating);
   for (const el of this.controls) this.observer.observe(el);
   window.addEventListener('resize', this.measure);
@@ -55,6 +58,20 @@ export class JapanViewControls {
   // A finished city has no ongoing download to cancel. Switching is for the
   // globe, the loading state and the smaller fallback in Terminal Details.
   this.dataMode.hidden=!city||docking||(active&&!simple)||(loading&&simple);
+  this.offerSimple=!simple;
+  // Keep loading and recovery above the tabs, even on a folded sheet. Move the
+  // same controls only on transitions, so file updates never steal focus or scroll.
+  const showNotice=!!city&&requested&&!docking&&(loading||status==='failed');
+  if(this.notice.hidden===showNotice){
+   this.notice.hidden=!showNotice;
+   if(showNotice){
+    this.notice.append(this.caption,this.dataMode);
+    if(this.notice.parentElement)this.notice.parentElement.scrollTop=0;
+   }else{
+    this.root.prepend(this.caption);
+    this.enter.after(this.dataMode);
+   }
+  }
   const label=TEXT[simple?'retryCity':'simple'][lang];
   if(this.dataMode.textContent!==label)this.dataMode.textContent=label;
   const title=TEXT[requested&&status==='failed'?'failed':loading?'loading':active?(simple?'simpleView':'ground'):'globe'][lang];
@@ -83,5 +100,5 @@ export class JapanViewControls {
    if ((keepClear && entersZone(rect, keepClear)) || this.zones.some(zone => entersZone(rect, zone, 0))) this.marker.hidden = true;
   }
  }
- dispose(){this.observer.disconnect();window.removeEventListener('resize', this.measure);this.marker.remove();this.root.remove();this.floating.remove();}
+ dispose(){this.observer.disconnect();window.removeEventListener('resize', this.measure);this.marker.remove();this.root.remove();this.notice.remove();this.floating.remove();}
 }

@@ -107,15 +107,79 @@ it('rechecks connectivity after waiting for a slot without charging an attempt',
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it('returns control to Retry after a sustained outage and never replays stale work', async () => {
-  const win = offline(), fetch = vi.fn(async () => new Response('ok'));
+it('probes once after 10 s even if onLine incorrectly stays false', async () => {
+  offline();
+  const fetch = vi.fn(async () => new Response('ok'));
+  const pending = new AssetQueue({ fetch }).load('model');
+  await vi.advanceTimersByTimeAsync(9_999);
+  expect(fetch).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect((await pending).data.byteLength).toBe(2);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('returns control to Retry if the offline probe fails and never replays stale work', async () => {
+  const win = offline(), fetch = vi.fn(async () => new Response('ok')).mockRejectedValueOnce(new TypeError('offline'));
   const queue = new AssetQueue({ fetch });
   const pending = queue.load('model').catch((e: unknown) => e);
   await vi.advanceTimersByTimeAsync(10_000);
-  expect(await pending).toMatchObject({ name: 'NetworkError' });
+  expect(await pending).toMatchObject({ message: 'offline' });
+  expect(fetch).toHaveBeenCalledTimes(1);
   expect(vi.getTimerCount()).toBe(0);
   win.navigator.onLine = true;
   win.dispatchEvent(new Event('online'));
   await queue.load('model');
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('keeps a healthy 10 MB hand download at 100 kB/s alive behind a long queue', async () => {
+  const fetch = vi.fn(async (url: string) => {
+    let ticks = url === 'city' ? 150 : 100;
+    const part = new Uint8Array(url === 'city' ? 1 : 100_000);
+    return new Response(new ReadableStream({
+      start(c) {
+        const timer = setInterval(() => {
+          c.enqueue(part);
+          if (--ticks === 0) { clearInterval(timer); c.close(); }
+        }, 1000);
+      },
+    }));
+  });
+  const queue = new AssetQueue({ fetch, limit: 1 });
+  const city = queue.load('city');
+  const hand = queue.load('hand', { priority: 3 });
+  await vi.advanceTimersByTimeAsync(149_000);
   expect(fetch).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(101_000);
+  await city;
+  expect((await hand).data.byteLength).toBe(10_000_000);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('keeps city and rocket responsive, then releases textures when the last hand file is cancelled', async () => {
+  const stop = new AbortController();
+  let finish = () => {};
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === 'model') await new Promise<void>((resolve) => { finish = resolve; });
+    if (url === 'engine') await new Promise<void>((_, reject) => {
+      init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+    });
+    return new Response('ok');
+  });
+  const queue = new AssetQueue({ fetch });
+  const model = queue.load('model', { priority: 3 });
+  const engine = queue.load('engine', { priority: 3, signal: stop.signal }).catch((e) => e);
+  const textures = ['a', 'b', 'c'].map((url) => queue.load(url));
+  await queue.load('city', { priority: 1 });
+  await queue.load('rocket', { priority: 2 });
+  finish();
+  await model;
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['model', 'engine', 'city', 'rocket']);
+  stop.abort();
+  expect(await engine).toBe(stop.signal.reason);
+  await Promise.all(textures);
+  expect(fetch.mock.calls.slice(4).map(([url]) => url)).toEqual(['a', 'b', 'c']);
+  expect(vi.getTimerCount()).toBe(0);
 });

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AssetError, AssetQueue } from '../src/net/assetQueue';
 
@@ -51,6 +52,39 @@ describe('retries', () => {
   };
   const rest = (from: number, body = '0123456789'.slice(from)) => new Response(body, { status: 206, headers: { etag: '"v1"', 'content-range': `bytes ${from}-9/10`, 'content-length': String(body.length) } });
 
+  const integrity = { a: [10, createHash('sha256').update('0123456789').digest('hex')] } as const;
+  const packed = { etag: 'W/"v1"', 'content-encoding': 'br' };
+  it('resumes a pinned compressed start only with exact plain range and verified decoded bytes', async () => {
+    vi.useRealTimers();
+    const fetch = vi.fn().mockResolvedValueOnce(cut(4, packed)).mockResolvedValueOnce(rest(4));
+    const asset = await new AssetQueue({ fetch, integrity, baseMs: 0 }).load('/a?v=1');
+    expect(text(asset.data)).toBe('0123456789');
+    expect(fetch.mock.calls[1][1].headers).toEqual({ Range: 'bytes=4-', 'If-Range': '"v1"' });
+  });
+
+  it.each(['wrong bytes', 'weak tag', 'encoded', 'wrong range'])('discards a bad packed continuation (%s) before retry', async (why) => {
+    vi.useRealTimers();
+    const bad = rest(4, why === 'wrong bytes' ? 'xxxxxx' : '456789');
+    if (why === 'weak tag') bad.headers.set('etag', 'W/"v1"');
+    if (why === 'encoded') bad.headers.set('content-encoding', 'br');
+    if (why === 'wrong range') bad.headers.set('content-range', 'bytes 3-9/10');
+    const fetch = vi.fn().mockResolvedValueOnce(cut(4, packed)).mockResolvedValueOnce(bad).mockResolvedValueOnce(ok('0123456789'));
+    const seen: number[] = [];
+    const asset = await new AssetQueue({ fetch, integrity, baseMs: 0 }).load('a', { onProgress: v => seen.push(v) });
+    expect(text(asset.data)).toBe('0123456789');
+    expect(fetch.mock.calls[2][1].headers).toBeUndefined();
+    expect(fetch.mock.calls[2][1].cache).toBe('reload');
+    expect(seen.filter(v => v === 1)).toHaveLength(1);
+  });
+
+  it.each(['01234', 'abcdefghij', '01234567890'])('never reports a clean EOF on invalid packed bytes %s as complete', async body => {
+    vi.useRealTimers();
+    const fetch = vi.fn(async () => new Response(body, { headers: packed }));
+    const progress = vi.fn();
+    await expect(new AssetQueue({ fetch, integrity, attempts: 1 }).load('a', { onProgress: progress })).rejects.toThrow();
+    expect(progress).not.toHaveBeenCalledWith(1);
+  });
+
   it('goes on where a broken file stopped, still within three tries', async () => {
     const seen: number[] = [], fetch = vi.fn().mockResolvedValueOnce(cut(4)).mockResolvedValueOnce(new Response('', { status: 503 })).mockResolvedValueOnce(rest(4));
     const loading = new AssetQueue({ fetch }).load('a', { onProgress: (p) => seen.push(p) });
@@ -98,7 +132,7 @@ describe('retries', () => {
     ['a malformed ETag', 'v1', ''],
     ['a compressed start with a weak ETag', 'W/"v1"', 'br'],
     ['a compressed start with a strong ETag', '"v1"', 'gzip'],
-  ])('starts fresh after %s', async (_, etag, encoding) => {
+  ])('starts fresh without a build digest after %s', async (_, etag, encoding) => {
     const start = cut(4, { etag, 'content-encoding': encoding });
     const fetch = vi.fn().mockResolvedValueOnce(start).mockResolvedValueOnce(ok('new file'));
     const loading = new AssetQueue({ fetch }).load('a');

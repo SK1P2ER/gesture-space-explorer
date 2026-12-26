@@ -42,15 +42,15 @@ export function resolveInitialDelegate(userAgent: string, search = ''): Delegate
 type Engine = { wasmLoaderPath: string; wasmBinaryPath: string };
 /**
  * MediaPipe fetches its engine with a single try. It is fetched here instead, and MediaPipe finds it on the page.
- * The 13.5 MB file comes packed (4 MB, made by scripts/copy-mediapipe-assets.mjs): unlike a file that the host packs
- * on the way, a download of it that broke can go on from where it stopped.
+ * The 13.5 MB file comes packed (4 MB, made by scripts/copy-mediapipe-assets.mjs).
+ * The queue handles retries and checks whether interrupted downloads can resume.
  */
 async function fetchEngine(paths: Engine, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<{ loader: Blob; binary: Blob }> {
   signal?.throwIfAborted();
   const packed = typeof DecompressionStream === 'function';
   const [loader, engine] = await Promise.all([
-    loadAsset(paths.wasmLoaderPath, { signal, priority: 2 }),
-    loadAsset(paths.wasmBinaryPath + (packed ? '.gzip' : ''), { signal, onProgress, priority: 2 }),
+    loadAsset(paths.wasmLoaderPath, { signal, priority: 3 }),
+    loadAsset(paths.wasmBinaryPath + (packed ? '.gzip' : ''), { signal, onProgress, priority: 3 }),
   ]);
   signal?.throwIfAborted();
   let binary = engine.data;
@@ -77,7 +77,7 @@ export async function createHandTracker(
   const shares = [0, 0], report = (which: number) => (fraction: number) => { shares[which] = fraction; onProgress((shares[0] + shares[1]) / 2); };
   const [engine, model] = await Promise.all([
     FilesetResolver.forVisionTasks(WASM_PATH).then((paths) => fetchEngine(paths, report(0), signal)),
-    loadAsset(MODEL_PATH, { signal, onProgress: report(1), priority: 2 }),
+    loadAsset(MODEL_PATH, { signal, onProgress: report(1), priority: 3 }),
   ]);
   signal?.throwIfAborted();
 

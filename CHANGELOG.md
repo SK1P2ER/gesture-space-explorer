@@ -8,9 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- **Weak connections** — Three files can download at a time. The app waits up to 10 seconds for a connection when offline, then lets the view offer a retry or fallback. It resumes interrupted downloads only when the server confirms the same file and byte range. Compressed responses and files without a strong validator restart from the beginning. Three unsuccessful tries normally stop a download. Each additional 1 MB retained resets that count, subject to 12 requests and 90 seconds per file including queue time. Shorter view limits still apply. Missing walkers or boat wakes no longer prevent the city from opening.
+- **Weak connections** — Up to three files download together. After 10 seconds offline the app tries the server once even if the browser still reports no connection. For interrupted compressed assets, the app checks the exact range and strong response tag and verifies the assembled bytes against the build's SHA-256 before use. Without Web Crypto it restarts compressed downloads. Three unsuccessful tries normally stop a download. Each additional 1 MB retained resets that count, subject to 12 requests and four minutes per file excluding queue time. Shorter view limits still apply. Missing walkers or boat wakes no longer prevent the city from opening.
 - **Camera privacy** — Cancelling hand tracking releases temporary engine URLs. If startup keeps making slow progress, the camera still shuts off after two minutes of initialization following camera acquisition.
-- **Spaceport** — The ground view shows how many city files have loaded. Choose the smaller port during loading, or retry the city from the fallback view.
+- **Spaceport** — Loading progress and Use less data stay visible on small screens. The choice lasts until Retry city or a page reload. Returning from Earth map reuses a ready fallback port.
 - After a very slow city download, the simpler spaceport now gets its full time to open.
 
 ## 2.8.0 — 2026-12-26
