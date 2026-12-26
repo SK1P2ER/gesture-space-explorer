@@ -45,12 +45,14 @@ type Engine = { wasmLoaderPath: string; wasmBinaryPath: string };
  * The 13.5 MB file comes packed (4 MB, made by scripts/copy-mediapipe-assets.mjs): unlike a file that the host packs
  * on the way, a download of it that broke can go on from where it stopped.
  */
-async function fetchEngine(paths: Engine, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<Engine> {
+async function fetchEngine(paths: Engine, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<{ loader: Blob; binary: Blob }> {
+  signal?.throwIfAborted();
   const packed = typeof DecompressionStream === 'function';
   const [loader, engine] = await Promise.all([
     loadAsset(paths.wasmLoaderPath, { signal, priority: 2 }),
     loadAsset(paths.wasmBinaryPath + (packed ? '.gzip' : ''), { signal, onProgress, priority: 2 }),
   ]);
+  signal?.throwIfAborted();
   let binary = engine.data;
   const [a, b] = new Uint8Array(engine.data, 0, Math.min(2, engine.data.byteLength));
   if (a === 0x1f && b === 0x8b) {
@@ -61,8 +63,8 @@ async function fetchEngine(paths: Engine, onProgress: (fraction: number) => void
   }
   signal?.throwIfAborted();
   return {
-    wasmLoaderPath: URL.createObjectURL(new Blob([loader.data], { type: 'text/javascript' })),
-    wasmBinaryPath: URL.createObjectURL(new Blob([binary], { type: 'application/wasm' })),
+    loader: new Blob([loader.data], { type: 'text/javascript' }),
+    binary: new Blob([binary], { type: 'application/wasm' }),
   };
 }
 
@@ -73,12 +75,20 @@ export async function createHandTracker(
 ): Promise<HandTracker> {
   signal?.throwIfAborted();
   const shares = [0, 0], report = (which: number) => (fraction: number) => { shares[which] = fraction; onProgress((shares[0] + shares[1]) / 2); };
-  const [fileset, model] = await Promise.all([
+  const [engine, model] = await Promise.all([
     FilesetResolver.forVisionTasks(WASM_PATH).then((paths) => fetchEngine(paths, report(0), signal)),
     loadAsset(MODEL_PATH, { signal, onProgress: report(1), priority: 2 }),
   ]);
   signal?.throwIfAborted();
 
+  // Allocate URLs only once both downloads have succeeded. Cancellation must release
+  // them even while the non-abortable MediaPipe initializer is still pending.
+  const fileset: Engine = { wasmLoaderPath: '', wasmBinaryPath: '' };
+  const revoke = () => {
+    signal?.removeEventListener('abort', revoke);
+    if (fileset.wasmLoaderPath) URL.revokeObjectURL(fileset.wasmLoaderPath);
+    if (fileset.wasmBinaryPath) URL.revokeObjectURL(fileset.wasmBinaryPath);
+  };
   const create = (delegate: Delegate) =>
     HandLandmarker.createFromOptions(fileset, {
       baseOptions: { modelAssetBuffer: new Uint8Array(model.data), delegate },
@@ -94,14 +104,21 @@ export async function createHandTracker(
   let delegate: Delegate = resolveInitialDelegate(ua, search);
   let landmarker: HandLandmarker;
   try {
-    landmarker = await create(delegate);
-  } catch (e) {
-    signal?.throwIfAborted();
-    if (delegate === 'CPU') throw e;
-    console.warn('[tracker] GPU delegate failed, falling back to CPU', e);
-    delegate = 'CPU';
-    landmarker = await create(delegate);
-  } finally { for (const url of Object.values(fileset)) URL.revokeObjectURL(url); }
+    fileset.wasmLoaderPath = URL.createObjectURL(engine.loader);
+    fileset.wasmBinaryPath = URL.createObjectURL(engine.binary);
+    signal?.addEventListener('abort', revoke, { once: true });
+    try {
+      landmarker = await create(delegate);
+    } catch (e) {
+      signal?.throwIfAborted();
+      if (delegate === 'CPU') throw e;
+      console.warn('[tracker] GPU delegate failed, falling back to CPU', e);
+      delegate = 'CPU';
+      landmarker = await create(delegate);
+    }
+  } finally {
+    if (!signal?.aborted) revoke();
+  }
 
   // MediaPipe creation is not abortable. A task created after cancellation is still ours to close.
   if (signal?.aborted) {

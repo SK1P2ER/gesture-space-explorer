@@ -99,7 +99,29 @@ describe('MediaPipe task and inference loop ownership', () => {
     expect(vi.mocked(fetch).mock.calls.map((c) => c[0])).toContain('local.wasm');
   });
 
-  it('closes a task returned after initialization was cancelled', async () => {
+  it('keeps no engine URLs if the model fails after the engine has downloaded', async () => {
+    const model = deferred<Response>();
+    const allocated = vi.spyOn(URL, 'createObjectURL');
+    const progress = vi.fn();
+    vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('.task') ? model.promise : new Response('wasm'));
+    const rejected = expect(createHandTracker(config.tracking, progress)).rejects.toThrow('HTTP 404');
+    await vi.waitFor(() => expect(progress).toHaveBeenCalledWith(.5));
+    model.resolve(new Response('', { status: 404 }));
+    await rejected;
+    expect(allocated).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('revokes the first URL if allocating the second fails', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValueOnce('blob:loader').mockImplementationOnce(() => { throw new Error('allocation failed'); });
+    const revoked = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    await expect(createHandTracker(config.tracking, vi.fn())).rejects.toThrow('allocation failed');
+    expect(revoked).toHaveBeenCalledExactlyOnceWith('blob:loader');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('revokes URLs immediately and closes a task returned after initialization was cancelled', async () => {
+    const revoked = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     const pendingTask = deferred<HandLandmarker>();
     create.mockReturnValueOnce(pendingTask.promise);
     const abort = new AbortController();
@@ -107,8 +129,10 @@ describe('MediaPipe task and inference loop ownership', () => {
     const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     await vi.waitFor(() => expect(create).toHaveBeenCalled());
     abort.abort();
+    expect(revoked).toHaveBeenCalledTimes(2);
     pendingTask.resolve(detector as unknown as HandLandmarker);
     await rejected;
+    expect(revoked).toHaveBeenCalledTimes(2);
     expect(detector.close).toHaveBeenCalledTimes(1);
     expect(create).toHaveBeenCalledTimes(1);
   });

@@ -3,9 +3,16 @@ import { SharedLoad } from './sharedLoad';
 
 const decoder = new SharedLoad<{ js: string; wasm: string }>();
 
-/** The Draco decoder, for DRACOLoader.setDecoderPath. The loader itself tries only once; here it gets files that have arrived. */
+/** Keep only a complete decoder pair. A missing sibling must not orphan an object URL on each retry. */
 export const fetchDecoder = (signal?: AbortSignal) => decoder.get('draco', async (end) => {
-  const [js, wasm] = await Promise.all(['draco_wasm_wrapper.js', 'draco_decoder.wasm'].map(async (name) =>
-    URL.createObjectURL(new Blob([(await loadAsset(`${import.meta.env.BASE_URL}spaceport/draco/${name}`, { signal: end, priority: 1 })).data]))));
-  return { js, wasm };
+  const [script, binary] = await Promise.all(['draco_wasm_wrapper.js', 'draco_decoder.wasm'].map((name) =>
+    loadAsset(`${import.meta.env.BASE_URL}spaceport/draco/${name}`, { signal: end, priority: 1 })));
+  end.throwIfAborted();
+  const js = URL.createObjectURL(new Blob([script.data]));
+  try {
+    return { js, wasm: URL.createObjectURL(new Blob([binary.data])) };
+  } catch (error) {
+    URL.revokeObjectURL(js);
+    throw error;
+  }
 }, signal);

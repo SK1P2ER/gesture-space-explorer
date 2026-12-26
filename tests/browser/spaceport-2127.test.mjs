@@ -131,6 +131,41 @@ test('a city that cannot be downloaded leaves the authored port, and a flight ca
   } finally { await context.close(); }
 });
 
+test('on a phone, switch a slow city to the smaller port, preview it and retry the city', async () => {
+  const held = [];
+  let slow = true;
+  const { context, page, errors, requests } = await open('/?base=tanegashima&site=ground&flags=spaceport2127&lang=en', {
+    block: /\/spaceport2127\/[^?]*\.glb$/, ground: false,
+    answer: (route) => { if (slow) held.push(route.request()); else return route.continue(); },
+  });
+  try {
+    const button = page.locator('#spaceport-data-mode');
+    await page.locator('.spaceport-view-caption').filter({ hasText: /Files loaded [1-9]/ }).waitFor();
+    if (!held.length) await page.waitForRequest(/\/spaceport2127\/[^?]*\.glb$/);
+    assert.equal(await button.textContent(), 'Use less data');
+    await button.tap();
+    await grounded(page);
+    assert.equal(await designed(page), false);
+    assert.ok(held.length && held.every((r) => r.failure()), 'the smaller port cancels the pending city files');
+    const count = () => requests.filter((r) => CITY.test(r)).length;
+    const before = count();
+    await page.locator('#terminal-details').tap();
+    await page.locator('[data-ui="spaceport-entry"]').tap();
+    await page.waitForFunction(() => window.__app.spaceport.viewer && document.querySelector('#spaceport-view .spaceport-status')?.hidden);
+    assert.equal(await page.evaluate(() => !!window.__app.spaceport.viewer.design), false);
+    assert.equal(count(), before, 'preview respects the smaller port');
+    await page.locator('[data-ui="spaceport-close"]').tap();
+    if (!await button.isVisible()) await page.locator('#terminal-details').tap();
+    assert.equal(await button.textContent(), 'Retry city');
+    slow = false;
+    await button.tap();
+    await page.waitForFunction(() => !!window.__app.localSpaceport.scene?.design);
+    await grounded(page);
+    assert.ok(count() > before);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test('a connection that resets every file once still brings the city, at most three files at a time', async () => {
   const tries = new Map();
   let now = 0, most = 0;

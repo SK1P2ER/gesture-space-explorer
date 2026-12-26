@@ -8,7 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- **Weak connections:** when the connection breaks while the app loads the spaceport, the rocket, the planets or hand control, each broken file goes on from where it stopped, a little later each time, until three tries in a row bring nothing new. If only the walkers and the boats' wakes are missing, the city opens without them. Parts of the app that load later, such as the departure board, are asked for again too. Before, a file that broke halfway was lost and the city could stay away. At most three of these files load at once, the port on the screen before the planets behind it, a file that does not exist is not asked for again, and leaving the port ends its downloads.
+- **Weak connections** — Three files can download at a time. The app waits for a connection when offline. It resumes interrupted downloads only when the server confirms the same file and byte range. Compressed responses and files without a strong validator restart from the beginning. Three unsuccessful tries normally stop a download. Each additional 1 MB retained resets that count, subject to 12 requests and 90 seconds per file including queue time. Shorter view limits still apply. Missing walkers or boat wakes no longer prevent the city from opening.
+- **Camera privacy** — Cancelling hand tracking releases temporary engine URLs. If startup keeps making slow progress, the camera still shuts off after two minutes of initialization following camera acquisition.
+- **Spaceport** — The ground view shows how many city files have loaded. Choose the smaller port during loading, or retry the city from the fallback view.
 - After a very slow city download, the simpler spaceport now gets its full time to open.
 
 ## 2.8.0 — 2026-12-26

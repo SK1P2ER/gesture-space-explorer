@@ -55,7 +55,7 @@ describe('retries', () => {
     const seen: number[] = [], fetch = vi.fn().mockResolvedValueOnce(cut(4)).mockResolvedValueOnce(new Response('', { status: 503 })).mockResolvedValueOnce(rest(4));
     const loading = new AssetQueue({ fetch }).load('a', { onProgress: (p) => seen.push(p) });
     await vi.runAllTimersAsync();
-    expect(text((await loading).data)).toBe('0123456789'); expect(fetch).toHaveBeenCalledTimes(3); expect(seen).toEqual([.4, 1, 1]);
+    expect(text((await loading).data)).toBe('0123456789'); expect(fetch).toHaveBeenCalledTimes(3); expect(seen).toEqual([.4, 1]);
     expect(fetch.mock.calls[0][1].headers).toBeUndefined();
     expect(fetch.mock.calls[2][1].headers).toEqual({ Range: 'bytes=4-', 'If-Range': '"v1"' });
   });
@@ -93,12 +93,58 @@ describe('retries', () => {
     expect(text((await loading).data)).toBe('whole');
     if (headers) expect(fetch.mock.calls[1][1].headers).toBeUndefined();
   });
-  it('goes on after a compressed start: a range is counted in, and sent as, plain bytes', async () => {
-    const start = cut(4, { etag: 'W/"v1"', 'content-encoding': 'br', 'content-length': '7' });
-    const fetch = vi.fn().mockResolvedValueOnce(start).mockResolvedValueOnce(rest(4)), loading = new AssetQueue({ fetch }).load('a');
+  it.each([
+    ['a weak ETag', 'W/"v1"', ''],
+    ['a malformed ETag', 'v1', ''],
+    ['a compressed start with a weak ETag', 'W/"v1"', 'br'],
+    ['a compressed start with a strong ETag', '"v1"', 'gzip'],
+  ])('starts fresh after %s', async (_, etag, encoding) => {
+    const start = cut(4, { etag, 'content-encoding': encoding });
+    const fetch = vi.fn().mockResolvedValueOnce(start).mockResolvedValueOnce(ok('new file'));
+    const loading = new AssetQueue({ fetch }).load('a');
+    await vi.runAllTimersAsync();
+    expect(text((await loading).data)).toBe('new file');
+    expect(fetch.mock.calls[1][1].headers).toBeUndefined();
+  });
+  it.each([
+    ['a changed ETag', '"v2"', 'bytes 4-9/10', 'EFGHIJ'],
+    ['a missing ETag', '', 'bytes 4-9/10', '456789'],
+    ['a weak ETag', 'W/"v1"', 'bytes 4-9/10', '456789'],
+    ['a partial tail', '"v1"', 'bytes 4-5/10', '45'],
+    ['a changed size', '"v1"', 'bytes 4-10/11', '4567890'],
+    ['an impossible end', '"v1"', 'bytes 4-10/10', '4567890'],
+    ['an unknown size', '"v1"', 'bytes 4-9/*', '456789'],
+    ['a malformed range', '"v1"', 'bytes 4-9/10junk', '456789'],
+    ['an inconsistent length header', '"v1"', 'bytes 4-9/10', '456789', '7'],
+    ['an oversized body', '"v1"', 'bytes 4-9/10', '4567890'],
+  ])('discards bytes after %s in a 206', async (_, etag, range, body, length?: string) => {
+    const part = new Response(body, { status: 206, headers: { etag, 'content-range': range, ...(length && { 'content-length': length }) } });
+    const fetch = vi.fn().mockResolvedValueOnce(cut(4)).mockResolvedValueOnce(part).mockResolvedValueOnce(ok('new file'));
+    const loading = new AssetQueue({ fetch }).load('a');
+    await vi.runAllTimersAsync();
+    expect(text((await loading).data)).toBe('new file');
+    expect(fetch.mock.calls[2][1].headers).toBeUndefined();
+  });
+  it('learns the total from a range and never returns a short file when the start had no length', async () => {
+    const initial = cut(4);
+    initial.headers.delete('content-length');
+    const part = new Response('45', { status: 206, headers: { etag: '"v1"', 'content-range': 'bytes 4-9/10' } });
+    const fetch = vi.fn().mockResolvedValueOnce(initial).mockResolvedValueOnce(part).mockResolvedValueOnce(rest(6));
+    const loading = new AssetQueue({ fetch }).load('a');
     await vi.runAllTimersAsync();
     expect(text((await loading).data)).toBe('0123456789');
-    expect(fetch.mock.calls[1][1].headers).toEqual({ Range: 'bytes=4-', 'If-Range': '"v1"' });
+    expect(fetch.mock.calls[2][1].headers).toEqual({ Range: 'bytes=6-', 'If-Range': '"v1"' });
+  });
+  it.each([
+    ['an oversized body', { 'content-length': '2' }],
+    ['malformed length', { 'content-length': '1e1' }],
+    ['unsafe length', { 'content-length': '9007199254740992' }],
+    ['a range in a full response', { 'content-range': 'bytes 4-5/10' }],
+  ] as const)('never accepts 200 with %s', async (_, headers) => {
+    const fetch = vi.fn().mockResolvedValueOnce(new Response('wrong', { headers })).mockResolvedValueOnce(ok('new file'));
+    const loading = new AssetQueue({ fetch }).load('a');
+    await vi.runAllTimersAsync();
+    expect(text((await loading).data)).toBe('new file');
   });
   it.each([
     ['a compressed part', () => new Response('zip', { status: 206, headers: { 'content-range': 'bytes 4-9/10', 'content-encoding': 'br' } })],
@@ -251,5 +297,13 @@ describe('leaving', () => {
 it('reports progress up to the whole file', async () => {
   const seen: number[] = [], body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(1)); c.enqueue(new Uint8Array(3)); c.close(); } });
   await new AssetQueue({ fetch: async () => new Response(body, { headers: { 'content-length': '4' } }) }).load('a', { onProgress: (p) => seen.push(p) });
-  expect(seen).toEqual([.25, 1, 1]);
+  expect(seen).toEqual([.25, 1]);
+});
+
+it('does not report completion after a valid-sized prefix if more data follows', async () => {
+  const body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(4)); c.enqueue(new Uint8Array(1)); c.close(); } });
+  const fetch = vi.fn().mockResolvedValueOnce(new Response(body, { headers: { 'content-length': '4' } }));
+  const progress = vi.fn();
+  await expect(new AssetQueue({ fetch, attempts: 1 }).load('a', { onProgress: progress })).rejects.toThrow('Excess bytes');
+  expect(progress).not.toHaveBeenCalledWith(1);
 });

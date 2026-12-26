@@ -476,8 +476,9 @@ const spaceport2127 = !spaceport2126 && (FLAGS.has('spaceport2127') || (!FLAGS.h
 const newPort = spaceport2126 || spaceport2127;
 // A download that never answers must leave the authored port time to open.
 // Tanegashima 2127 brings a whole city, so it may take longer; its files are kept between the ground view and the launch.
-if (spaceport2127) localSpaceport.loadDesign = spaceport.loadDesign = (signal) => within(40_000, signal, (end) => loadCode(() => import('./scene/spaceport2127')).then(({ openCity }) => openCity(state.quality === 'low', end)));
+if (spaceport2127) localSpaceport.loadDesign = spaceport.loadDesign = (signal: AbortSignal, onFile?: () => void) => within(40_000, signal, (end) => loadCode(() => import('./scene/spaceport2127')).then(({ openCity }) => openCity(state.quality === 'low', end, onFile)));
 else if (spaceport2126) localSpaceport.loadDesign = spaceport.loadDesign = (signal) => within(8000, signal, () => loadCode(() => import('./scene/spaceport')));
+if (spaceport2127) spaceport.useSimple = () => localSpaceport.simple;
 const planetarium = !shellCode && !guided && FLAGS.has('planetarium') && !FLAGS.has('studio');
 const pickerEnabled = !shellCode && (planetarium || FLAGS.has('picker3d') || (tanegashimaGroundEntry && !guided));
 /**
@@ -1453,7 +1454,7 @@ renderer.setAnimationLoop((now) => {
   const spaceportAvailable = modes.mode === 'baseView' && mission.base?.base.id === 'cape';
   spaceport.render(state.lang, state.quality === 'low', reducedMotion.matches,spaceportAvailable);
   localSpaceport.setLanguage(state.lang);
-  japanViewControls.render(state.lang,localSpaceport.active,localSpaceport.requested,localSpaceport.status,atJapan&&modes.mode==='docking');
+  japanViewControls.render(state.lang,localSpaceport.active,localSpaceport.requested,localSpaceport.status,atJapan&&modes.mode==='docking',spaceport2127 ? localSpaceport : undefined);
   // The base sheet steps aside while the 3D picker is a selection view of its own: Guided's destination step (the
   // sheet's travel buttons do nothing there: Guided owns that choice), or the picker opened from the ground view (the
   // ground view's controls come back with Back). Elsewhere it stays, folded once, with its handle.

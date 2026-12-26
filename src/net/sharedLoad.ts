@@ -33,5 +33,14 @@ export async function within<T>(ms: number, signal: AbortSignal | undefined, wor
   const own = new AbortController(), quit = () => own.abort(signal!.reason);
   signal?.addEventListener('abort', quit, { once: true });
   const timer = setTimeout(() => own.abort(new Error(`No answer within ${ms} ms`)), ms);
-  try { return await untilAborted(work(own.signal), own.signal); } finally { clearTimeout(timer); signal?.removeEventListener('abort', quit); }
+  try {
+    return await untilAborted(work(own.signal), own.signal);
+  } catch (error) {
+    // A failed member of Promise.all must also stop its still-pending siblings.
+    own.abort(error);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', quit);
+  }
 }

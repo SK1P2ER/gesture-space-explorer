@@ -36,3 +36,20 @@ it('ends the work when time is up, and when the view leaves', async () => {
   const leave = new AbortController(), left = within(1000, leave.signal, w.run).catch((e: unknown) => e);
   leave.abort(); expect(await left).toBe(leave.signal.reason); expect(w.signals[1].aborted).toBe(true); expect(vi.getTimerCount()).toBe(0);
 });
+
+it('a failed optional download cancels its siblings without cancelling the city', async () => {
+  const parent = new AbortController(), w = work(), failure = new Error('missing skin');
+  const download = within(1000, parent.signal, end => Promise.all([w.run(end), Promise.reject(failure)]));
+  await expect(download).rejects.toBe(failure);
+  expect(w.signals[0].reason).toBe(failure);
+  expect(parent.signal.aborted).toBe(false);
+});
+
+it('the last rejected shared view releases its sibling downloads', async () => {
+  const shared = new SharedLoad<string[]>(), w = work(), failure = new Error('broken mesh');
+  const load = (end: AbortSignal) => Promise.all([w.run(end), Promise.reject(failure)]);
+  const views = await Promise.allSettled([shared.get('city', load), shared.get('city', load)]);
+  expect(views.every(v => v.status === 'rejected' && v.reason === failure)).toBe(true);
+  expect(w.signals).toHaveLength(1);
+  expect(w.signals[0].aborted).toBe(true);
+});

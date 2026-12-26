@@ -21,9 +21,9 @@ function chooseTier(low: boolean): Tier {
  * Tanegashima 2127 (?flags=spaceport2127): the city of the film in place of the authored campus, in the Ground View and
  * in the launch. It only draws. The rocket, its heading, the mission and its physics are read, never changed.
  */
-export async function openCity(low: boolean, signal?: AbortSignal): Promise<DesignModule> {
+export async function openCity(low: boolean, signal?: AbortSignal, onFile?: () => void): Promise<DesignModule> {
   const tier = chooseTier(low);
-  const data = await city.get(tier, (end) => loadCity(tier, end), signal);
+  const data = await city.get(tier, (end) => loadCity(tier, end, onFile), signal);
   const { values, start, step, size } = data.heights, terrain: SpaceportSite['terrain'] = { x: start, z: start, dx: step, dz: step, columns: size, rows: size, heights: values };
   const site = (authored: SpaceportSite): SpaceportSite => {
     const box = (min: THREE.Vector3, max: THREE.Vector3) => { const b = new THREE.Box3().setFromPoints([min, max]); return { min: b.min.toArray(), max: b.max.toArray() }; };

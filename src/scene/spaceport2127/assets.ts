@@ -12,12 +12,16 @@ export type Surfaces = Record<string, CitySurface | undefined>;
 const BASE = `${import.meta.env.BASE_URL}spaceport2127/`;
 
 /** Fetches the city's files; the decoder's workers live only as long as the loading. */
-export function createSource(signal?: AbortSignal) {
+export function createSource(signal?: AbortSignal, onFile?: () => void) {
   const draco = new DRACOLoader().setWorkerLimit(Math.min(4, navigator.hardwareConcurrency || 2));
   const decoder = fetchDecoder(signal).then((files) => { draco.setDecoderPath(files); });
   decoder.catch(() => {}); // reported by the files that need it
   const gltf = new GLTFLoader().setDRACOLoader(draco);
-  const bytes = async (name: string, options?: AssetOptions) => (await loadAsset(BASE + name, { signal, priority: 1, ...options })).data;
+  const bytes = async (name: string, options?: AssetOptions) => {
+    const asset = await loadAsset(BASE + name, { signal, priority: 1, ...options });
+    onFile?.();
+    return asset.data;
+  };
   return {
     bytes,
     json: async <T>(name: string) => JSON.parse(new TextDecoder().decode(await bytes(name))) as T,

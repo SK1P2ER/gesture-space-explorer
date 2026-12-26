@@ -201,6 +201,44 @@ describe('tracking session lifecycle and cancellation', () => {
     }
   });
 
+  it('releases a preview after two minutes even if tracker retries keep reporting progress', async () => {
+    const pending = deferred<HandTracker>();
+    create.mockReturnValueOnce(pending.promise);
+    vi.useFakeTimers();
+    try {
+      const session = start();
+      await vi.advanceTimersByTimeAsync(0);
+      const [, progress, signal] = create.mock.calls[0];
+      for (let i = 1; i <= 7; i++) { await vi.advanceTimersByTimeAsync(15_000); progress(i / 10); }
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(deps.state.status.kind).toBe('loading');
+      await vi.advanceTimersByTimeAsync(1);
+      expectCameraReleased();
+      expect(signal?.aborted).toBe(true);
+      expect(deps.state.status).toEqual({ kind: 'keyboard', reason: 'err.tracker' });
+      const late = detector();
+      pending.resolve(late);
+      await session.ready;
+      expect(late.dispose).toHaveBeenCalledTimes(1);
+      expect(late.run).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('clears the preview deadline when tracking starts', async () => {
+    const pending = deferred<HandTracker>();
+    create.mockReturnValueOnce(pending.promise);
+    vi.useFakeTimers();
+    try {
+      const session = start();
+      await vi.advanceTimersByTimeAsync(1000);
+      pending.resolve(detector());
+      await session.ready;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(deps.state.status.kind).toBe('tracking');
+      expect(stream.tracks[0].stop).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('does not wait longer for the camera because the download moves', async () => {
     let progress!: (fraction: number) => void;
     getUserMedia.mockReturnValueOnce(new Promise(() => {}));
