@@ -214,6 +214,27 @@ if (entryQuery.get('venus') === 'golden') {
   }).catch(error => console.warn('Venus texture unavailable, keeping original appearance', error));
   if (import.meta.hot) import.meta.hot.dispose(() => { disposed = true; goldenVenus?.dispose(); });
 }
+type VenusModule = typeof import('./venus/v2');
+let venusFocus: ReturnType<VenusModule['createVenusFocus']> | undefined;
+let venusV2: Awaited<ReturnType<VenusModule['installVenusV2']>> | undefined;
+if (entryQuery.get('venus') === 'v2') {
+  const venus = system.nodes.find(node => node.body.id === 'venus');
+  const limit = renderer.capabilities.maxTextureSize;
+  const tier = limit < 2048 || state.qualitySetting === 'low' ? 'lite'
+    : mobileDevice || limit < 4096 ? 'high' : 'ultra';
+  let disposed = false;
+  if (venus) void import('./venus/v2').then(async module => {
+    const effect = await module.installVenusV2(venus, tier);
+    if (disposed) return effect.dispose();
+    venusV2 = effect;
+    venusFocus = module.createVenusFocus(rig, system.scene);
+  }).catch(error => console.warn('Venus V2 unavailable, keeping original appearance', error));
+  if (import.meta.hot) import.meta.hot.dispose(() => {
+    disposed = true;
+    venusFocus?.dispose();
+    venusV2?.dispose();
+  });
+}
 const livingSun = entryQuery.get('livingSun') === 'v6' ? attachSun(renderer, system.nodes[0], mobileDevice) : null;
 const sunPanel = livingSun && createSunPanel(rig, BODIES[0].radius, () => setFocus(0), livingSun.track);
 if (import.meta.hot) import.meta.hot.dispose(() => { sunPanel?.dispose(); livingSun?.dispose(); });
@@ -1395,6 +1416,12 @@ renderer.setAnimationLoop((now) => {
   pipeline.baseOn = showcases.drawing;
   // Pass 2 walks only the base's planet (whose surface holds the base) and the rocket with its dust.
   pipeline.baseRoots = showcases.drawing && mission.base ? [system.nodes[BODIES.findIndex((b) => b.id === mission.base!.base.body)].pivot, ...mission.baseRoots()] : [];
+  if (venusV2) {
+    const focus = modes.mode === 'focus' && BODIES[state.focus].id === 'venus' && !previewCamera?.active && !view;
+    venusFocus?.update(dt, focus, BODIES[state.focus].radius);
+    venusV2.conserve(!focus || governor.scale < .75 || (mobileDevice && state.status.kind === 'tracking'));
+    if (!reducedMotion.matches && !document.hidden && (focus || modes.mode === 'solarView')) venusV2.advance(dt);
+  }
   if (view !== 'chase') {
     rig.setTarget(view?.target ?? system.worldPosition(state.focus, focusPos));
     rig.update(dt);
