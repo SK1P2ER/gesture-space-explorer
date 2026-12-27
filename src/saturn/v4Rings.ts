@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // Three independent scales of irregular radial strands. Bake narrow peaks
 // before mip generation so unresolved peaks contribute their average energy.
-function ringletTable() {
+function ringletTable(targetWidth: number) {
   const width = 8192;
   const data = new Uint8Array(width * 4);
   let state = 29107;
@@ -33,7 +33,20 @@ function ringletTable() {
     }
     data[4*i + 3] = Math.round(127.5 + 105 * wave);
   }
-  const texture = new THREE.DataTexture(data, width, 1);
+  // Match the profile tier without shifting the seeded ringlets between devices.
+  // DataTexture uploads are not automatically downscaled by the renderer.
+  const stride = width / targetWidth;
+  const pixels = stride === 1 ? data : new Uint8Array(targetWidth * 4);
+  if (stride > 1) {
+    for (let i = 0; i < targetWidth; ++i) {
+      for (let channel = 0; channel < 4; ++channel) {
+        let sum = 0;
+        for (let j = 0; j < stride; ++j) sum += data[4*(i*stride+j)+channel];
+        pixels[4*i+channel] = Math.round(sum/stride);
+      }
+    }
+  }
+  const texture = new THREE.DataTexture(pixels, targetWidth, 1);
   texture.name = 'Saturn V4 ringlets and resonant waves';
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -71,12 +84,12 @@ function scatteringTable() {
 
 /** All lengths are absolute scene units before overview magnification.
  * Profile and dust are shared with the host and stay owned by the caller. */
-export function createV4Rings(profile: THREE.Texture, inner: number, outer: number, radius: number, dust: THREE.Texture) {
+export function createV4Rings(profile: THREE.DataTexture, inner: number, outer: number, radius: number, dust: THREE.Texture) {
   dust.colorSpace = THREE.NoColorSpace;
   dust.wrapS = dust.wrapT = THREE.RepeatWrapping;
   dust.needsUpdate = true;
   const lut = scatteringTable();
-  const ringlets = ringletTable();
+  const ringlets = ringletTable(profile.image.width);
   const material = new THREE.ShaderMaterial({
     name: 'Saturn V4 layered ice scattering',
     transparent: true, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false,

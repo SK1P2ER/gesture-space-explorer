@@ -14,6 +14,9 @@ it.each([2048,4096,8192])('shares the shadow profile and owns only its scatterin
   const releaseLut = vi.spyOn(lut,'dispose');
   const strands = uniforms.uRinglets.value as THREE.DataTexture;
   const releaseStrands = vi.spyOn(strands,'dispose');
+  expect(strands.image.width).toBe(width);
+  expect(strands.image.height).toBe(1);
+  expect(strands.image.data?.length).toBe(width * 4);
   expect(strands.generateMipmaps).toBe(true);
   expect(strands.minFilter).toBe(THREE.LinearMipmapLinearFilter);
   expect(ring.material.defines.FINE_ICE).toBe(width === 8192 ? 1 : 0);
@@ -78,5 +81,28 @@ it('attenuates the forward peak and raises scattered return as the ice gets dens
   ring.material.dispose();
   ring.geometry.dispose();
   profile.dispose();
+  dust.dispose();
+});
+
+it.each([2048,4096])('keeps the full ring pattern when filtering to width %i', width => {
+  const dust = new THREE.Texture();
+  const profiles = [createV2Profile(8192),createV2Profile(width)];
+  const rings = profiles.map(p => createV4Rings(p,1.18,2.33,1,dust));
+  const [full, filtered] = rings.map(r =>
+    (r.material.uniforms.uRinglets.value as THREE.DataTexture).image.data as Uint8Array);
+  const stride = 8192 / width;
+  const expected = new Uint8Array(width * 4);
+  for (let i=0; i<expected.length; ++i) {
+    let sum = 0;
+    const offset = Math.floor(i/4)*stride*4 + i%4;
+    for (let j=0; j<stride; ++j) sum += full[offset+4*j];
+    expected[i] = Math.round(sum/stride);
+  }
+  expect(filtered.every((value, i) => value === expected[i])).toBe(true);
+  for (const ring of rings) {
+    ring.geometry.dispose();
+    ring.material.dispose();
+  }
+  profiles.forEach(p => p.dispose());
   dust.dispose();
 });
