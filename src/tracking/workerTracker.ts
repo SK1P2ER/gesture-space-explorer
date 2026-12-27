@@ -17,13 +17,18 @@ class LitePressure {
   private fast = 0;
   private reducedSince?: number;
 
+  constructor(private readonly single: boolean) {}
+
   record(age: number, hands: number, now: number) {
     if (this.reducedSince === undefined) {
-      this.score = Math.max(0, this.score + (age > 250 ? 2 : age > 145 ? 1 : -1));
-      if (this.score >= 6) this.reducedSince = now;
+      // The solo graph can spend less on copying and input conversion before
+      // repeated 120 ms misses. An isolated spike must not resize the graph.
+      const busy = this.single ? 105 : 145;
+      this.score = Math.max(0, this.score + (age > 250 ? 2 : age > busy ? 1 : -1));
+      if (this.score >= (this.single ? 4 : 6)) this.reducedSince = now;
       return;
     }
-    this.fast = age < 90 ? this.fast + 1 : 0;
+    this.fast = age < (this.single ? 70 : 90) ? this.fast + 1 : 0;
     // Retry high detail during a prolonged search even under sustained
     // pressure. A fresh streak is required to downshift after each recovery.
     if (this.fast >= 24 || (!hands && now - this.reducedSince >= 4000)) {
@@ -78,7 +83,14 @@ export async function createWorkerTracker(
         signal?.removeEventListener('abort', abort);
       };
       worker.onerror = e => { e.preventDefault(); reject(new Error(e.message)); };
-      worker.onmessage = ({ data }) => data.ready ? resolve() : reject(new Error(data.error));
+      worker.onmessage = ({ data }) => {
+        if (!data?.ready) return reject(new Error(data?.error ?? 'Hand worker unavailable'));
+        if (isLite && delegate === 'GPU' &&
+            (data.modelKind !== 'lite' || data.delegate !== 'GPU' || data.warmed !== true)) {
+          return reject(new Error('Unverified Lite GPU warm-up'));
+        }
+        resolve();
+      };
       const adaptiveSolo = redmi && adaptTwoHands && cfg.numHands === 2 && delegate === 'CPU';
       worker.postMessage({ cfg, ...engine, model, modelKind: isLite ? 'lite' : 'full', delegate, edge, adaptiveSolo });
     });
@@ -104,7 +116,9 @@ export async function createWorkerTracker(
       const timings = WorkerTimings.forDashboard(cfg.numHands, delegate, engine.wasm);
       const audit = HandAudit.start(isLite);
       const freshLite = redmi && isLite && delegate === 'CPU';
-      const pressure = freshLite ? new LitePressure() : undefined;
+      const soloLite = freshLite && cfg.numHands === 1;
+      const pressure = freshLite ? new LitePressure(soloLite) : undefined;
+      let reuseMs = 50;
       let invalid = 0;
       let prepMs = 0, didReplace = false;
       // Stage durations use the main clock except for the worker's own
@@ -186,7 +200,7 @@ export async function createWorkerTracker(
         } catch (e) { fail(e); }
       };
       function sampleLatest() {
-        if (redmi && performance.now() - latestAt <= 50) void submit(latestMedia);
+        if (redmi && performance.now() - latestAt <= reuseMs) void submit(latestMedia);
       }
       function schedule() {
         callback = videoClock ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
@@ -197,7 +211,17 @@ export async function createWorkerTracker(
           schedule();
           const media = meta?.mediaTime ?? video.currentTime;
           if (media !== latestMedia) {
-            latestAt = performance.now();
+            const now = performance.now();
+            if (soloLite && meta) {
+              // At 24–30 Hz do not pay another inference for a frame just
+              // about to be replaced. Only shorten the reuse window when both
+              // camera and callback clocks indicate a steady frame interval.
+              // Slow, interrupted and fallback video retain the 50 ms cap.
+              const period = (media - latestMedia) * 1000;
+              reuseMs = period >= 25 && period <= 45 && Math.abs(now - latestAt - period) <= 8
+                ? period - 8 : 50;
+            }
+            latestAt = now;
             latestMedia = media;
           }
           // A busy frame only updates the timestamp. Avoid allocating
@@ -265,7 +289,7 @@ export async function createWorkerTracker(
           // A superseded Lite copy older than a 24 Hz video interval
           // leaves little headroom for detection during a slow render.
           if (redmi && (freshLite || cfg.numHands === 2) && !replaced && copiedAt - lastTs > (freshLite ? 42 : 100)
-            && latestMedia !== media && copiedAt - latestAt <= 50 && video.readyState >= 2
+            && latestMedia !== media && copiedAt - latestAt <= reuseMs && video.readyState >= 2
             && video.videoWidth && video.videoHeight) {
             bitmap.close();
             clearTimeout(watchdog);

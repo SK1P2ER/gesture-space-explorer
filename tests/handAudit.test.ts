@@ -39,8 +39,9 @@ describe('local hand audit', () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toEqual({
       model: 'lite', reason: 'ok', t: 10, raw: 2, rawAt: 30, consumed: 2, consumedAt: expect.any(Number),
-      labels: ['Left', 'Right'], drawn: 2, drawnAt: expect.any(Number),
+      labels: ['Left', 'Right'], drawn: 2, drawnAt: expect.any(Number), processedAt: expect.any(Number),
     });
+    expect(events[0]?.processedAt).toBeGreaterThanOrEqual(events[0]!.drawnAt!);
     expect(JSON.parse(dataset.handAudit)).toEqual(events[0]);
     audit.clear();
     expect(dataset.handAudit).toBeUndefined();

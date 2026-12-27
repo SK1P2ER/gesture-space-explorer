@@ -5,12 +5,12 @@ import { cameraEvents } from '../performance/cameraEvents';
 export type CameraError = 'unsupported' | 'insecure' | 'denied' | 'not-found' | 'disconnected' | 'unknown';
 
 /** Hint at a source near the worker input size. Keep native camera fallbacks
- * available and never change the default Full, GPU or desktop request. */
+ * available and never change the default Full or desktop request. */
 export function cameraConstraints(cfg: Config['camera'], ua: string, search: string): MediaTrackConstraints {
   const params = new URLSearchParams(search);
   const models = params.getAll('handModel');
   const compact = handProfile(ua, search).redmi && models.length === 1 && models[0].toLowerCase() === 'lite'
-    && ['auto', 'cpu'].includes(params.get('handWorker') ?? '');
+    && params.getAll('handWorker').length === 1 && ['auto', 'cpu', 'gpu'].includes(params.get('handWorker') ?? '');
   return {
     width: { ideal: compact ? Math.min(cfg.width, 480) : cfg.width },
     height: { ideal: compact ? Math.min(cfg.height, 360) : cfg.height },

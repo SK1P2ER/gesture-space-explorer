@@ -389,8 +389,8 @@ it('releases stale gestures and immediately samples fresh video after an expired
   expect(worker.postMessage.mock.calls[1][0].t).toBe(270);
 });
 
-async function startLite() {
-  const pending = createWorkerTracker({ ...config.tracking, numHands: 2 }, { loader:new Blob(), binary:new Blob() },
+async function startLite(numHands = 2) {
+  const pending = createWorkerTracker({ ...config.tracking, numHands }, { loader:new Blob(), binary:new Blob() },
     new ArrayBuffer(1), (r,t) => ({t, hands: r.landmarks.map(() => ({handedness: 'Left', score: 1, landmarks: []}))}),
     clock.signal, 'CPU', undefined, true, undefined, true, true);
   worker.reply({ready:true});
@@ -458,4 +458,70 @@ it('Lite replaces a superseded copy once and audits the actual submitted copy du
   await Promise.resolve();
   expect(bitmap.close).toHaveBeenCalledTimes(2);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('Lite CPU solo reduces input only after sustained pressure and recovers after sustained headroom', async () => {
+  const { camera, reply } = await startLite(1);
+  camera.videoWidth = 360;
+  camera.videoHeight = 480;
+  const costs = [180, 72, 110, 111, 112, 113, 85, ...Array(24).fill(65), 65];
+  for (const [i, ms] of costs.entries()) {
+    camera.frame();
+    await vi.advanceTimersByTimeAsync(ms);
+    const limited = i >= 6 && i < costs.length - 1;
+    expect(capture.mock.calls.at(-1)?.[1]).toEqual(limited ?
+      { resizeWidth: 240, resizeHeight: 320 } : { resizeWidth: 288, resizeHeight: 384 });
+    reply(1, ms);
+  }
+});
+
+it.each([[42, 36, false], [42, 12, true], [68, 40, true]] as const)(
+  'solo Lite reuses the newest frame at %i ms cadence and %i ms age only when fresh (%s)',
+  async (period, age, reuse) => {
+    const { camera, reply, frame, task } = await startLite(1);
+    const tick = (mediaTime: number) => {
+      const callbacks = [...camera.frames.values()];
+      camera.frames.clear();
+      for (const cb of callbacks) (cb as VideoFrameRequestCallback)(performance.now(), { mediaTime } as VideoFrameCallbackMetadata);
+    };
+    tick(0);
+    await vi.advanceTimersByTimeAsync(period);
+    tick(period / 1000);
+    await vi.advanceTimersByTimeAsync(age);
+    reply(1, period + age);
+    expect(frame).toHaveBeenCalledOnce();
+    expect(capture).toHaveBeenCalledTimes(reuse ? 2 : 1);
+    await vi.advanceTimersByTimeAsync(period - age);
+    tick(2 * period / 1000);
+    await Promise.resolve();
+    expect(capture).toHaveBeenCalledTimes(2);
+    expect(worker.postMessage.mock.calls[2][0].t).toBe(reuse ? period + age : 2 * period);
+    task.dispose();
+  },
+);
+
+it('solo Lite expires late results and recovers on a fresh camera tick', async () => {
+  const { camera, reply, frame } = await startLite(1);
+  camera.frame();
+  await vi.advanceTimersByTimeAsync(260);
+  reply(1, 260);
+  expect(frame.mock.calls[0][0].hands).toEqual([]);
+  camera.frame();
+  await vi.advanceTimersByTimeAsync(65);
+  reply(1, 65);
+  expect(frame.mock.calls[1][0].hands).toHaveLength(1);
+});
+
+it.each([
+  { modelKind: 'full', delegate: 'GPU', warmed: true },
+  { modelKind: 'lite', delegate: 'CPU', warmed: true },
+  { modelKind: 'lite', delegate: 'GPU', warmed: false },
+  {},
+])('rejects unverified Lite GPU readiness %o', async identity => {
+  const pending = createWorkerTracker(config.tracking, {loader: new Blob(), binary: new Blob()},
+    new ArrayBuffer(1), (_, t) => ({t, hands: []}), clock.signal, 'GPU', undefined, true, undefined, false, true);
+  worker.reply({ready: true, ...identity});
+  await expect(pending).rejects.toThrow('Unverified Lite GPU warm-up');
+  expect(worker.terminate).toHaveBeenCalledOnce();
+  expect(capture).not.toHaveBeenCalled();
 });

@@ -1,7 +1,8 @@
 import type { HandTracker } from './handTracker';
 
 // One-way failover. Keep ownership of the existing camera in TrackingSession.
-// Switch only the detector and clear any held gesture before waiting for Full.
+// Clear held gestures before each switch. The explicit GPU experiment nests
+// this wrapper to recover first onto Lite CPU, then Full CPU if needed.
 export function withFullRecovery(lite: HandTracker, startFull: (signal: AbortSignal) => Promise<HandTracker>,
   signal?: AbortSignal): HandTracker {
   let active = lite;
@@ -17,7 +18,7 @@ export function withFullRecovery(lite: HandTracker, startFull: (signal: AbortSig
   signal?.addEventListener('abort', dispose, { once: true });
   if (signal?.aborted) dispose();
   return {
-    delegate: 'CPU',
+    get delegate() { return active.delegate; },
     dispose,
     run(video, onFrame, onFatal) {
       if (disposed) throw new Error('Disposed tracker');

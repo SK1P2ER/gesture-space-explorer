@@ -9,9 +9,14 @@ it('offers a smaller front-camera source without requiring a specific sensor mod
   });
 });
 
-it('leaves desktop, Full, GPU and ambiguous camera profiles unchanged', () => {
+it('compares Lite CPU and GPU with the same camera source', () => {
+  expect(cameraConstraints(config.camera, 'Android', profile.replace('auto', 'gpu')))
+    .toEqual(cameraConstraints(config.camera, 'Android', profile));
+});
+
+it('leaves desktop, Full and ambiguous camera profiles unchanged', () => {
   for (const [ua, search] of [['Desktop', profile], ['Android', profile.replace('lite', 'full')],
-    ['Android', profile.replace('auto', 'gpu')], ['Android', profile + '&handModel=full'], ['Android', '']]) {
+    ['Android', `${profile}&handWorker=gpu`], ['Android', `${profile}&handModel=full`], ['Android', '']]) {
     expect(cameraConstraints(config.camera, ua, search)).toEqual({
       facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 },
     });

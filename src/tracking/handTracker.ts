@@ -89,15 +89,18 @@ export async function createHandTracker(
   const shares = [0, 0], report = (which: number) => (fraction: number) => { shares[which] = fraction; onProgress((shares[0] + shares[1]) / 2); };
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   const search = typeof location !== 'undefined' ? location.search : '';
-  const mode = new URLSearchParams(search).get('handWorker');
+  const modes = new URLSearchParams(search).getAll('handWorker');
+  const mode = modes[0];
   const { single, redmi } = handProfile(ua, search);
   const workerConfig = single ? { ...cfg, numHands: 1 } : cfg;
-  const requestLite = wantsLiteModel(search) && mode !== 'gpu' && useHandWorker(ua, search) && mobileLive?.();
+  const requestLite = wantsLiteModel(search) && modes.length === 1 &&
+    (mode !== 'gpu' || redmi) && useHandWorker(ua, search) && mobileLive?.();
+  const compareGpu = requestLite && mode === 'gpu';
   const full = (abort?: AbortSignal, onProgress?: (fraction: number) => void) =>
     loadAsset(MODEL_PATH, { signal: abort, onProgress, priority: 3 });
   const paths = FilesetResolver.forVisionTasks(WASM_PATH);
-  // Only opt-in Android CPU workers may use Lite. Never feed experimental
-  // weights to a GPU, a scalar engine or the main-thread fallback.
+  // Only SIMD-capable Android workers may use Lite. GPU comparison requires
+  // the explicit Redmi profile. Auto and default delegate choices stay unchanged.
   const [engine, loaded] = await Promise.all([
     paths.then(p => fetchEngine(p, report(0), signal)),
     requestLite ? paths.then(async p => {
@@ -114,13 +117,25 @@ export async function createHandTracker(
     const cpuWorker = (bytes: ArrayBuffer, abort: AbortSignal | undefined, isLite: boolean) =>
       createWorkerTracker(workerConfig, engine, bytes, toFrame, abort, 'CPU', undefined,
         redmi, undefined, redmi && workerConfig.numHands === 2 && mode === 'auto', isLite);
-    if (mobileLive?.()) {
+    const startFullCpu = async (abort: AbortSignal) => cpuWorker((await full(abort)).data, abort, false);
+    const startLiteCpu = async (abort?: AbortSignal) =>
+      withFullRecovery(await cpuWorker(loaded.data, abort, true), startFullCpu, abort);
+    if (compareGpu && mobileLive?.()) {
       try {
-        const lite = await cpuWorker(loaded.data, signal, true);
-        return withFullRecovery(lite, async abort => cpuWorker((await full(abort)).data, abort, false), signal);
+        // Reserve time for a warm CPU retry within the camera startup budget.
+        const gpu = await createWorkerTracker(workerConfig, engine, loaded.data, toFrame, signal, 'GPU',
+          undefined, redmi, performance.now() + 8000, false, true);
+        return withFullRecovery(gpu, async abort => {
+          try { return await startLiteCpu(abort); }
+          catch { abort.throwIfAborted(); return startFullCpu(abort); }
+        }, signal);
       } catch {
         signal?.throwIfAborted();
       }
+    }
+    if (mobileLive?.()) {
+      try { return await startLiteCpu(signal); }
+      catch { signal?.throwIfAborted(); }
     }
     model = await full(signal, report(1));
     signal?.throwIfAborted();
@@ -132,7 +147,7 @@ export async function createHandTracker(
     const workerDeadline = adaptive ? performance.now() + 17_000 : undefined;
     const selected = adaptive
       ? await benchmark.choose({ cfg: workerConfig, ...engine, model: model.data }, signal, true)
-      : mode === 'auto' ? choice.choose() : mode === 'gpu' ? 'GPU' : 'CPU';
+      : mode === 'auto' ? choice.choose() : mode === 'gpu' && !compareGpu ? 'GPU' : 'CPU';
     if (selected) {
       try {
         return await createWorkerTracker(workerConfig, engine, model.data, toFrame, signal, selected,
@@ -165,7 +180,7 @@ export async function createHandTracker(
       minTrackingConfidence: cfg.minTrackingConfidence,
     });
 
-  let delegate: Delegate = resolveInitialDelegate(ua, search);
+  let delegate: Delegate = compareGpu ? 'CPU' : resolveInitialDelegate(ua, search);
   let landmarker: HandLandmarker;
   try {
     fileset.wasmLoaderPath = URL.createObjectURL(engine.loader);

@@ -206,6 +206,10 @@ export class TrackingSession {
       deps.overlay.delegate = tracker.delegate;
       deps.overlay.show(aspect);
       const stop = tracker.run(video, (frame, ms) => {
+        if (this.current() && deps.state.status.kind === 'tracking' && deps.state.status.delegate !== tracker.delegate) {
+          deps.overlay.delegate = tracker.delegate;
+          deps.state.status = { kind: 'tracking', delegate: tracker.delegate };
+        }
         const currentAspect = deps.mobileLive?.() && video.videoWidth && video.videoHeight
           ? video.videoWidth / video.videoHeight : aspect;
         this.onFrame(frame, ms, currentAspect);

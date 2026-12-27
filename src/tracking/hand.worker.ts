@@ -125,7 +125,9 @@ async function init({ cfg, loader, binary, model, delegate, edge = 640, adaptive
       try { detector.detectForVideo(blank, 0); }
       finally { blank.close(); }
     }
-    self.postMessage({ ready: true });
+    self.postMessage(modelKind === 'lite' && delegate === 'GPU'
+      ? { ready: true, modelKind, delegate, warmed: true }
+      : { ready: true });
   } finally {
     URL.revokeObjectURL(wasmLoaderPath);
     URL.revokeObjectURL(wasmBinaryPath);

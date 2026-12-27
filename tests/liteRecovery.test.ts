@@ -15,19 +15,23 @@ vi.mock('../src/net/assetQueue', () => ({ loadAsset: mocks.asset }));
 const workers: Detector[] = [];
 class Detector {
   model = '';
+  delegate = '';
   t = -1;
   terminate = vi.fn();
   onmessage?: (event: { data: unknown }) => void;
   constructor() { workers.push(this); }
-  postMessage(data: {modelKind?: string; t: number}) {
+  postMessage(data: {modelKind?: string; delegate: string; t: number}) {
     if (!data.modelKind) { this.t = data.t; return; }
     this.model = data.modelKind;
-    this.reply(rejectInit && this.model === 'lite' ? {error:'bad model'} : {ready:true});
+    this.delegate = data.delegate;
+    if (skipGpuReady && data.delegate === 'GPU') return;
+    this.reply(rejectInit && this.model === 'lite' ? {error:'bad model'}
+      : {ready:true, modelKind:this.model, delegate:this.delegate, warmed:true});
   }
   reply(data: unknown) { this.onmessage?.({data}); }
 }
 
-let rejectInit: boolean;
+let rejectInit: boolean, skipGpuReady: boolean;
 let session: AbortController;
 const video = new FakeVideo();
 const frame = vi.fn(), fatal = vi.fn();
@@ -36,7 +40,7 @@ const simd = { wasmLoaderPath: 'loader.js', wasmBinaryPath: 'vision_wasm_interna
 
 beforeEach(() => {
   vi.useFakeTimers();
-  rejectInit = false;
+  rejectInit = skipGpuReady = false;
   session = new AbortController();
   workers.length = 0;
   mocks.lite.mockResolvedValue({data:new ArrayBuffer(1)});
@@ -61,9 +65,9 @@ async function start() {
   return tracker.run(video.element, frame, fatal);
 }
 
-it.each(['scalar', 'gpu', 'full'])('skips Lite for %s', async mode => {
+it.each(['scalar', 'non-redmi-gpu', 'full'])('skips Lite for %s', async mode => {
   if (mode === 'scalar') mocks.resolve.mockResolvedValue({...simd, wasmBinaryPath:'vision_wasm_nosimd_internal.wasm'});
-  else vi.stubGlobal('location', { search: mode === 'gpu' ? query.replace('cpu','gpu') : query.replace('lite','full') });
+  else vi.stubGlobal('location', { search: mode === 'non-redmi-gpu' ? query.replace('cpu','gpu').replace('redmi','other') : query.replace('lite','full') });
   await start();
   expect(mocks.lite).not.toHaveBeenCalled();
   expect(workers[0].model).toBe('full');
@@ -141,4 +145,43 @@ it('limits runtime recovery to 20 seconds before reporting failure to the camera
   await vi.advanceTimersByTimeAsync(1);
   expect(fatal).toHaveBeenCalledOnce();
   expect(workers).toHaveLength(1);
+});
+
+it('warms only explicitly requested Lite GPU and recovers to CPU without another model download', async () => {
+  vi.stubGlobal('location', { search: query.replace('cpu', 'gpu') });
+  const tracker = await createHandTracker(config.tracking, vi.fn(), session.signal, () => true);
+  tracker.run(video.element, frame, fatal);
+  expect(tracker.delegate).toBe('GPU');
+  workers[0].reply({error:'context lost'});
+  await vi.advanceTimersByTimeAsync(0);
+  expect(workers[0].terminate).toHaveBeenCalledOnce();
+  expect(tracker.delegate).toBe('CPU');
+  expect(workers.map(w => [w.model, w.delegate])).toEqual([['lite','GPU'], ['lite','CPU']]);
+  expect(mocks.lite).toHaveBeenCalledOnce();
+  expect(mocks.asset).toHaveBeenCalledTimes(2);
+  workers[1].reply({error:'malformed'});
+  await vi.advanceTimersByTimeAsync(0);
+  expect(workers[2]).toMatchObject({model:'full',delegate:'CPU'});
+  expect(fatal).not.toHaveBeenCalled();
+  session.abort();
+  expect(workers.every(w => w.terminate.mock.calls.length === 1)).toBe(true);
+});
+
+it('bounds a stalled GPU startup and falls back to CPU Lite', async () => {
+  vi.stubGlobal('location', { search: query.replace('cpu', 'gpu') });
+  skipGpuReady = true;
+  const pending = start();
+  await vi.advanceTimersByTimeAsync(7999);
+  expect(workers).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  await pending;
+  expect(workers[0].terminate).toHaveBeenCalledOnce();
+  expect(workers[1]).toMatchObject({model:'lite',delegate:'CPU'});
+});
+
+it('uses Full CPU when the GPU experiment cannot verify Lite', async () => {
+  vi.stubGlobal('location', { search: query.replace('cpu', 'gpu') });
+  mocks.lite.mockRejectedValueOnce(new Error('damaged'));
+  await start();
+  expect(workers[0]).toMatchObject({model:'full',delegate:'CPU'});
 });

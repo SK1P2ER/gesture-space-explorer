@@ -18,6 +18,8 @@ export interface HandAuditSample extends Partial<FrameCosts> {
   rawAt: number | null;
   consumed: number;
   consumedAt: number;
+  /** End of synchronous preview and gesture processing. Excludes sensor, display and intentional holds. */
+  processedAt?: number;
   drawn: number | null;
   drawnAt: number | null;
   labels: Hand['handedness'][];
@@ -74,7 +76,10 @@ export class HandAudit {
   finish() {
     const sample = this.pending;
     this.pending = undefined;
-    if (active === this && sample) publish(sample);
+    if (active === this && sample) {
+      sample.processedAt = performance.now();
+      publish(sample);
+    }
   }
 
   clear() {

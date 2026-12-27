@@ -1,6 +1,6 @@
 import { noteSkeletonDraw } from '../tracking/handAudit';
 import { AtlasLight } from './atlasLight';
-import { settleSparsePalm, mobileSkeletonTransition, skeletonTransition, steadySkeleton } from '../tracking/steadyHand';
+import { redmiSkeletonTransition, mobileSkeletonTransition, skeletonTransition, steadySkeleton } from '../tracking/steadyHand';
 import type { Config } from '../config';
 import type { HandFrame } from '../tracking/types';
 import type { Recorder } from './recorder';
@@ -212,10 +212,11 @@ export class DebugOverlay {
       }
     }
     if (this.animateSkeleton()) {
-      const { target, sample } = mobile
-        ? mobileSkeletonTransition(frame, this.rawFrame, now, this.olderFrame)
+      const { target, sample } = mobile && this.redmi
+        ? redmiSkeletonTransition(frame, this.rawFrame, now, this.olderFrame, this.lastFrame)
+        : mobile ? mobileSkeletonTransition(frame, this.rawFrame, now, this.olderFrame)
         : skeletonTransition(frame, this.lastFrame, now);
-      this.lastFrame = mobile && this.redmi && !sample ? settleSparsePalm(target, this.lastFrame) : target;
+      this.lastFrame = target;
       this.sampleSkeleton = sample;
     } else {
       this.sampleSkeleton = null;

@@ -61,14 +61,14 @@ export function skeletonTransition(frame: HandFrame, previous: HandFrame | null,
   return { target, sample };
 }
 
-function palmShift(hand: Hand, old: Hand) {
+function palmShift(hand: Hand, old: Hand, minimum = noiseFloor * 2) {
   let dx = 0, dy = 0;
   for (const i of anchors) {
     dx += (hand.landmarks[i][0] - old.landmarks[i][0]) / anchors.length;
     dy += (hand.landmarks[i][1] - old.landmarks[i][1]) / anchors.length;
   }
   const distance = Math.hypot(dx, dy);
-  if (!(distance > noiseFloor * 2 && distance < 0.24)) return null;
+  if (!(distance > minimum && distance < 0.24)) return null;
   // A single mislocated knuckle, or a hand turning in place, can move the
   // centroid. Only extrapolate a coherent translation of the palm.
   for (const i of anchors) {
@@ -212,8 +212,41 @@ export function settleSparsePalm(target: HandFrame, displayed: HandFrame | null)
     const [ox, oy] = old.landmarks[i];
     const delta = Math.max(motion, Math.hypot(x - ox, y - oy));
     if (delta >= directMotion) return [x, y, z];
-    const gain = .36 + .64 * Math.max(0, delta - noiseFloor) / (directMotion - noiseFloor);
+    // Dampen tiny tremors most strongly. The same displacement after a
+    // long gap gets a larger correction, avoiding a fixed-lag slow drift.
+    const floor = Math.min(.36, .16 + dt / 1000);
+    const gain = floor + (1 - floor) * Math.max(0, delta - noiseFloor) / (directMotion - noiseFloor);
     return [ox + (x - ox) * gain, oy + (y - oy) * gain, z];
   });
   return { t: target.t, hands: [{ ...hand, landmarks }] };
+}
+
+/**
+ * A small jump in an otherwise resting palm can cross the prediction
+ * threshold. Do not amplify that jump unless the raw captures agree on a
+ * direction. Keep the displayed pose out of the velocity estimate.
+ */
+export function redmiSkeletonTransition(
+  frame: HandFrame, previous: HandFrame | null, received: number,
+  older: HandFrame | null, displayed: HandFrame | null,
+) {
+  if (frame.hands.length === 1 && previous?.hands.length === 1 &&
+      displayed?.t === previous.t && frame.t - previous.t >= 50 && frame.t - previous.t <= 250 &&
+      received >= frame.t && received - frame.t <= 250) {
+    const hand = frame.hands[0], old = previous.hands[0];
+    if (hand.handedness === old.handedness && Math.min(hand.score, old.score) >= .65 &&
+        palmMotion(hand, old) < directMotion) {
+      const first = older?.hands[0];
+      let moving = false;
+      if (older && older.hands.length === 1 && first && first.handedness === old.handedness &&
+          first.score >= .65 && previous.t > older.t && previous.t - older.t <= 250) {
+        const a = palmShift(old, first, noiseFloor), b = palmShift(hand, old, noiseFloor);
+        moving = !!a && !!b && a.dx * b.dx + a.dy * b.dy > .85 * a.distance * b.distance;
+      }
+      if (!moving) return { target: settleSparsePalm(frame, displayed), sample: null };
+    }
+  }
+  const transition = mobileSkeletonTransition(frame, previous, received, older);
+  if (transition.sample) return transition;
+  return { target: settleSparsePalm(transition.target, displayed), sample: null };
 }
