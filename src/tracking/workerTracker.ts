@@ -2,6 +2,7 @@ import type { HandLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { Config } from '../config';
 import type { HandTracker } from './handTracker';
 import { DetectorBudget } from './mobileDetectorInput';
+import { StillHandCadence } from './stillHandCadence';
 import type { HandFrame } from './types';
 import { WorkerTimings } from './workerTimings';
 
@@ -68,10 +69,12 @@ export async function createWorkerTracker(
       const timings = WorkerTimings.forDashboard(cfg.numHands);
       let copyMs = 0, postedAt = 0, bitmapEdge = 0;
       const budget = new DetectorBudget();
+      let cadence = redmi ? new StillHandCadence() : undefined;
       const videoClock = typeof video.requestVideoFrameCallback === 'function';
       const stop = () => {
         if (stopped) return;
         stopped = true;
+        cadence = undefined;
         timings?.clear();
         clearTimeout(watchdog);
         if (videoClock) video.cancelVideoFrameCallback(callback);
@@ -99,6 +102,7 @@ export async function createWorkerTracker(
           const age = end - data.t;
           budget.record(age);
           const frame = age > 250 ? { t: data.t, hands: [] } : convert(data.result, data.t);
+          cadence?.record(frame);
           onFrame(frame, data.ms);
           // If video advanced during inference, sample the current video now
           // rather than waiting a further camera period for a new callback.
@@ -123,6 +127,7 @@ export async function createWorkerTracker(
       async function submit(media: number) {
         try {
           if (stopped || busy || document.hidden || video.readyState < 2 || media === lastMedia) return;
+          if (cadence && !cadence.ready(performance.now())) return;
           lastMedia = media;
           busy = true;
           lastTs = Math.max(lastTs + 1, performance.now());

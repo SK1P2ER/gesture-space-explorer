@@ -4,6 +4,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { Config } from '../config';
+import { RecoveryAA } from './recoveryAA';
 import { BASE_LAYER } from './baseKit/baseLighting';
 
 /**
@@ -84,6 +85,14 @@ export class ScenePipeline {
     quad.dispose();
   }
 
+  private recovery?: RecoveryAA;
+  private recoverEdges = false;
+
+  set recoveryAA(on: boolean) {
+    if (this.recoverEdges && !on) this.recovery?.release();
+    this.recoverEdges = on;
+  }
+
   get bloomEnabled() {
     return this.bloomOn;
   }
@@ -106,6 +115,7 @@ export class ScenePipeline {
   }
 
   set bloomEnabled(on: boolean) {
+    if (on && !this.bloomOn) this.recovery?.release();
     this.bloomOn = on;
     this.applySize();
   }
@@ -135,6 +145,7 @@ export class ScenePipeline {
         withLayer(this.camera, BASE_LAYER, () => this.renderer.render(this.scene, this.camera), this.scene, this.baseRoots);
         this.renderer.autoClear = auto;
       }
+      if (this.recoverEdges) (this.recovery ??= new RecoveryAA()).render(this.renderer);
       return;
     }
     this.bloom.strength = this.cfg.bloomStrength;

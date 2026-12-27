@@ -39,6 +39,8 @@ export class MobileGovernor {
 
   private reserve = false;
   private redmiSolar = false;
+  private inferenceLimited = false;
+  private inferenceStreak = 0;
   private releaseAt = -Infinity;
 
   /** Keep a separate, reversible GPU budget for inference. Don't let the
@@ -50,8 +52,25 @@ export class MobileGovernor {
     return this.redmiSolar ? { asteroids: 160, kuiper: 40 } : { asteroids: 500, kuiper: 120 };
   }
   get scale() { return this.reserve ? steps[0].scale : steps[this.step].scale; }
-  get targetFps() { return this.reserve && this.step > 0 ? 36 : steps[this.step].fps; }
+  get targetFps() {
+    if (this.inferenceLimited) return 30;
+    return this.reserve && this.step > 0 ? 36 : steps[this.step].fps;
+  }
   get tier() { return this.reserve ? 'economy' : steps[this.step].tier; }
+
+  /** Leave GPU time for the detector when it misses the 15 Hz budget.
+   * Use actual detection cost, not callback spacing (idle sampling can
+   * intentionally be slower). Require sustained headroom before recovery. */
+  noteInference(detectMs: number) {
+    if (!this.redmiSolar) return;
+    const valid = Number.isFinite(detectMs) && detectMs > 0;
+    const change = this.inferenceLimited ? detectMs < 1000 / 20 : detectMs > 1000 / 15;
+    this.inferenceStreak = valid && change ? this.inferenceStreak + 1 : 0;
+    if (this.inferenceStreak >= (this.inferenceLimited ? 10 : 3)) {
+      this.inferenceLimited = !this.inferenceLimited;
+      this.inferenceStreak = 0;
+    }
+  }
 
   reserveForHands(active: boolean, headroom: boolean, now: number, redmiSolar = false) {
     if (active && !headroom) this.releaseAt = now + 2000;
@@ -80,6 +99,8 @@ export class MobileGovernor {
   resetTiming() {
     this.elapsed = this.frames = this.slow = this.fast = 0;
     this.nextDraw = this.lastTick = -Infinity;
+    this.inferenceLimited = false;
+    this.inferenceStreak = 0;
   }
 
   /** Return true only when the render target needs resizing. */
@@ -125,9 +146,10 @@ export class MobileGovernor {
   shouldDraw(nowMs: number, force = false, freshHand = false): boolean {
     if (!Number.isFinite(nowMs)) return force;
     const period = 1000 / this.targetFps;
-    // At low or uneven callback rates do not lose another vsync waiting
-    // for the 36 Hz deadline. At high rates only a new hand can preempt it.
-    const priority = this.redmiSolar && (freshHand || nowMs - this.lastTick >= 1000 / 45);
+    // When inference is slow, a 25 ms tick alone must not override the
+    // 30 Hz budget. Always submit fresh hands and keep scarce slots.
+    const scarce = this.inferenceLimited ? period - 0.5 : 1000 / 45;
+    const priority = this.redmiSolar && (freshHand || nowMs - this.lastTick >= scarce);
     const restart = force || priority || nowMs < this.lastTick || nowMs - this.nextDraw >= period;
     this.lastTick = nowMs;
     if (restart) {

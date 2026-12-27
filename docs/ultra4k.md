@@ -52,3 +52,13 @@ Read workerHands, workerEdge and workerSamples on the performance dashboard data
 The explicit Android live Redmi profile above requests a non-MSAA scene context for the session. This can make edges rougher even after turning tracking off. Other profiles retain the usual context settings. The GPU worker warms up using a 384 px long edge and keeps both one- and two-hand captures at the existing cap. The MediaPipe model is unchanged.
 
 Under hand pressure in solar view, trim the decorative belts to 160 and 40 instances, give a fresh hand result the next draw opportunity and skip redundant label projections on skipped draws. This does not raise the live resolution floor. Compare sustained hand-positive windows at the same drawing buffer size. Presentation counts measure submitted frames, and submitP95Ms excludes camera acquisition and physical display latency.
+
+### Phase 5 Redmi scheduling trial
+
+Start with the Phase 3 URL and choose the explicit GPU worker for comparable thermal runs. The three changes below are scoped to the Android Redmi trial.
+
+- In solar view under tracking pressure, three consecutive detections above 66.7 ms reduce the ordinary draw target to 30 Hz. Ten below 50 ms restore it. A new hand result can preempt the next scheduled draw. This is a target for scheduling, not a guarantee about the display.
+- A single hand held for 750 ms across at least six observations within 0.018 normalized XY of the anchor enters a 125 ms minimum sampling interval. The first changed sample, second hand, missing hand or stale result releases the cap. Movement can wait for the next sample. Search without a hand stays active. The automatic delegate and resolution heuristics still see longer callback gaps, so evaluate their recovery separately before enabling by default.
+- With tracking stopped, direct solar rendering uses FXAA up to 4,194,304 pixels. One transient RGBA8 image costs at most 16 MiB. Offscreen targets, capture, bloom and other stages bypass this pass. Starting the camera releases the image.
+
+For a continuous 15-minute check, keep one visible tab and a fixed orientation. Separate hand-present, still and search intervals when interpreting performance. Record platform thermal status and battery readings separately. Thermal status alone cannot establish CPU or GPU temperature. Use only aggregated timings and counters for diagnosis.

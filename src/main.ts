@@ -957,7 +957,10 @@ const trackingDeps: TrackingDeps = {
   timing: (start, detect, processing, hands, intents) => {
     const finish = performance.now();
     if (uhd.live && governor === adaptive) handHeadroom.sample(start, finish);
-    if (redmiLive && hands > 0) freshHand = true;
+    if (redmiLive && governor === adaptive) {
+      adaptive.noteInference(detect);
+      if (hands > 0) freshHand = true;
+    }
     monitor?.hand(finish, start, detect, hands);
     runtimeMetrics.tracking(start, detect, processing, hands, intents);
     diagnostics?.timing(start, detect, processing);
@@ -1478,6 +1481,7 @@ renderer.setAnimationLoop((now) => {
     if (solarUhd) resize();
   }
   pipeline.bloomEnabled = !solarUhd && PROFILES[state.quality].bloom && !(adaptiveOn && adaptive.reducedEffects);
+  pipeline.recoveryAA = redmiLive && stage === 'solarView' && !capturing && state.status.kind === 'keyboard';
   const critical = stage !== lastStage || capturing || modes.mode === 'launch' || modes.mode === 'docking' || !!mission.countdown;
   const present = visible && (!adaptiveOn || adaptive.shouldDraw(now, critical || forcePresent, freshHand));
   freshHand = false;

@@ -167,3 +167,45 @@ describe('Redmi solar hand pacing', () => {
     expect(g.scale).toBe(1);
   });
 });
+
+describe('Redmi solar inference pressure', () => {
+  it('paces ordinary draws at 30 Hz under sustained inference load and prioritizes fresh hands', () => {
+    const g = new MobileGovernor();
+    g.reserveForHands(true, false, 0, true);
+    for (const ms of [90, 85, NaN, 75, 90]) g.noteInference(ms);
+    expect(g.targetFps).toBe(36);
+    g.noteInference(95);
+    expect(g.targetFps).toBe(30);
+    let frames = 0;
+    for (let i = 0; i < 40; i++) if (g.shouldDraw(i * 25)) frames++;
+    expect(frames).toBe(30);
+    expect(g.shouldDraw(1000)).toBe(true);
+    expect(g.shouldDraw(1010, false, true)).toBe(true);
+    expect(g.shouldDraw(1020)).toBe(false);
+    expect(g.shouldDraw(1021, true)).toBe(true);
+    for (let i = 1; i < 10; i++) expect(g.shouldDraw(1021 + i * 44)).toBe(true);
+  });
+
+  it('hysteretically recovers, isolates non-Redmi modes and clears pressure on camera off', () => {
+    const g = new MobileGovernor();
+    const sample = (cost: number, count: number) => {
+      for (let i = 0; i < count; i++) g.noteInference(cost);
+    };
+    g.reserveForHands(true, false, 0);
+    sample(110, 10);
+    expect(g.targetFps).toBe(36);
+    g.reserveForHands(true, false, 1000, true);
+    sample(110, 3);
+    sample(40, 9);
+    sample(55, 1);
+    sample(40, 9);
+    expect(g.targetFps).toBe(30);
+    sample(40, 1);
+    expect(g.targetFps).toBe(36);
+    sample(110, 3);
+    g.reserveForHands(false, false, 3000, true);
+    expect(g.targetFps).toBe(60);
+    g.reserveForHands(true, false, 3100, true);
+    expect(g.targetFps).toBe(36);
+  });
+});

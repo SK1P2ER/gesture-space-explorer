@@ -219,3 +219,34 @@ it('uses the same 384 px edge for Redmi warmup and portrait capture', async () =
   stop();
   task.dispose();
 });
+
+it.each([true, false])('paces a held hand only on Redmi (%s) and immediately samples again after finger movement', async redmi => {
+  let tip = 0.5;
+  const pending = createWorkerTracker(config.tracking, {loader:new Blob(), binary:new Blob()},
+    new ArrayBuffer(1), (_,t) => ({ t, hands: [{ handedness: 'Left', score: 1,
+      landmarks: Array.from({length:21}, (_,i) => [i === 8 ? tip : 0.5, 0.5, 0]) }] }),
+    clock.signal, 'GPU', undefined, redmi);
+  worker.reply({ready:true});
+  const task = await pending;
+  const camera = new FakeVideo();
+  task.run(camera.element, vi.fn(), vi.fn());
+  const reply = () => worker.reply({t:worker.postMessage.mock.calls.at(-1)![0].t, result:{}, ms:90});
+  for (let i = 0; i < 9; i++) {
+    camera.frame();
+    await vi.advanceTimersByTimeAsync(90);
+    reply();
+    await vi.advanceTimersByTimeAsync(10);
+  }
+  expect(capture).toHaveBeenCalledTimes(9);
+  camera.frame();
+  expect(capture).toHaveBeenCalledTimes(redmi ? 9 : 10);
+  await vi.advanceTimersByTimeAsync(30);
+  camera.frame();
+  await vi.advanceTimersByTimeAsync(90);
+  expect(capture).toHaveBeenCalledTimes(10);
+  camera.frame();
+  tip = 0.57;
+  reply();
+  expect(capture).toHaveBeenCalledTimes(redmi ? 11 : 10);
+  task.dispose();
+});

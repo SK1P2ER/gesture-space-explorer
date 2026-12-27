@@ -1,0 +1,29 @@
+import { expect, it } from 'vitest';
+import { StillHandCadence } from '../src/tracking/stillHandCadence';
+import type { Hand } from '../src/tracking/types';
+
+function pose(x = 0.5): Hand {
+  return { handedness: 'Left', score: 1, landmarks: Array.from({length:21}, () => [x, 0.5, 0]) };
+}
+
+it('keeps full speed for a slow pan and caps only a sustained fixed pose', () => {
+  const cadence = new StillHandCadence();
+  for (let i = 0; i < 20; i++) {
+    cadence.record({ t: i * 100, hands: [pose(0.4 + i * 0.006)] });
+    expect(cadence.ready(i * 100 + 90)).toBe(true);
+  }
+  for (let i = 0; i <= 8; i++) cadence.record({ t: 2000 + i * 100, hands: [pose(0.68 + i % 2 * 0.008)] });
+  expect(cadence.ready(2924)).toBe(false);
+  expect(cadence.ready(2925)).toBe(true);
+});
+
+it.each([[], [pose(), pose()], [{...pose(), handedness:'Right' as const}], [pose(0.65)]].map(hands => ({hands})))(
+  'resets immediately on a change of tracking state %#', ({hands}) => {
+    const cadence = new StillHandCadence();
+    for (let t = 0; t <= 800; t += 100) cadence.record({t, hands:[pose()]});
+    expect(cadence.ready(890)).toBe(false);
+    cadence.record({t:940, hands});
+    expect(cadence.ready(990)).toBe(true);
+    cadence.record({t:1050, hands:[pose()]});
+    expect(cadence.ready(1100)).toBe(true);
+  });
