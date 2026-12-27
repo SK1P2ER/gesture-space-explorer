@@ -74,3 +74,22 @@ it('respects reduced RAM hints, invalid sizes and tablet aspect', () => {
   expect(best.width/best.height).toBeCloseTo(4/3,3);
   expect(best.width*best.height).toBeLessThanOrEqual(3840*2160);
 });
+
+it('restores normal DPR while tracking without poisoning the context or photo capture', () => {
+  const s = new UltraSession('live', true, 4);
+  const { renderer } = fakeRenderer();
+  s.tick(renderer,392,728,16);
+  expect(s.ratio(renderer,392,728)).not.toBeNull();
+  const sizes = s.photoSizes(renderer,392,728);
+  expect(sizes.length).toBeGreaterThan(0);
+  expect(s.tick(renderer,392,728,16,60,true)).toBe(true);
+  expect(s.apply(renderer,392,728,0.65)).toBe(0.65);
+  for (let i=0;i<300;i++) expect(s.tick(renderer,392,728,100,60,true)).toBe(false);
+  expect(renderer.setDrawingBufferSize).toHaveBeenCalledTimes(1);
+  expect(s.photoSizes(renderer,392,728)).toEqual(sizes);
+  expect(s.tick(renderer,856,227,0,60,true)).toBe(true);
+  expect(s.ratio(renderer,856,227)).toBeNull();
+  for (let i=0;i<400;i++) s.tick(renderer,856,227,16,60,true);
+  expect(s.ratio(renderer,856,227)).toBeCloseTo(1280 / 856);
+  expect(renderer.getContext).toHaveBeenCalledTimes(1);
+});

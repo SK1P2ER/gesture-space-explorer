@@ -36,8 +36,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-async function tracker() {
-  const task = await createHandTracker(config.tracking, vi.fn());
+async function tracker(mobileLive?: () => boolean) {
+  const task = await createHandTracker(config.tracking, vi.fn(), undefined, mobileLive);
   owned.push(task);
   return task;
 }
@@ -293,5 +293,97 @@ describe('resolveInitialDelegate and ?handDelegate override', () => {
     expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls[0][1]?.baseOptions?.delegate).toBe('GPU');
     expect(create.mock.calls[1][1]?.baseOptions?.delegate).toBe('CPU');
+  });
+});
+
+describe('mobile live detector input', () => {
+  it('uses fresh frame timestamps when the playback clock is rounded, and ignores repeats', async () => {
+    const task = await tracker(() => true);
+    const video = new FakeVideo();
+    const frame = vi.fn();
+    task.run(video.element, frame, vi.fn());
+    function submit(mediaTime: number, currentTime: number) {
+      video.currentTime = currentTime;
+      const [next] = video.frames.values();
+      video.frames.clear();
+      (next as VideoFrameRequestCallback)(performance.now(), { mediaTime } as VideoFrameCallbackMetadata);
+    }
+    submit(1, 1);
+    submit(1, 1.01);
+    expect(frame).toHaveBeenCalledTimes(1);
+    submit(1.03, 1.01);
+    expect(frame).toHaveBeenCalledTimes(2);
+    expect(detector.detectForVideo).toHaveBeenCalledWith(video.element, expect.any(Number));
+    expect(video.frames.size).toBe(1);
+  });
+
+  it('falls back to the playback clock for older callbacks and pauses while hidden', async () => {
+    const task = await tracker(() => true);
+    const video = new FakeVideo();
+    const frame = vi.fn();
+    task.run(video.element, frame, vi.fn());
+    const tick = () => {
+      const [next] = video.frames.values();
+      video.frames.clear();
+      next();
+    };
+    tick();
+    tick();
+    expect(frame).toHaveBeenCalledTimes(1);
+    vi.stubGlobal('document', { hidden: true });
+    video.frame();
+    expect(frame).toHaveBeenCalledTimes(1);
+    vi.stubGlobal('document', { hidden: false });
+    video.frame();
+    expect(frame).toHaveBeenCalledTimes(2);
+  });
+
+  it('downscales oversized frames only when opted in, preserving orientation and wiping even on failure', async () => {
+    let live = false;
+    const task = await tracker(() => live);
+    const video = new FakeVideo();
+    const frame = vi.fn();
+    const canvas = { width: 0, height: 0, getContext: () => ctx };
+    const ctx = { canvas, drawImage: vi.fn(), clearRect: vi.fn() };
+    const createElement = vi.fn(() => canvas);
+    vi.stubGlobal('document', { hidden: false, createElement });
+    video.videoWidth = 1920;
+    video.videoHeight = 1080;
+    const stop = task.run(video.element, frame, vi.fn());
+    video.frame();
+    expect(detector.detectForVideo).toHaveBeenLastCalledWith(video.element, expect.any(Number));
+    expect(createElement).not.toHaveBeenCalled();
+    live = true;
+    video.frame();
+    expect(ctx.drawImage).toHaveBeenLastCalledWith(video.element, 0, 0, 640, 360);
+    expect(detector.detectForVideo).toHaveBeenLastCalledWith(canvas, expect.any(Number));
+    expect(ctx.clearRect).toHaveBeenLastCalledWith(0, 0, 640, 360);
+    video.videoWidth = 1080;
+    video.videoHeight = 1920;
+    detector.detectForVideo.mockImplementationOnce(() => { throw new Error('bad frame'); });
+    video.frame();
+    expect(ctx.drawImage).toHaveBeenLastCalledWith(video.element, 0, 0, 360, 640);
+    expect(ctx.clearRect).toHaveBeenLastCalledWith(0, 0, 360, 640);
+    expect(createElement).toHaveBeenCalledTimes(1);
+    expect(frame).toHaveBeenCalledTimes(2);
+    stop();
+    expect(canvas.width).toBe(0);
+    expect(video.frames.size).toBe(0);
+  });
+
+  it('falls back once to the video if the browser refuses scratch surfaces', async () => {
+    const task = await tracker(() => true);
+    const video = new FakeVideo();
+    const frame = vi.fn();
+    const createElement = vi.fn(() => ({ getContext: () => null }));
+    vi.stubGlobal('document', { hidden: false, createElement });
+    video.videoWidth = 1280;
+    video.videoHeight = 720;
+    task.run(video.element, frame, vi.fn());
+    video.frame();
+    video.frame();
+    expect(createElement).toHaveBeenCalledTimes(1);
+    expect(frame).toHaveBeenCalledTimes(2);
+    expect(detector.detectForVideo).toHaveBeenLastCalledWith(video.element, expect.any(Number));
   });
 });

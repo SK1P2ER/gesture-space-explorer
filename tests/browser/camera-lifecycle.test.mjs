@@ -30,10 +30,24 @@ const PORTRAIT_320 = { width: 320, height: 568, css: 'html { --sab: 34px !import
 let server, baseURL;
 
 /** Runs in the page, before the app: every stream it gets, every stop, and which visibility events were real. */
-function installWatch({ hold, css }) {
-  localStorage.setItem('gse.quality', 'low');
+function installWatch({ hold, css, quality }) {
+  localStorage.setItem('gse.quality', quality);
   if (css) addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: css })));
   const w = window.__camera = { calls: 0, streams: [], stops: 0, realHidden: 0, realVisible: 0, mocked: 0, hold, releases: [] };
+  if (quality === 'auto') {
+    w.detectors = 0;
+    window.Worker = class extends Worker {
+      constructor(url, options) {
+        super(url, options);
+        this.detector = options?.name === 'mobile-hand';
+        if (this.detector) w.detectors++;
+      }
+      terminate() {
+        if (this.detector) w.detectors--;
+        super.terminate();
+      }
+    };
+  }
   const acquire = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   navigator.mediaDevices.getUserMedia = async (constraints) => {
     w.calls++;
@@ -161,9 +175,9 @@ async function openApp(b, path, { hold = false, phone = null, hiddenFromStart = 
     await b.send('Emulation.setDeviceMetricsOverride', { width: phone.width, height: phone.height, deviceScaleFactor: 2, mobile: true }, sid);
     await b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 }, sid);
     await b.send('Emulation.setEmulatedMedia', { features: [{ name: 'hover', value: 'none' }, { name: 'pointer', value: 'coarse' }] }, sid);
-    await b.send('Emulation.setUserAgentOverride', { userAgent: IPHONE }, sid);
+    await b.send('Emulation.setUserAgentOverride', { userAgent: phone.userAgent ?? IPHONE }, sid);
   }
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${installWatch})(${JSON.stringify({ hold, css: phone?.css ?? '' })})` }, sid);
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${installWatch})(${JSON.stringify({ hold, css: phone?.css ?? '', quality: phone?.quality ?? 'low' })})` }, sid);
   const evaluate = async (fn, arg) => {
     const r = await b.send('Runtime.evaluate', { expression: `(${fn})(${JSON.stringify(arg ?? null)})`, returnByValue: true, awaitPromise: true }, sid);
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
@@ -322,6 +336,26 @@ before(async () => {
   baseURL = server.resolvedUrls.local[0].replace(/\/$/, '');
 });
 after(() => server?.close());
+
+lifecycle('Android live worker submits frames and releases the camera when hidden', {}, async b => {
+  const phone = { width: 392, height: 728, quality: 'auto',
+    userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/132.0.0.0 Mobile Safari/537.36' };
+  const app = await openApp(b, '/?lang=en&ultra4k=live&handWorker=cpu&debug=performance', { phone });
+  await app.tracking();
+  await app.until(() => Number(document.querySelector('#performance-dashboard')?.dataset.handCallbacks) >= 5,
+    null, 'worker results');
+  const workers = () => app.evaluate(() => window.__camera.detectors);
+  assert.equal(await workers(), 1);
+  assert.equal((await app.state()).live, 1);
+  await app.hide();
+  const hidden = await app.state();
+  off(hidden, 'worker tab hidden');
+  assert.equal(hidden.stops, 1);
+  await app.show();
+  await app.keyboard();
+  assert.equal(await workers(), 0);
+  assert.equal((await app.state()).calls, 1);
+});
 
 lifecycle('a really hidden tab holds no live camera track, detector frames or preview', {}, async (b) => {
   const app = await openApp(b, '/?lang=en');

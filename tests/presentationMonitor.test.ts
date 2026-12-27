@@ -69,3 +69,22 @@ it('counts presented frames rather than animation ticks at 120 Hz', () => {
   }
   expect(readings.at(-1)?.fps).toBeCloseTo(60);
 });
+
+it('counts submissions separately from hands and drops stale timings across reset', () => {
+  const { monitor, readings, draw } = fixture();
+  monitor.hand(110, 100, 8, 2);
+  draw(130);
+  monitor.hand(600, 580, 16, 0);
+  draw(640);
+  expect(readings.at(-1)?.counters).toEqual({
+    sampleMs: 640, presentations: 2, handCallbacks: 2, handsSeen: 1,
+    handP95Ms: 490, detectP95Ms: 16, submitP95Ms: 60,
+  });
+  monitor.hand(660, 645, 12, 1);
+  monitor.reset();
+  draw(9000);
+  expect(readings.at(-1)?.counters).toMatchObject({
+    presentations: 3, handCallbacks: 3, handsSeen: 2,
+    handP95Ms: null, detectP95Ms: null, submitP95Ms: null,
+  });
+});

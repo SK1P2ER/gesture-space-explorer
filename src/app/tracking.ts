@@ -29,6 +29,8 @@ export interface TrackingDeps {
   frameMode: () => string;
   /** On-screen confirmation for a discrete gesture event (after it's applied), if any. */
   gestureMessage: (intent: Intent) => string | null;
+  /** Enable the mobile live experiment only while its rendering policy applies. */
+  mobileLive?: () => boolean;
   timing?: (t:number,detectMs:number,processingMs:number,hands:number,intents:number)=>void;
   /** The camera stopped: anything half-observed outside the engine (a count, a held 👍) must not carry into the next session. */
   stopped?: () => void;
@@ -133,7 +135,7 @@ export class TrackingSession {
         if (!this.current() || deps.state.status.kind !== 'loading') return;
         deps.state.status = { kind: 'loading', progress: p };
         if (this.camera) this.waitForStart();
-      }, controller.signal);
+      }, controller.signal, deps.mobileLive);
       if (!this.current()) {
         tracker.dispose();
         return null;

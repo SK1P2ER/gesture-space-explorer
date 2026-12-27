@@ -1,0 +1,120 @@
+import type { HandLandmarkerResult } from '@mediapipe/tasks-vision';
+import type { Config } from '../config';
+import type { HandTracker } from './handTracker';
+import type { HandFrame } from './types';
+
+export function useHandWorker(ua: string, search: string) {
+  const params = new URLSearchParams(search);
+  return /Android/i.test(ua) && !params.has('handDelegate') && ['cpu', 'gpu'].includes(params.get('handWorker') ?? '')
+    && typeof Worker !== 'undefined' && typeof createImageBitmap === 'function' && typeof OffscreenCanvas !== 'undefined';
+}
+
+/** One frame in flight at a time. Camera images stay local and a busy detector
+ * skips to fresh input rather than accumulating video frames behind a queue. */
+export async function createWorkerTracker(
+  cfg: Config['tracking'], engine: { loader: Blob; binary: Blob }, model: ArrayBuffer,
+  convert: (result: HandLandmarkerResult, t: number) => HandFrame, signal?: AbortSignal,
+  delegate: HandTracker['delegate'] = 'CPU',
+): Promise<HandTracker> {
+  signal?.throwIfAborted();
+  const worker = new Worker(new URL('./hand.worker.ts', import.meta.url), { name: 'mobile-hand' });
+  let disposed = false;
+  let stopRun = () => {};
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    stopRun();
+    signal?.removeEventListener('abort', dispose);
+    worker.terminate();
+  }
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const abort = () => reject(signal?.reason);
+      const timer = setTimeout(() => reject(new Error('Hand worker startup timeout')), 6000);
+      signal?.addEventListener('abort', abort, { once: true });
+      stopRun = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+      };
+      worker.onerror = e => { e.preventDefault(); reject(new Error(e.message)); };
+      worker.onmessage = ({ data }) => data.ready ? resolve() : reject(new Error(data.error));
+      worker.postMessage({ cfg, ...engine, model, delegate });
+    });
+    stopRun();
+    signal?.throwIfAborted();
+    signal?.addEventListener('abort', dispose, { once: true });
+  } catch (e) {
+    dispose();
+    throw e;
+  }
+
+  return {
+    delegate,
+    dispose,
+    run(video, onFrame, onFatal) {
+      if (disposed) throw new Error('Disposed worker');
+      stopRun();
+      let stopped = false, busy = false, lastMedia = -1, lastTs = -1;
+      let callback: number;
+      let watchdog: ReturnType<typeof setTimeout>;
+      const videoClock = typeof video.requestVideoFrameCallback === 'function';
+      const stop = () => {
+        if (stopped) return;
+        stopped = true;
+        clearTimeout(watchdog);
+        if (videoClock) video.cancelVideoFrameCallback(callback);
+        else cancelAnimationFrame(callback);
+      };
+      stopRun = stop;
+      const fail = (error: unknown) => {
+        if (stopped) return;
+        stop();
+        onFatal(error);
+      };
+      worker.onerror = e => fail(new Error(e.message));
+      worker.onmessage = ({ data }) => {
+        if (stopped) return;
+        if (data.error) return fail(new Error(data.error));
+        if (data.t !== lastTs || !busy) return;
+        clearTimeout(watchdog);
+        busy = false;
+        if (document.hidden) return;
+        try {
+          // Do not act on gestures delayed by a long stall or suspension.
+          const frame = performance.now() - data.t > 250 ? { t: data.t, hands: [] } : convert(data.result, data.t);
+          onFrame(frame, data.ms);
+        } catch (e) { fail(e); }
+      };
+      function schedule() {
+        callback = videoClock ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
+      }
+      async function tick(_now: number, meta?: VideoFrameCallbackMetadata) {
+        if (stopped) return;
+        try {
+          schedule();
+          const media = meta?.mediaTime ?? video.currentTime;
+          if (busy || document.hidden || video.readyState < 2 || media === lastMedia) return;
+          lastMedia = media;
+          busy = true;
+          lastTs = Math.max(lastTs + 1, performance.now());
+          watchdog = setTimeout(() => fail(new Error('Hand worker stalled')), 3000);
+          const w = video.videoWidth, h = video.videoHeight;
+          const scale = 640 / Math.max(w, h);
+          const bitmap = await createImageBitmap(video, scale < 1 ? {
+            resizeWidth: Math.max(1, Math.round(w * scale)), resizeHeight: Math.max(1, Math.round(h * scale)),
+          } : undefined);
+          if (stopped || document.hidden) {
+            bitmap.close();
+            clearTimeout(watchdog);
+            busy = false;
+            return;
+          }
+          try { worker.postMessage({ bitmap, t: lastTs }, [bitmap]); }
+          catch (e) { bitmap.close(); throw e; }
+        } catch (e) { fail(e); }
+      }
+      schedule();
+      return stop;
+    },
+  };
+}

@@ -1,6 +1,8 @@
 import { FilesetResolver, HandLandmarker, type HandLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { Config } from '../config';
 import { loadAsset } from '../net/assetQueue';
+import { MobileDetectorInput } from './mobileDetectorInput';
+import { createWorkerTracker, useHandWorker } from './workerTracker';
 import type { HandFrame } from './types';
 
 const BASE = import.meta.env.BASE_URL;
@@ -72,6 +74,7 @@ export async function createHandTracker(
   cfg: Config['tracking'],
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
+  mobileLive?: () => boolean,
 ): Promise<HandTracker> {
   signal?.throwIfAborted();
   const shares = [0, 0], report = (which: number) => (fraction: number) => { shares[which] = fraction; onProgress((shares[0] + shares[1]) / 2); };
@@ -80,6 +83,18 @@ export async function createHandTracker(
     loadAsset(MODEL_PATH, { signal, onProgress: report(1), priority: 3 }),
   ]);
   signal?.throwIfAborted();
+
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const search = typeof location !== 'undefined' ? location.search : '';
+  if (mobileLive?.() && useHandWorker(ua, search)) {
+    try {
+      return await createWorkerTracker(cfg, engine, model.data, toFrame, signal,
+        new URLSearchParams(search).get('handWorker') === 'gpu' ? 'GPU' : 'CPU');
+    } catch (e) {
+      signal?.throwIfAborted();
+      console.warn('[tracker] Worker unavailable, using the normal detector', e);
+    }
+  }
 
   // Allocate URLs only once both downloads have succeeded. Cancellation must release
   // them even while the non-abortable MediaPipe initializer is still pending.
@@ -99,8 +114,6 @@ export async function createHandTracker(
       minTrackingConfidence: cfg.minTrackingConfidence,
     });
 
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  const search = typeof location !== 'undefined' ? location.search : '';
   let delegate: Delegate = resolveInitialDelegate(ua, search);
   let landmarker: HandLandmarker;
   try {
@@ -142,6 +155,7 @@ export async function createHandTracker(
       let stopped = false;
       let videoCallback: number | null = null;
       let animationCallback: number | null = null;
+      const mobileInput = mobileLive && new MobileDetectorInput();
       let lastVideoTime = -1;
       let lastTs = 0;
       let failures = 0;
@@ -149,22 +163,28 @@ export async function createHandTracker(
       const stop = () => {
         if (stopped) return;
         stopped = true;
+        mobileInput?.dispose();
         if (videoCallback !== null) video.cancelVideoFrameCallback?.(videoCallback);
         if (animationCallback !== null) cancelAnimationFrame(animationCallback);
         videoCallback = animationCallback = null;
       };
 
-      const tick = () => {
+      const tick = (_now: number, metadata?: VideoFrameCallbackMetadata) => {
         videoCallback = animationCallback = null;
         if (stopped || disposed) return;
-        // Don't burn battery in a background tab; don't re-detect the same frame.
-        if (!document.hidden && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
-          lastVideoTime = video.currentTime;
+        // The playback clock can advance on a repeated frame or be rounded
+        // across distinct frames. Prefer the submitted frame's timestamp.
+        const live = mobileLive?.() === true;
+        const time = live && metadata && Number.isFinite(metadata.mediaTime) ? metadata.mediaTime : video.currentTime;
+        if (!document.hidden && video.readyState >= 2 && time !== lastVideoTime) {
+          lastVideoTime = time;
           const ts = Math.max(performance.now(), lastTs + 1); // must strictly increase
           lastTs = ts;
           try {
             const start = performance.now();
-            const result = landmarker.detectForVideo(video, ts);
+            const result = live && mobileInput
+              ? mobileInput.detect(video, input => landmarker.detectForVideo(input, ts))
+              : landmarker.detectForVideo(video, ts);
             onFrame(toFrame(result, ts), performance.now() - start);
             failures = 0;
           } catch (e) {

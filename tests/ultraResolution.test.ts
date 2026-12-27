@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
 import { ULTRA_TIERS, UltraResolution, ultraRatio } from '../src/performance/ultraResolution';
 
-function simulate(g: UltraResolution, hz: number, seconds: number) {
-  const changes: number[] = [];
+function simulate(g: UltraResolution, hz: number, seconds: number, tracking = false) {
+  const changes: (number | null)[] = [];
   for (let n = 0; n < hz * seconds; n++) {
-    if (g.frame(1000 / hz)) changes.push(g.tier);
+    if (g.frame(1000 / hz, 60, tracking)) changes.push(g.tier);
   }
   return changes;
 }
@@ -49,7 +49,7 @@ it('steps down under sustained pressure and avoids oscillation after a drop', ()
   expect(simulate(g, 40, 2)).toEqual([1080]);
   expect(simulate(g, 60, 15)).toEqual([]);
   expect(simulate(g, 60, 6)).toEqual([1440]);
-  expect(simulate(g, 20, 20)).toEqual([1080, 900, 720]);
+  expect(simulate(g, 20, 20)).toEqual([1080, 900, 720, null]);
 });
 
 it('enforces a reduced budget immediately, then recovers only after fresh measurements', () => {
@@ -88,4 +88,40 @@ it('uses wall time at 120 Hz and never promotes from skipped draws at a 30 fps c
   expect(g.tier).toBe(1440);
   for (let i=0; i<1800; i++) g.frame(1000/120,30);
   expect(g.tier).toBe(1080);
+});
+
+it('backs out below the 720 floor on a slow ground view and retries only after a cooldown', () => {
+  const g = new UltraResolution();
+  g.setCeiling(720);
+  g.reset();
+  expect(simulate(g, 15, 4)).toEqual([null]);
+  expect(g.ratio(856, 227)).toBeNull();
+  expect(simulate(g, 60, 15)).toEqual([]);
+  expect(simulate(g, 60, 6)).toEqual([720]);
+});
+
+it('drops UHD immediately when the camera starts and never supersamples slow tracking', () => {
+  const g = new UltraResolution();
+  simulate(g, 60, 25);
+  expect(g.tier).toBe(2160);
+  expect(g.frame(0, 60, true)).toBe(true);
+  expect(g.ratio(392, 728)).toBeNull();
+  expect(simulate(g, 10, 30, true)).toEqual([]);
+  expect(simulate(g, 30, 30, true)).toEqual([]);
+  expect(simulate(g, 60, 4, true)).toEqual([]);
+  g.frame(2000, 60, true); // time hidden is not headroom
+  expect(simulate(g, 60, 4, true)).toEqual([]);
+  expect(simulate(g, 60, 30, true)).toEqual([720, 900, 1080]);
+  expect(simulate(g, 60, 24)).toEqual([1440, 1800, 2160]);
+});
+
+it('reacts to overload during a trial tier even while settling, without bouncing back', () => {
+  const g = new UltraResolution();
+  g.reset(true);
+  expect(simulate(g, 60, 5.3, true)).toEqual([720]);
+  expect(simulate(g, 10, 0.5, true)).toEqual([null]);
+  expect(simulate(g, 60, 15, true)).toEqual([]);
+  for (let i = 0; i < 600; i++) expect(g.frame(1000 / 60, 30, true)).toBe(false);
+  expect(g.tier).toBeNull();
+  expect(simulate(g, 60, 6, true)).toEqual([720]);
 });

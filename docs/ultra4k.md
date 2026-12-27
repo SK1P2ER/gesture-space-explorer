@@ -1,6 +1,6 @@
 # Ultra 4K experiment
 
-Base beb2095. Remove the query parameter to use ordinary rendering. This switch is local to the page and does not change saved quality settings.
+Adaptive gesture experiment based on 7fc997f. Remove the query parameter to use ordinary rendering. This switch is local to the page and does not change saved quality settings.
 
 - `?ultra4k=photo` requests a higher-resolution Settings photo from the solar scene or the Tanegashima ground renderer. Normal rendering remains in use between photos.
 - `?ultra4k=live&debug=performance` also enables adaptive live rendering for mobile Auto, including iPadOS. Fixed quality settings and `mobilePerf=off` leave live resolution alone. Check actual buffer dimensions in the monitor.
@@ -12,7 +12,19 @@ The existing WebGL2 context supplies texture, renderbuffer, viewport and sample 
 
 The 16:9 tier names are 720, 900, 1080, 1440, 1800 and 2160. The top tier caps the longer side at 3840 and total pixels at 8,294,400. Portrait swaps the axes. A tablet or wide phone retains its framing. The output can exceed physical screen resolution. Photo capture redraws the scene directly, without bloom, instead of enlarging the displayed bitmap. A failed size can fall back to a lower tier or the native frame. Context loss or a failed restore aborts capture.
 
-Live starts at most at 1080. Five fast windows permit promotion, two slow windows cause demotion, and recovery waits after a drop. Existing presentation pacing remains in force. There is no guarantee of sustained UHD. Direct solar rendering omits bloom to avoid high-resolution composer allocations.
+With the camera off, Live starts at most at 1080. Five fast one-second windows permit promotion. Two slow windows cause demotion. If even 720 is overloaded, the ordinary governor takes over. A 15-second cooldown follows an overload. Existing presentation pacing remains in force. There is no guarantee of sustained UHD. Direct solar rendering omits bloom to avoid high-resolution composer allocations.
+
+## Mobile hand tracking
+
+Camera startup restores the ordinary mobile pixel budget. Tracking must deliver ten consecutive fresh callbacks (gap and processing age each at most 80 ms) before the display can start earning supersampling again. Two slow results or a callback gap over 150 ms withhold that headroom. Ten fast half-second windows at 56 FPS or above allow the next tier, starting at 720 and capped at 1080 while tracking. A half-second below 42 FPS during a trial returns to the governor. This only changes pixel selection. The photo budget, simulation and gesture semantics are independent.
+
+Compare on the same device with Auto quality and a stationary phone. Use a fresh camera session for each URL.
+
+- Baseline solar view uses `?lang=en&debug=performance`.
+- Adaptive uses `?lang=en&debug=performance&ultra4k=live`. The existing detector is the default.
+- Android only, add `&handWorker=gpu` or `&handWorker=cpu` to test a dedicated detector. Selecting `handDelegate` overrides the experiment. Unsupported browsers or worker startup errors use the ordinary detector. If an active worker fails or stalls for three seconds, the session stops and releases the camera.
+- The worker accepts one bitmap at a time with a maximum long side of 640 pixels. Results older than 250 ms cannot trigger gestures. The ordinary live path also bounds oversized inputs, using the video directly when already small.
+- The debug dashboard exposes cumulative submissions, callbacks and frames with hands. P95 values cover up to 120 recent samples. Submission latency starts at detector dispatch and excludes camera capture and display scan-out. A synthetic camera has no hands and cannot validate pointing accuracy, jitter or selection.
 
 ## Device checks pending
 

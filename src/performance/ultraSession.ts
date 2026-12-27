@@ -52,7 +52,7 @@ export class UltraSession {
     this.enabled = false;
   }
 
-  tick(renderer: WebGLRenderer, width: number, height: number, dt: number, targetFps = 60) {
+  tick(renderer: WebGLRenderer, width: number, height: number, dt: number, targetFps = 60, tracking = false) {
     if (!this.live) return false;
     if (renderer !== this.current || width !== this.width || height !== this.height) {
       this.current = renderer;
@@ -62,11 +62,11 @@ export class UltraSession {
       this.enabled = !!best;
       if (best) {
         this.resolution.setCeiling(best.tier);
-        this.resolution.reset();
+        this.resolution.reset(tracking);
       }
       return true;
     }
-    return this.enabled && this.resolution.frame(dt, targetFps);
+    return this.enabled && this.resolution.frame(dt, targetFps, tracking);
   }
 
   ratio(renderer: WebGLRenderer, width: number, height: number) {

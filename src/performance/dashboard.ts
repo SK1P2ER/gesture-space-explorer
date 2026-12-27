@@ -8,6 +8,10 @@ export interface PerformanceReading extends FrameSnapshot {
   /** Actual render scale relative to the selected profile. */
   scale: number;
   handHz: number | null;
+  counters?: {
+    sampleMs: number; presentations: number; handCallbacks: number; handsSeen: number;
+    handP95Ms: number | null; detectP95Ms: number | null; submitP95Ms: number | null;
+  };
   stage: string;
   paused: boolean;
 }
@@ -97,6 +101,12 @@ export class PerformanceDashboard {
 
   update(reading: PerformanceReading) {
     this.current = reading;
+    if (reading.counters) {
+      for (const [key, value] of Object.entries(reading.counters)) {
+        if (value === null) delete this.root.dataset[key];
+        else this.root.dataset[key] = String(value);
+      }
+    }
     const title = reading.paused ? 'Paused' : value(reading.fps, 1) + ' FPS';
     if (this.toggle.textContent !== title) this.toggle.textContent = title;
     if (!this.panel.hidden) this.refresh();

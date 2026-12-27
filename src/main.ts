@@ -21,6 +21,7 @@ import {readCheckpoint,writeCheckpoint} from './app/checkpoint';
 import {ResumeMission} from './ui/resumeMission';
 import { updateBoardingDebug } from './ui/boardingDebug';
 import { StudioStage } from './scene/studioStage';
+import { HandHeadroom } from './performance/handHeadroom';
 import { UltraSession } from './performance/ultraSession';
 import { captureUltraPhoto } from './performance/ultraCapture';
 import { MobileGovernor, useMobileGovernor } from './performance/mobileGovernor';
@@ -145,6 +146,7 @@ const uhd = new UltraSession(entryQuery.get('ultra4k'), mobileDevice,
   (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
 let solarUhd = false;
 const adaptive = new MobileGovernor();
+const handHeadroom = new HandHeadroom();
 const standard = new ResolutionGovernor();
 const selectGovernor = () => useMobileGovernor(mobileDevice, state.qualitySetting, entryQuery) ? adaptive : standard;
 let governor = selectGovernor();
@@ -947,10 +949,17 @@ bus.on((intent) => {
   if (mission.dock?.steer) handSteering.claim(mission.dock.steer, performance.now());
 });
 const trackingDeps: TrackingDeps = {
+  mobileLive: () => uhd.live && governor === adaptive,
   state, bus, gestures, extras, overlay, recorder, gestureHud, gestureMessage: (intent) => gestureMessage(intent, state, clock),
-  timing:(...values)=>{monitor?.hand(performance.now());runtimeMetrics.tracking(...values);diagnostics?.timing(values[0],values[1],values[2]);},
+  timing: (start, detect, processing, hands, intents) => {
+    const finish = performance.now();
+    if (uhd.live && governor === adaptive) handHeadroom.sample(start, finish);
+    monitor?.hand(finish, start, detect, hands);
+    runtimeMetrics.tracking(start, detect, processing, hands, intents);
+    diagnostics?.timing(start, detect, processing);
+  },
   // A count or a 👍 held when the camera stopped must be made again in the next session.
-  stopped: () => { monitor?.stopHand(); handSteering.release(mission.dock); countdownGesture.reset(); guided?.cameraStopped(); pickerFlow.picker?.logic.trackingLost(); spaceport.trackingStopped(); practice.handLost(); },
+  stopped: () => { handHeadroom.reset(); monitor?.stopHand(); handSteering.release(mission.dock); countdownGesture.reset(); guided?.cameraStopped(); pickerFlow.picker?.logic.trackingLost(); spaceport.trackingStopped(); practice.handLost(); },
   frameMode: () => modes.mode,
   // In Build mode the pinch grabs modules: the engine's pinch-zoom is dropped there.
   // While the 3D picker owns input, none of the engine's own actions apply: 👆's dwell-select, ✋'s rotate, ✌️, ✊.
@@ -1441,8 +1450,12 @@ renderer.setAnimationLoop((now) => {
   const live = uhd.live && adaptiveOn && measuring && visible && !studioOn && !!stageRenderer;
   if (live) {
     const viewport = ground ? localSpaceport.host.getBoundingClientRect() : null;
+    // This bound affects pixel selection only, never the actual render or simulation cadence.
+    const tracking = state.status.kind === 'tracking';
+    const budgetFps = tracking && !handHeadroom.canUpscale(performance.now()) ? 30 : adaptive.targetFps;
     const changed = uhd.tick(stageRenderer, viewport?.width ?? innerWidth, viewport?.height ?? innerHeight,
-      stage !== lastStage || capturing ? 0 : intervalMs, adaptive.targetFps);
+      stage !== lastStage || capturing || state.status.kind === 'loading' ? 0 : intervalMs, budgetFps,
+      tracking || state.status.kind === 'loading');
     if (changed) forcePresent = true;
     if (ground ? solarUhd : changed) resize();
   } else if (uhd.live) {
@@ -1464,7 +1477,7 @@ renderer.setAnimationLoop((now) => {
       pipeline.render();
     }
   } finally {
-    if (present || !visible) monitor?.end(now, stage,
+    if (present || !visible) monitor?.end(performance.now(), stage,
       live ? `${state.quality} / ${stageRenderer.domElement.width}×${stageRenderer.domElement.height}` :
       adaptiveOn ? `${state.quality} / ${adaptive.tier} · ${adaptive.targetFps}` : state.quality,
       ground ? localSpaceport.resolutionScale : governor.scale);
