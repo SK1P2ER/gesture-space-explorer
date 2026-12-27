@@ -348,3 +348,42 @@ describe('Redmi CPU pair presentation budget', () => {
     expect(g.targetFps).toBe(30);
   });
 });
+
+describe('Redmi Auto paired latency budget', () => {
+  it('paces fresh pairs near 35 FPS, yielding on sustained latency and recovering on fresh results', () => {
+    const g = new MobileGovernor(true);
+    g.reserveForHands(true, false, 0, true);
+    let tick = 0;
+    function runSecond(cost: number) {
+      let frames = 0;
+      for (let i = 0; i < 60; i++) {
+        const fresh = tick % 9 === 0;
+        if (fresh) g.noteInference(cost - 5, cost, true);
+        const drew = g.shouldDraw(tick++ * 1000 / 60, false, fresh);
+        if (fresh) expect(drew).toBe(true);
+        if (drew) frames++;
+        g.frame(1000 / 60);
+      }
+      return frames;
+    }
+    runSecond(160);
+    runSecond(160);
+    expect(g.targetFps).toBe(36);
+    const fps = (runSecond(160) + runSecond(160) + runSecond(160)) / 3;
+    expect(fps).toBeGreaterThanOrEqual(35);
+    expect(fps).toBeLessThanOrEqual(37);
+    g.noteInference(174, 180, true);
+    expect(g.targetFps).toBe(36);
+    g.noteInference(174, 180, true);
+    expect(g.targetFps).toBe(30);
+    runSecond(180);
+    expect(g.targetFps).toBe(30);
+    runSecond(150);
+    runSecond(150);
+    expect(g.targetFps).toBe(36);
+    g.noteInference(140, 150, false);
+    expect(g.targetFps).toBe(30);
+    g.reserveForHands(false, false, 9000);
+    expect(g.targetFps).toBe(60);
+  });
+});

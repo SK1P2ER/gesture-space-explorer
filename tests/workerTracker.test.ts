@@ -305,10 +305,12 @@ it('charges the auto benchmark against the shared startup budget and disposes th
   expect(worker.terminate).toHaveBeenCalledOnce();
 });
 
-it.each([true, false])('reduces only the auto two-hand input under sustained pressure (auto %s)', async auto => {
+it.each([
+  ['CPU', true, 4], ['CPU', false, 0], ['GPU', true, 12], ['GPU', false, 0],
+] as const)('applies early pair downshift only on Auto CPU (%s, auto %s)', async (delegate, auto, after) => {
   const pending = createWorkerTracker({ ...config.tracking, numHands: 2 }, { loader: new Blob(), binary: new Blob() },
     new ArrayBuffer(1), (result, t) => ({ t, hands: result.landmarks.map(() => ({ handedness: 'Left', score: 1, landmarks: [] })) }),
-    clock.signal, 'CPU', undefined, true, undefined, auto);
+    clock.signal, delegate, undefined, true, undefined, auto);
   worker.reply({ready:true});
   const task = await pending;
   const camera = new FakeVideo(), frame = vi.fn(), fatal = vi.fn();
@@ -322,7 +324,8 @@ it.each([true, false])('reduces only the auto two-hand input under sustained pre
     worker.reply({t, ms:145, result:{ landmarks: i === 12 ? [[]] : [[], []] }});
   }
   const full = { resizeWidth: 288, resizeHeight: 384 };
-  expect(capture).toHaveBeenNthCalledWith(12, camera, full);
+  expect(capture).toHaveBeenNthCalledWith(after || 12, camera, full);
+  expect(capture).toHaveBeenNthCalledWith(5, camera, after === 4 ? { resizeWidth: 240, resizeHeight: 320 } : full);
   expect(capture).toHaveBeenNthCalledWith(13, camera, auto ? { resizeWidth: 240, resizeHeight: 320 } : full);
   expect(capture).toHaveBeenNthCalledWith(14, camera, full);
   expect(frame.mock.calls[13][0].hands).toHaveLength(2);

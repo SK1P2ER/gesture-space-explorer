@@ -42,7 +42,11 @@ export class MobileGovernor {
   private inferenceLimited = false;
   private inferenceStreak = 0;
   private releaseAt = -Infinity;
-  private readonly handScale = new TrackingResolution();
+  private readonly handScale: TrackingResolution;
+
+  constructor(private readonly balancePairs = false) {
+    this.handScale = new TrackingResolution(balancePairs);
+  }
 
   /** Keep a separate, reversible GPU budget for inference. Don't let the
    * cheaper frames train the ordinary governor or penalize camera-off use.
@@ -57,7 +61,8 @@ export class MobileGovernor {
     if (this.inferenceLimited) {
       // CPU inference can exceed 67 ms without saturating the GPU. Only
       // spend spare slots at the existing live resolution, never below tier 1.
-      return this.step > 0 && this.handScale.cpuRoom ? 38 : 30;
+      if (!this.step || !this.handScale.cpuRoom) return 30;
+      return this.balancePairs ? 36 : 38;
     }
     return this.reserve && this.step > 0 ? 36 : steps[this.step].fps;
   }
@@ -166,7 +171,12 @@ export class MobileGovernor {
       || nowMs < this.lastTick || nowMs - this.nextDraw >= period;
     this.lastTick = nowMs;
     if (!restart && !priority && nowMs + 0.5 < this.nextDraw) return false;
-    this.nextDraw = (restart ? nowMs : this.nextDraw) + period;
+    // A fresh CPU pair can pull the next slot forward. Charge it to the
+    // existing cadence so that a stream of early replies cannot add work
+    // on top of the paired budget. Keep explicit renders and stalls separate.
+    const pacedPair = this.balancePairs && this.inferenceLimited && this.handScale.cpuRoom
+      && this.step > 0 && freshHand && !force && Math.abs(this.nextDraw - nowMs) < period;
+    this.nextDraw = (restart && !pacedPair ? nowMs : this.nextDraw) + period;
     if (this.redmiSolar && !force) this.handScale.draws++;
     return true;
   }
@@ -188,10 +198,13 @@ class TrackingResolution {
   private pairs = 0;
   private silence = 0;
   cpuRoom = false;
+  private strained = 0;
+
+  constructor(private readonly balancePairs: boolean) {}
 
   resetWindow() {
     this.cpuRoom = false;
-    this.ticks = this.pairs = this.silence = 0;
+    this.ticks = this.pairs = this.silence = this.strained = 0;
     this.ms = this.draws = this.samples = this.total = this.late = this.healthy = 0;
   }
 
@@ -204,7 +217,10 @@ class TrackingResolution {
   observe(resultMs: number, cpuPair: boolean) {
     if (!(resultMs > 0) || !Number.isFinite(resultMs)) resultMs = STALL_MS;
     this.silence = 0;
-    if (cpuPair && resultMs <= 190) this.pairs++;
+    // Two near-deadline results signal sustained pressure even with
+    // spare display callbacks. A lone outlier still has the 190 ms guard.
+    this.strained = this.balancePairs && cpuPair && resultMs > 175 ? this.strained + 1 : 0;
+    if (cpuPair && resultMs <= 190 && this.strained < 2) this.pairs++;
     else {
       this.pairs = 0;
       this.cpuRoom = false;
@@ -228,7 +244,7 @@ class TrackingResolution {
     this.silence += dtMs;
     if (this.silence > 250) {
       this.cpuRoom = false;
-      this.pairs = 0;
+      this.pairs = this.strained = 0;
     }
     this.ms += dtMs;
     if (this.ms < WINDOW_MS) return false;

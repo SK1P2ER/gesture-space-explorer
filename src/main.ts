@@ -149,7 +149,7 @@ let freshHand = false;
 const uhd = new UltraSession(entryQuery.get('ultra4k'), mobileDevice,
   (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
 let solarUhd = false;
-const adaptive = new MobileGovernor();
+const adaptive = new MobileGovernor(redmiLive && entryQuery.get('handWorker') === 'auto');
 const handHeadroom = new HandHeadroom();
 const standard = new ResolutionGovernor();
 const selectGovernor = () => useMobileGovernor(mobileDevice, state.qualitySetting, entryQuery) ? adaptive : standard;

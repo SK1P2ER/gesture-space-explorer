@@ -15,8 +15,8 @@ async function setup(memory = 4, adaptiveSolo = true, failInit = false) {
   vi.stubGlobal('self', scope);
   vi.stubGlobal('navigator', { deviceMemory: memory });
   vi.stubGlobal('OffscreenCanvas', class {});
-  const pose = (count = 1, score = 1) => ({
-    landmarks: Array.from({ length: count }, () => []),
+  const pose = (count = 1, score = 1, x = .5) => ({
+    landmarks: Array.from({ length: count }, () => Array.from({ length: 21 }, () => ({ x, y: .5, z: 0 }))),
     handedness: count ? [[{ categoryName: 'Left', score }]] : [],
   });
   const full = { detectForVideo: vi.fn(() => pose()) };
@@ -76,4 +76,42 @@ it.each([true, false])('falls back to the full graph after optional errors (init
   expect(await frame(250)).toBe(2);
   expect(solo.close).toHaveBeenCalledTimes(failInit ? 0 : 1);
   expect(create).toHaveBeenCalledTimes(2);
+});
+
+
+it('extends only a steady solo streak, retaining both time and capture limits', async () => {
+  const { full, pose, frame } = await setup();
+  for (const t of [1, 180, 360, 540, 740]) expect(await frame(t)).toBe(2);
+  for (const t of [820, 890, 960]) expect(await frame(t)).toBe(1);
+  expect(await frame(1040)).toBe(2);
+  for (const t of [1060, 1080, 1100]) expect(await frame(t)).toBe(1);
+  full.detectForVideo.mockReturnValueOnce(pose(2));
+  expect(await frame(1120)).toBe(2);
+  expect(await frame(1140)).toBe(2);
+});
+
+it.each([[1, .56], [.78, .5]])('forces a full scan after movement or confidence loss (%s, %s)', async (score, x) => {
+  const { solo, frame, pose } = await setup();
+  for (const t of [1, 180, 360, 540, 740]) expect(await frame(t)).toBe(2);
+  solo.detectForVideo.mockReturnValueOnce(pose(1, score, x));
+  expect(await frame(840)).toBe(1);
+  expect(await frame(875)).toBe(2);
+  expect(await frame(1075)).toBe(2);
+});
+
+it('does not carry relaxed discovery over a capture interruption', async () => {
+  const { frame } = await setup();
+  for (const t of [1, 180, 360, 540, 740]) expect(await frame(t)).toBe(2);
+  expect(await frame(840)).toBe(1);
+  for (const t of [1200, 1250, 1300, 1350]) expect(await frame(t)).toBe(2);
+  expect(await frame(1550)).toBe(2);
+});
+
+it('reserves time for a full scan when another solo interval would overrun discovery', async () => {
+  const { frame, full, pose } = await setup();
+  for (const t of [1, 180, 360, 540, 740]) expect(await frame(t)).toBe(2);
+  expect(await frame(890)).toBe(1);
+  full.detectForVideo.mockReturnValueOnce(pose(2));
+  expect(await frame(970)).toBe(2);
+  expect(await frame(1120)).toBe(2);
 });

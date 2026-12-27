@@ -112,7 +112,7 @@ export async function createWorkerTracker(
           timings?.record(copyMs, postedAt, end, data.ms, bitmapEdge, data.result?.landmarks?.length === 2, age);
           budget?.record(age);
           const frame = age > 250 ? { t: data.t, hands: [] } : convert(data.result, data.t);
-          twoHandBudget?.record(age, frame.hands.length, end);
+          twoHandBudget?.record(age, frame.hands.length, end, delegate === 'CPU' ? data.ms : 0);
           observe?.(data.t, end, frame.hands.length > 0);
           cadence?.record(frame);
           // Start the next asynchronous copy before pair consumers update
@@ -138,7 +138,9 @@ export async function createWorkerTracker(
             latestAt = performance.now();
             latestMedia = media;
           }
-          void submit(media);
+          // A busy frame only updates the timestamp. Avoid allocating
+          // a no-op Promise for every skipped camera tick during inference.
+          if (!busy) void submit(media);
         } catch (e) { fail(e); }
       }
       async function submit(media: number, replaced = false) {

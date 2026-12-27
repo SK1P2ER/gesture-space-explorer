@@ -66,3 +66,22 @@ it('reacts to persistent severe pair latency despite isolated fast frames, never
   expect(record(251)).toBe(384);
   for (let i = 0; i < 60; i++) expect(record()).toBe(384);
 });
+
+it('requires four fresh, CPU-bound pairs and reverts on the first missing hand', () => {
+  const budget = new TwoHandBudget();
+  let t = 0;
+  const reply = (ms = 150, hands = 2, cpu = 140) => {
+    budget.record(ms, hands, t += ms, cpu);
+    return budget.edge;
+  };
+  for (const interrupt of [() => reply(150, 2, 60), () => reply(150, 1), () => reply(251)]) {
+    for (let i = 0; i < 3; ++i) expect(reply()).toBe(384);
+    expect(interrupt()).toBe(384);
+  }
+  for (let i = 0; i < 3; ++i) expect(reply()).toBe(384);
+  t += 600;
+  for (let i = 0; i < 3; ++i) expect(reply()).toBe(384);
+  expect(reply()).toBe(320);
+  expect(reply(150, 1)).toBe(384);
+  for (let i = 0; i < 10; ++i) expect(reply()).toBe(384);
+});

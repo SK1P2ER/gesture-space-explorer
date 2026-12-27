@@ -12,20 +12,53 @@ let label = '';
 let lastScan = -Infinity;
 let lastFrame = -Infinity;
 
-// Keep the full graph for acquisition. In solo mode reserve at least every
-// third frame and the first capture at/after 200 ms for second-hand discovery.
-// Count stable full scans only. An ambiguous, lost or paired result cancels
-// the fast path immediately. No camera images or landmarks are retained.
+// Retain only a transient palm anchor in worker memory. A stable, confident
+// solo pose can spend one extra frame on the cheaper graph. The next full
+// scan starts on the first capture at/beyond the deadline or frame cap.
+// Neither deadline bounds when the asynchronous result reaches the UI.
 let quickFrames = 0;
+let stillSince = Infinity;
+let anchorX = 0, anchorY = 0;
+
+function observePalm(result: ReturnType<HandLandmarker['detectForVideo']>, t: number) {
+  const palm = result.landmarks[0]?.[9];
+  if (!streak || !palm || !Number.isFinite(palm.x + palm.y) ||
+      !(result.handedness[0]?.[0]?.score >= .85)) {
+    const wasStable = stillSince !== Infinity;
+    stillSince = Infinity;
+    return wasStable;
+  }
+  if (stillSince === Infinity) {
+    anchorX = palm.x;
+    anchorY = palm.y;
+    stillSince = t;
+  } else if ((palm.x - anchorX) ** 2 + (palm.y - anchorY) ** 2 > .035 ** 2) {
+    stillSince = Infinity;
+    return true;
+  }
+  return false;
+}
+
 function detect(bitmap: ImageBitmap, t: number) {
-  if (t <= lastFrame || t - lastFrame > 250) streak = 0;
+  if (t <= lastFrame || t - lastFrame > 250) {
+    streak = 0;
+    stillSince = Infinity;
+  }
+  // A slow solo frame would otherwise start just before the scan
+  // deadline and postpone the second hand for an entire inference.
+  // Estimate the next solo cost only from a previous solo interval.
+  const nextSolo = quickFrames > 0 ? t - lastFrame : 0;
   lastFrame = t;
-  if (solo && streak >= 4 && quickFrames < 2 && t - lastScan < 200) {
+  const stable = streak >= 5 && t - stillSince >= 750;
+  if (solo && streak >= 4 && quickFrames < (stable ? 3 : 2) && t - lastScan + (stable ? nextSolo : 0) < (stable ? 300 : 200)) {
     try {
       const result = solo.detectForVideo(bitmap, t);
       quickFrames++;
       if (result.landmarks.length !== 1 || result.handedness[0]?.[0]?.categoryName !== label ||
           !(result.handedness[0]?.[0]?.score >= .7)) streak = 0;
+      // Motion or uncertainty ends the extended interval immediately.
+      // Keep the ordinary cadence available during a continuous sweep.
+      if (observePalm(result, t)) quickFrames = 3;
       return { result, fastPath: true };
     } catch {
       // Optional graph failure must never take away the normal tracker.
@@ -41,6 +74,10 @@ function detect(bitmap: ImageBitmap, t: number) {
     streak = label === side.categoryName ? streak + 1 : 1;
     label = side.categoryName;
   } else streak = 0;
+  if (solo) {
+    if (streak <= 1) stillSince = Infinity;
+    observePalm(result, t);
+  }
   return { result, fastPath: false };
 }
 
