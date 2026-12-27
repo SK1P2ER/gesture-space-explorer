@@ -45,6 +45,9 @@ function observePalm(result: ReturnType<HandLandmarker['detectForVideo']>, t: nu
 }
 
 function detect(bitmap: ImageBitmap, t: number) {
+  // The optional two-hand scheduler has no work in a single graph session.
+  // Keep using the same VIDEO graph so MediaPipe retains its ROI across frames.
+  if (cfgHands === 1) return { result: detector.detectForVideo(bitmap, t), fastPath: false };
   if (t <= lastFrame) fullUntil = -Infinity;
   if (t <= lastFrame || t - lastFrame > 250) {
     streak = 0;
@@ -100,7 +103,9 @@ function inputCanvas(uploadOnly: boolean) {
   const canvas = new OffscreenCanvas(1, 1);
   if (uploadOnly) {
     try {
-      canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false });
+      // This surface is private to Tasks Vision. Request low-latency access
+      // without changing visible canvas presentation. Browsers may ignore the hint.
+      canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false, desynchronized: true });
     } catch {
       // Let MediaPipe try its own context negotiation on a fresh canvas.
       return new OffscreenCanvas(1, 1);

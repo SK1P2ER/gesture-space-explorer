@@ -21,7 +21,7 @@ async function start(delegate: 'GPU' | 'CPU', modelKind = 'full', numHands = 2, 
   });
   await import('../src/tracking/hand.worker');
   await scope.onmessage({ data: { cfg: { numHands }, edge, delegate, modelKind, loader: new Blob(), binary: new Blob(), model: new ArrayBuffer(1) } });
-  return { bitmap, reply: scope.postMessage };
+  return { bitmap, reply: scope.postMessage, send: scope.onmessage };
 }
 
 it('warms GPU once before ready and never emits a synthetic hand', async () => {
@@ -57,7 +57,7 @@ it('reports CPU readiness without synthetic inference', async () => {
 it('only primes the Redmi single-hand Lite CPU upload surface without depth and MSAA', async () => {
   const context = vi.fn();
   const { reply } = await start('CPU', 'lite', 1, 384, context);
-  expect(context).toHaveBeenCalledWith('webgl2', { antialias: false, depth: false, stencil: false });
+  expect(context).toHaveBeenCalledWith('webgl2', { antialias: false, depth: false, stencil: false, desynchronized: true });
   expect(reply.mock.calls).toEqual([[{ ready: true }]]);
   expect(detect).not.toHaveBeenCalled();
 });
@@ -77,4 +77,22 @@ it('retains normal MediaPipe initialization when upload context options throw', 
   const { reply } = await start('CPU', 'lite', 1, 384, context);
   expect(context).toHaveBeenCalledOnce();
   expect(reply.mock.calls).toEqual([[{ ready: true }]]);
+});
+
+it('submits each solo capture once and propagates a loss without replaying the last hand', async () => {
+  const { send, reply } = await start('CPU', 'lite', 1, 384);
+  const frames = [
+    { landmarks: [[{ x: .4, y: .6 }]], handedness: [[{ categoryName: 'Right', score: .92 }]] },
+    { landmarks: [], handedness: [] },
+  ];
+  for (const [i, result] of frames.entries()) {
+    const bitmap = { close: vi.fn() };
+    const t = 100 + 75 * i;
+    detect.mockReturnValueOnce(result);
+    await send({ data: { bitmap, t } });
+    expect(detect).toHaveBeenNthCalledWith(i + 1, bitmap, t);
+    expect(bitmap.close).toHaveBeenCalledOnce();
+    expect(reply).toHaveBeenLastCalledWith({ modelKind: 'lite', detectorHands: 1, t, ms: expect.any(Number), result });
+  }
+  expect(detect).toHaveBeenCalledTimes(2);
 });

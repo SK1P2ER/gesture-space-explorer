@@ -224,13 +224,20 @@ export async function createWorkerTracker(
           if (media !== latestMedia) {
             const now = performance.now();
             if (soloLite && meta) {
-              // At 24–30 Hz do not pay another inference for a frame just
-              // about to be replaced. Only shorten the reuse window when both
-              // camera and callback clocks indicate a steady frame interval.
-              // Slow, interrupted and fallback video retain the 50 ms cap.
+              // A callback queued behind a busy renderer can look new even
+              // though the compositor presented its frame much earlier.
+              // Discount that delay from eager reuse only. Keep the audit
+              // timestamps and the next direct camera tick unchanged.
               const period = (media - latestMedia) * 1000;
-              reuseMs = period >= 25 && period <= 45 && Math.abs(now - latestAt - period) <= 8
-                ? (pressure?.edge === 256 ? 12 : period - 8) : 50;
+              const fastCamera = period >= 25 && period <= 45;
+              const steady = Math.abs(now - latestAt - period) <= 8;
+              const reduced = pressure?.edge !== undefined;
+              const delay = now - meta.presentationTime;
+              const lag = delay >= 0 && delay <= 250 ? delay : 0;
+              // Media timestamps still indicate fast capture when callbacks
+              // jitter. Retain the 50 ms fallback for slow cameras and gaps.
+              reuseMs = fastCamera && (reduced || steady)
+                ? (reduced ? 12 : period - 8) - lag : 50;
             }
             latestAt = now;
             latestMedia = media;
@@ -299,7 +306,8 @@ export async function createWorkerTracker(
           // Never retry in a loop when the camera outruns bitmap creation.
           // A superseded Lite copy older than a 24 Hz video interval
           // leaves little headroom for detection during a slow render.
-          if (redmi && (freshLite || cfg.numHands === 2) && !replaced && copiedAt - lastTs > (freshLite ? 42 : 100)
+          const copyBudget = soloLite && pressure?.edge ? 30 : freshLite ? 42 : 100;
+          if (redmi && (freshLite || cfg.numHands === 2) && !replaced && copiedAt - lastTs > copyBudget
             && latestMedia !== media && copiedAt - latestAt <= reuseMs && video.readyState >= 2
             && video.videoWidth && video.videoHeight) {
             bitmap.close();

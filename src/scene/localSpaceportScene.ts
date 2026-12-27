@@ -1,3 +1,5 @@
+import { currentDevice, isMobile } from '../quality';
+import { GroundContext } from './localSpaceportContext';
 import type { UltraSession } from '../performance/ultraSession';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -26,6 +28,7 @@ export class LocalSpaceportScene {
   readonly scene=new THREE.Scene();
   readonly camera=new THREE.PerspectiveCamera(40,1,.4,18000);
   readonly renderer:THREE.WebGLRenderer;
+  private readonly groundContext: GroundContext;
   private readonly controls:OrbitControls;
   private readonly sun=new THREE.DirectionalLight(0xfff1dc,3);
   private readonly ambient=new THREE.HemisphereLight(0xdfe9ff,0x777a76,1.2);
@@ -40,6 +43,7 @@ export class LocalSpaceportScene {
   private low:boolean;
   private docking=false;
   private disposed=false;
+  private refitAfterRestore = false;
   private width=0;private height=0;private ratio=0;
   private resolutionScale=1;
   private readonly previousEye=new THREE.Vector3();
@@ -56,7 +60,16 @@ export class LocalSpaceportScene {
   private restoreAuthored:(()=>void)|null=null;
   constructor(private readonly host:HTMLElement,low:boolean,private readonly steer:(x:number,y:number)=>void,private designModule:DesignModule|null=null) {
     this.low=low;
-    this.renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});
+    this.renderer=new THREE.WebGLRenderer({
+      antialias:true,logarithmicDepthBuffer:true,
+      powerPreference:isMobile(currentDevice())?'default':'high-performance',
+    });
+    this.groundContext = new GroundContext(this.renderer.domElement, () => {
+      // Refit on the next visible frame, without resetting the director or orbit pose.
+      this.refitAfterRestore = true;
+      this.shadowKey = '';
+      this.renderer.shadowMap.needsUpdate = true;
+    });
     this.renderer.domElement.id='spaceport-ground-canvas';this.renderer.domElement.tabIndex=0;
     this.renderer.domElement.dataset.sceneShortcuts='scene';
     this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.AgXToneMapping;
@@ -124,13 +137,14 @@ export class LocalSpaceportScene {
         this.vehicle.setShadows(!this.low);
         if (this.authoredStack) this.vehicle.group.visible = false; // its engine light would make them other shaders
         this.design.update({ dt: 0, time: 0, low: this.low, reduced: true, night: 0, sunElevation: 40, prep: 0, camera: this.camera });
-        await this.renderer.compileAsync(this.scene, this.camera);
+        if (this.groundContext.ready) await this.renderer.compileAsync(this.scene, this.camera);
       }
     } finally {this.draco.dispose();if(signal.aborted||this.disposed)this.dispose();}
   }
   private ultra?: UltraSession;
-  redrawPhoto(){this.renderer.render(this.scene,this.camera);}
+  redrawPhoto(){if(this.groundContext.ready)this.renderer.render(this.scene,this.camera);}
   private fit(){
+    if(!this.groundContext.ready)return;
     const {width,height}=this.host.getBoundingClientRect();
     const normal=Math.min(devicePixelRatio,this.low?1:1.5)*this.resolutionScale;
     const ratio=this.ultra?.ratio(this.renderer,width,height)??normal;
@@ -143,7 +157,9 @@ export class LocalSpaceportScene {
       return;
     }
     const resized = width !== this.width || height !== this.height;
-    if (!resized && ratio === this.ratio) return;
+    const restoring = this.refitAfterRestore;
+    if (!restoring && !resized && ratio === this.ratio) return;
+    this.refitAfterRestore = false;
     this.width = width;
     this.height = height;
     this.ratio = ratio;
@@ -153,7 +169,7 @@ export class LocalSpaceportScene {
       this.renderer.setSize(width, height, false);
     }
     // A live tier change must not restart the viewpoint director.
-    if (resized || !this.ultra) {
+    if (resized || (!restoring && !this.ultra)) {
       this.camera.aspect = width / height;
       this.camera.fov = p24VerticalFov(P24_CAMERAS.overview, this.camera.aspect);
       this.camera.updateProjectionMatrix();
@@ -207,7 +223,7 @@ export class LocalSpaceportScene {
   }
   render(state:SpaceportVehicle,dt:number,low:boolean,night:number,insets:Readonly<Insets>,reduced:boolean,resolutionScale=1,sunElevation=40,present=true,ultra?:UltraSession) {
     this.ultra=ultra;
-    if(this.disposed||!this.collision)return;
+    if(!this.groundContext.ready||!this.collision)return;
     this.resolutionScale=Math.max(.6,resolutionScale);
     this.setQuality(low);this.fit();this.renderer.shadowMap.enabled=!low;this.sun.castShadow=!low;this.vehicle.setShadows(!low);
     const landing=this.collision.site.landing,pose=spaceportPose(state,landing);
@@ -266,7 +282,7 @@ export class LocalSpaceportScene {
     this.model=null;this.authoredStack=null;this.restoreAuthored=null;
   }
   dispose(){
-    if(this.disposed)return;this.disposed=true;this.resize.disconnect();this.controls.removeEventListener('start',this.takeCamera);this.controls.dispose();this.renderer.domElement.removeEventListener('pointermove',this.onPointer);
+    if(this.disposed)return;this.disposed=true;this.groundContext.dispose();this.resize.disconnect();this.controls.removeEventListener('start',this.takeCamera);this.controls.dispose();this.renderer.domElement.removeEventListener('pointermove',this.onPointer);
     this.vehicle.dispose();this.pendingVehicle?.dispose();this.disposeModel();
     this.stars.geometry.dispose();(this.stars.material as THREE.Material).dispose();this.renderer.dispose();this.renderer.forceContextLoss();this.renderer.domElement.remove();
   }

@@ -569,3 +569,50 @@ it.each([
   expect(worker.terminate).toHaveBeenCalledOnce();
   expect(capture).not.toHaveBeenCalled();
 });
+
+it.each([0, 24, -3, Number.NaN])('solo Lite discounts compositor delay (%i ms) when reusing a busy tick', async delay => {
+  const { camera, reply, frame } = await startLite(1);
+  const tick = (mediaTime: number) => {
+    const callbacks = [...camera.frames.values()];
+    camera.frames.clear();
+    const now = performance.now();
+    for (const cb of callbacks) (cb as VideoFrameRequestCallback)(now, {
+      mediaTime, presentationTime: now - delay,
+    } as VideoFrameCallbackMetadata);
+  };
+  tick(0);
+  await vi.advanceTimersByTimeAsync(33);
+  tick(.033);
+  await vi.advanceTimersByTimeAsync(8);
+  reply(1);
+  expect(frame).toHaveBeenCalledOnce();
+  expect(capture).toHaveBeenCalledTimes(delay === 24 ? 1 : 2);
+  await vi.advanceTimersByTimeAsync(25);
+  tick(.066);
+  expect(capture).toHaveBeenCalledTimes(2);
+});
+
+it('solo Lite refreshes a superseded slow 320px copy only once and cancels cleanly', async () => {
+  const { camera, reply, task } = await startLite(1);
+  for (let i = 0; i < 4; i++) {
+    camera.frame();
+    await vi.advanceTimersByTimeAsync(135);
+    reply(1);
+  }
+  const slow = () => new Promise<typeof bitmap>(resolve => setTimeout(() => resolve(bitmap), 36));
+  capture.mockImplementationOnce(slow).mockImplementationOnce(slow);
+  camera.frame();
+  await vi.advanceTimersByTimeAsync(33);
+  camera.frame();
+  await vi.advanceTimersByTimeAsync(3);
+  expect(bitmap.close).toHaveBeenCalledOnce();
+  expect(capture).toHaveBeenCalledTimes(6);
+  await vi.advanceTimersByTimeAsync(30);
+  camera.frame();
+  await vi.advanceTimersByTimeAsync(6);
+  expect(capture).toHaveBeenCalledTimes(6);
+  expect(worker.postMessage.mock.calls.at(-1)?.[0].t).toBe(576);
+  task.dispose();
+  expect(camera.frames.size).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
+});
