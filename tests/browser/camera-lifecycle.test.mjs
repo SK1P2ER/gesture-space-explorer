@@ -37,14 +37,21 @@ function installWatch({ hold, css, quality }) {
   const w = window.__camera = { calls: 0, streams: [], stops: 0, realHidden: 0, realVisible: 0, mocked: 0, hold, releases: [] };
   if (quality === 'auto') {
     w.detectors = 0;
+    w.probes = 0;
+    w.startedProbes = 0;
+    w.peakWorkers = 0;
     window.Worker = class extends Worker {
       constructor(url, options) {
         super(url, options);
         this.detector = options?.name === 'mobile-hand';
+        this.probe = options?.name === 'hand-benchmark';
         if (this.detector) w.detectors++;
+        if (this.probe) { w.probes++; w.startedProbes++; }
+        w.peakWorkers = Math.max(w.peakWorkers, w.probes + w.detectors);
       }
       terminate() {
         if (this.detector) w.detectors--;
+        if (this.probe) w.probes--;
         super.terminate();
       }
     };
@@ -397,6 +404,49 @@ if (process.env.CAMERA_LIFECYCLE_GPU === '1') {
   lifecycle('Android live worker cold GPU stops on one idle Camera OFF tap and stays off after reload', {},
     b => checkIdleWorkerStop(b, 'gpu'));
 }
+
+lifecycle('Android adaptive worker releases benchmark workers and reuses complete scores on restart', {}, async b => {
+  const phone = { width: 392, height: 728, quality: 'auto',
+    userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/132.0.0.0 Mobile Safari/537.36' };
+  const app = await openApp(b, '/?lang=en&ultra4k=live&handWorker=auto&handProfile=redmi&handCount=1&debug=performance', { phone });
+  const snapshot = () => app.evaluate(() => {
+    const { detectors, probes, startedProbes, peakWorkers, calls } = window.__camera;
+    const data = document.querySelector('#performance-dashboard').dataset;
+    return { detectors, probes, startedProbes, peakWorkers, calls, ...data };
+  });
+  const active = async () => {
+    await app.tracking();
+    await app.until(() => Number(document.querySelector('#performance-dashboard')?.dataset.workerSamples) >= 3,
+      null, 'live worker after benchmark');
+    const result = await snapshot();
+    assert.equal(result.probes, 0);
+    assert.equal(result.detectors, 1);
+    assert.equal(result.peakWorkers, 1);
+    assert.equal(result.workerHands, '1');
+    assert.ok((await app.state()).statusText.includes('(' + result.benchmarkWinner + ')'));
+    return result;
+  };
+  const first = await active();
+  assert.equal(first.calls, 1);
+  assert.equal(first.startedProbes, 2);
+  assert.equal(first.benchmarkCached, 'false');
+  await app.hide();
+  await app.show();
+  await offAndOffered(app, 1, 'adaptive worker hidden');
+  assert.equal((await snapshot()).detectors, 0);
+  await app.click('#hand-control');
+  const second = await active();
+  assert.equal(second.calls, 2);
+  if (first.benchmarkCpuMs && first.benchmarkGpuMs) {
+    assert.equal(second.benchmarkCached, 'true');
+    assert.equal(second.startedProbes, 2);
+    assert.equal(second.benchmarkWinner, first.benchmarkWinner);
+  } else {
+    assert.equal(second.startedProbes, 4);
+  }
+  await app.hide();
+  off(await app.state(), 'adaptive worker stopped');
+});
 
 lifecycle('Android live worker submits frames and releases the camera when hidden', {}, async b => {
   const { app, workers } = await openAndroidWorker(b);

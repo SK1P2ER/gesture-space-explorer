@@ -209,3 +209,71 @@ describe('Redmi solar inference pressure', () => {
     expect(g.targetFps).toBe(36);
   });
 });
+
+describe('Redmi reserved resolution', () => {
+  function trial(redmi = true) {
+    const g = new MobileGovernor();
+    g.reserveForHands(true, false, 0, redmi);
+    let tick = 0;
+    // A 50 Hz callback stream with a 30 Hz presentation budget.
+    function sample(seconds: number, totalMs = 90, every = 5, force = false) {
+      const changes = [];
+      for (let n = 0; n < seconds * 50; n++) {
+        if (tick % every === 0) g.noteInference(85, totalMs);
+        g.shouldDraw(20 * tick++, force);
+        if (g.frame(20)) changes.push(g.scale);
+      }
+      return changes;
+    }
+    return { g, sample };
+  }
+
+  it('recovers one step from sustained headroom including a deliberately sampled still hand', () => {
+    const { g, sample } = trial();
+    expect(sample(4)).toEqual([]);
+    expect(sample(1)).toEqual([0.70]);
+    expect(sample(12, 88, 8)).toEqual([]);
+    expect(g.targetFps).toBe(30);
+    expect(g.handBelts).toEqual({ asteroids: 160, kuiper: 40 });
+    expect(g.handLimited).toBe(true);
+    expect(g.scale).toBe(0.70);
+    expect(g.reserveForHands(false, false, 17000)).toBe(true);
+    expect(g.scale).toBe(1);
+    expect(g.shouldDraw(17000, true)).toBe(true);
+    g.reserveForHands(true, false, 17050, true);
+    expect(g.scale).toBe(0.65);
+  });
+
+  it('does not train from forced frames, pauses, missing observations, slow results or other devices', () => {
+    const { g, sample } = trial();
+    expect(sample(6, 85, 5, true)).toEqual([]);
+    expect(sample(6, 96)).toEqual([]);
+    expect(sample(6, 80, 25)).toEqual([]);
+    expect(sample(4)).toEqual([]);
+    g.resetTiming();
+    expect(sample(4)).toEqual([]);
+    expect(g.scale).toBe(0.65);
+    expect(trial(false).sample(12)).toEqual([]);
+  });
+
+  it('sheds after two late replies, then delays further recovery for 20 seconds', () => {
+    const { g, sample } = trial();
+    expect(sample(5)).toEqual([0.70]);
+    expect(sample(0.2, 125)).toEqual([0.65]);
+    expect(sample(20)).toEqual([]);
+    expect(sample(6)).toEqual([0.70]);
+    expect(g.frame(251)).toBe(true);
+    expect(g.scale).toBe(0.65);
+  });
+
+  it('drops on missed presentation targets even when tracking remains fast', () => {
+    const { g, sample } = trial();
+    expect(sample(5)).toEqual([0.70]);
+    for (let i = 0; i < 25; i++) {
+      if (i % 3 === 0) g.noteInference(85, 90);
+      g.shouldDraw(5000 + i * 40);
+      expect(g.frame(40)).toBe(i === 24);
+    }
+    expect(g.scale).toBe(0.65);
+  });
+});

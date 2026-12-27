@@ -4,10 +4,18 @@ import type { Hand, HandFrame } from './types';
 // Keep all finger tips in the comparison for pinch and fist transitions.
 function samePose(hand: Hand, anchor: Hand) {
   if (hand.handedness !== anchor.handedness || hand.landmarks.length !== 21) return false;
-  return hand.landmarks.every(([x, y], i) => {
+  // A single tip can begin a pinch before the palm moves. Conversely,
+  // coherent motion across the hand is stronger evidence than one noisy joint.
+  let dx = 0, dy = 0;
+  for (let i = 0; i < 21; i++) {
+    const [x, y] = hand.landmarks[i];
     const [ax, ay] = anchor.landmarks[i];
-    return (x - ax) ** 2 + (y - ay) ** 2 <= 0.018 ** 2;
-  });
+    const limit = i > 0 && i % 4 === 0 ? 0.012 : 0.018;
+    dx += x - ax;
+    dy += y - ay;
+    if ((x - ax) ** 2 + (y - ay) ** 2 > limit ** 2) return false;
+  }
+  return dx * dx + dy * dy <= (21 * 0.009) ** 2;
 }
 
 /** Per-run Redmi policy. Skip capture before bitmap allocation. No timers
@@ -24,7 +32,7 @@ export class StillHandCadence {
   record({ t, hands }: HandFrame) {
     this.next = -Infinity;
     const hand = hands.length === 1 ? hands[0] : undefined;
-    if (!hand || hand.landmarks.length !== 21) {
+    if (hand?.landmarks.length !== 21) {
       this.anchor = undefined;
       return;
     }

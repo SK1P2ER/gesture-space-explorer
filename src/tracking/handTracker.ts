@@ -2,12 +2,14 @@ import { FilesetResolver, HandLandmarker, type HandLandmarkerResult } from '@med
 import type { Config } from '../config';
 import { loadAsset } from '../net/assetQueue';
 import { handProfile } from './handProfile';
+import { DelegateBenchmark } from './delegateBenchmark';
 import { WorkerChoice } from './workerChoice';
 import { DetectorBudget, MobileDetectorInput } from './mobileDetectorInput';
 import { createWorkerTracker, useHandWorker } from './workerTracker';
 import type { HandFrame } from './types';
 
 const choice = new WorkerChoice();
+const benchmark = new DelegateBenchmark();
 const BASE = import.meta.env.BASE_URL;
 const WASM_PATH = `${BASE}mediapipe/${__MEDIAPIPE_VERSION__}/wasm`;
 const MODEL_PATH = `${BASE}models/hand_landmarker.v1.task`;
@@ -92,15 +94,21 @@ export async function createHandTracker(
   if (mobileLive?.() && useHandWorker(ua, search)) {
     const { single, redmi } = handProfile(ua, search);
     const mode = new URLSearchParams(search).get('handWorker');
-    const selected = mode === 'auto' ? choice.choose() : mode === 'gpu' ? 'GPU' : 'CPU';
+    const workerConfig = single ? { ...cfg, numHands: 1 } : cfg;
+    const adaptive = redmi && mode === 'auto';
+    // Keep probes and worker initialization inside the existing 20 s session
+    // watchdog, allowing time for cleanup and fallback on a slow startup.
+    const workerDeadline = adaptive ? performance.now() + 17_000 : undefined;
+    const selected = adaptive
+      ? await benchmark.choose({ cfg: workerConfig, ...engine, model: model.data }, signal)
+      : mode === 'auto' ? choice.choose() : mode === 'gpu' ? 'GPU' : 'CPU';
     if (selected) {
       try {
-        const workerConfig = single ? { ...cfg, numHands: 1 } : cfg;
         return await createWorkerTracker(workerConfig, engine, model.data, toFrame, signal, selected,
-          mode === 'auto' ? choice.observe(selected) : undefined, redmi);
+          mode === 'auto' && !adaptive ? choice.observe(selected) : undefined, redmi, workerDeadline);
       } catch (e) {
         signal?.throwIfAborted();
-        if (mode === 'auto') choice.failed(selected);
+        if (mode === 'auto') (adaptive ? benchmark : choice).failed(selected);
         console.warn('[tracker] Worker unavailable, using the normal detector', e);
       }
     }

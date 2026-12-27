@@ -42,6 +42,7 @@ export class MobileGovernor {
   private inferenceLimited = false;
   private inferenceStreak = 0;
   private releaseAt = -Infinity;
+  private readonly handScale = new TrackingResolution();
 
   /** Keep a separate, reversible GPU budget for inference. Don't let the
    * cheaper frames train the ordinary governor or penalize camera-off use.
@@ -51,7 +52,7 @@ export class MobileGovernor {
   get handBelts() {
     return this.redmiSolar ? { asteroids: 160, kuiper: 40 } : { asteroids: 500, kuiper: 120 };
   }
-  get scale() { return this.reserve ? steps[0].scale : steps[this.step].scale; }
+  get scale() { return this.reserve ? this.handScale.scale : steps[this.step].scale; }
   get targetFps() {
     if (this.inferenceLimited) return 30;
     return this.reserve && this.step > 0 ? 36 : steps[this.step].fps;
@@ -61,8 +62,9 @@ export class MobileGovernor {
   /** Leave GPU time for the detector when it misses the 15 Hz budget.
    * Use actual detection cost, not callback spacing (idle sampling can
    * intentionally be slower). Require sustained headroom before recovery. */
-  noteInference(detectMs: number) {
+  noteInference(detectMs: number, resultMs = detectMs) {
     if (!this.redmiSolar) return;
+    this.handScale.observe(resultMs);
     const valid = Number.isFinite(detectMs) && detectMs > 0;
     const change = this.inferenceLimited ? detectMs < 1000 / 20 : detectMs > 1000 / 15;
     this.inferenceStreak = valid && change ? this.inferenceStreak + 1 : 0;
@@ -78,6 +80,7 @@ export class MobileGovernor {
     const limited = active && now < this.releaseAt;
     const trim = limited && redmiSolar;
     if (limited === this.reserve && trim === this.redmiSolar) return false;
+    this.handScale.reset();
     this.redmiSolar = trim;
     this.reserve = limited;
     this.resetTiming();
@@ -88,6 +91,7 @@ export class MobileGovernor {
   /** A new tier or a photo starts at the full resolution of the active quality profile. */
   reset() {
     this.reserve = this.redmiSolar = false;
+    this.handScale.reset();
     this.releaseAt = -Infinity;
     this.step = steps.length - 1;
     this.recoveryDelay = this.settleMs = 0;
@@ -97,6 +101,7 @@ export class MobileGovernor {
 
   /** Keep the current resolution across pauses. Never treat hidden time as load or recovery. */
   resetTiming() {
+    this.handScale.resetWindow();
     this.elapsed = this.frames = this.slow = this.fast = 0;
     this.nextDraw = this.lastTick = -Infinity;
     this.inferenceLimited = false;
@@ -105,7 +110,7 @@ export class MobileGovernor {
 
   /** Return true only when the render target needs resizing. */
   frame(dtMs: number): boolean {
-    if (this.reserve) return false;
+    if (this.reserve) return this.redmiSolar && this.handScale.frame(dtMs);
     if (!(dtMs > 0) || dtMs > STALL_MS) {
       this.resetTiming();
       return false;
@@ -152,12 +157,71 @@ export class MobileGovernor {
     const priority = this.redmiSolar && (freshHand || nowMs - this.lastTick >= scarce);
     const restart = force || priority || nowMs < this.lastTick || nowMs - this.nextDraw >= period;
     this.lastTick = nowMs;
-    if (restart) {
-      this.nextDraw = nowMs + period;
+    if (!restart && nowMs + 0.5 < this.nextDraw) return false;
+    this.nextDraw = (restart ? nowMs : this.nextDraw) + period;
+    if (this.redmiSolar && !force) this.handScale.draws++;
+    return true;
+  }
+}
+
+/** One small step (+16% pixels) inside the Redmi tracking reserve. Count
+ * actual draw decisions, excluding forced frames. Raw rAF rate can be twice
+ * the presentation rate. Never treat gaps between held poses as GPU cost. */
+class TrackingResolution {
+  draws = 0;
+  scale: number = steps[0].scale;
+  private ms = 0;
+  private samples = 0;
+  private total = 0;
+  private late = 0;
+  private healthy = 0;
+  private cooldown = 0;
+
+  resetWindow() {
+    this.ms = this.draws = this.samples = this.total = this.late = this.healthy = 0;
+  }
+
+  reset() {
+    this.resetWindow();
+    this.scale = steps[0].scale;
+    this.cooldown = 0;
+  }
+
+  observe(resultMs: number) {
+    if (!(resultMs > 0) || !Number.isFinite(resultMs)) resultMs = STALL_MS;
+    this.samples++;
+    this.total += resultMs;
+    if (resultMs > 120) this.late++;
+  }
+
+  frame(dtMs: number) {
+    if (!(dtMs > 0) || dtMs > STALL_MS) {
+      this.resetWindow();
+      return this.shed();
+    }
+    this.cooldown = Math.max(0, this.cooldown - dtMs);
+    if (this.late >= 2 && this.shed()) {
+      this.resetWindow();
       return true;
     }
-    if (nowMs + 0.5 < this.nextDraw) return false;
-    this.nextDraw += period;
+    this.ms += dtMs;
+    if (this.ms < WINDOW_MS) return false;
+    const fps = this.draws * 1000 / this.ms;
+    const mean = this.samples ? this.total / this.samples : Infinity;
+    const good = fps >= 29 && this.samples >= 5 && mean <= 92 && this.late === 0;
+    const pressure = fps < 28 || this.samples < 4 || mean > 105;
+    this.ms = this.draws = this.samples = this.total = this.late = 0;
+    this.healthy = good && !this.cooldown ? this.healthy + 1 : 0;
+    if (pressure) return this.shed();
+    if (this.healthy < RECOVERY_WINDOWS || this.scale > steps[0].scale) return false;
+    this.scale = 0.70;
+    return true;
+  }
+
+  private shed() {
+    if (this.scale === steps[0].scale) return false;
+    this.scale = steps[0].scale;
+    this.cooldown = 20_000;
     return true;
   }
 }

@@ -12,7 +12,7 @@ class FakeWorker {
 let worker: FakeWorker;
 let clock: AbortController;
 const bitmap = { close: vi.fn() };
-const capture = vi.fn(async () => bitmap);
+const capture = vi.fn(async (_source: HTMLVideoElement, _resize?: ImageBitmapOptions) => bitmap);
 const init = (delegate?: 'CPU' | 'GPU') => createWorkerTracker(config.tracking, {loader:new Blob(), binary:new Blob()},
   new ArrayBuffer(1), (result,t) => ({ t, hands: result.landmarks?.map(() => ({handedness: 'Left',score:1,landmarks:[]})) ?? [] }), clock.signal, delegate);
 beforeEach(() => {
@@ -249,4 +249,58 @@ it.each([true, false])('paces a held hand only on Redmi (%s) and immediately sam
   reply();
   expect(capture).toHaveBeenCalledTimes(redmi ? 11 : 10);
   task.dispose();
+});
+
+it('reuses bitmap dimensions, recalculates for rotation and never upscales tiny video', async () => {
+  const pending = createWorkerTracker(config.tracking, {loader:new Blob(), binary:new Blob()},
+    new ArrayBuffer(1), (_,t) => ({t, hands:[]}), clock.signal, 'CPU', undefined, true);
+  worker.reply({ready:true});
+  const task = await pending;
+  const camera = new FakeVideo();
+  task.run(camera.element, vi.fn(), vi.fn());
+  for (const [w,h] of [[0,0], [640,480], [640,480], [480,640], [240,320]]) {
+    camera.videoWidth = w;
+    camera.videoHeight = h;
+    camera.frame();
+    await vi.advanceTimersByTimeAsync(30);
+    if (w) worker.reply({ t:worker.postMessage.mock.calls.at(-1)![0].t, result:{}, ms:30 });
+  }
+  expect(capture).toHaveBeenCalledTimes(4);
+  const requests = capture.mock.calls.map(args => args[1]);
+  expect(requests[0]).toBe(requests[1]);
+  expect(requests[0]).toEqual({resizeWidth:384,resizeHeight:288});
+  expect(requests[2]).toEqual({resizeWidth:288,resizeHeight:384});
+  expect(requests[3]).toBeUndefined();
+  task.dispose();
+});
+
+it('releases an expired Redmi bitmap before transfer, clears a held hand and resumes on a new frame', async () => {
+  const pending = createWorkerTracker(config.tracking, {loader:new Blob(), binary:new Blob()},
+    new ArrayBuffer(1), (_,t) => ({t, hands:[]}), clock.signal, 'CPU', undefined, true);
+  worker.reply({ready:true});
+  const task = await pending;
+  const camera = new FakeVideo(), frame = vi.fn(), fatal = vi.fn();
+  task.run(camera.element, frame, fatal);
+  capture.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(bitmap), 260)));
+  camera.frame();
+  await vi.advanceTimersByTimeAsync(260);
+  expect(bitmap.close).toHaveBeenCalledOnce();
+  expect(frame).toHaveBeenCalledWith({t:expect.any(Number),hands:[]}, 0);
+  expect(worker.postMessage).toHaveBeenCalledTimes(1);
+  camera.frame();
+  await Promise.resolve();
+  expect(worker.postMessage).toHaveBeenCalledWith({bitmap, t:expect.any(Number)}, [bitmap]);
+  expect(fatal).not.toHaveBeenCalled();
+  task.dispose();
+});
+
+it('charges the auto benchmark against the shared startup budget and disposes the worker', async () => {
+  const pending = createWorkerTracker(config.tracking, {loader:new Blob(), binary:new Blob()},
+    new ArrayBuffer(1), (_, t) => ({ t, hands: [] }), clock.signal, 'GPU', undefined, true, performance.now() + 8500);
+  const failed = expect(pending).rejects.toThrow('startup timeout');
+  await vi.advanceTimersByTimeAsync(8499);
+  expect(worker.terminate).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  await failed;
+  expect(worker.terminate).toHaveBeenCalledOnce();
 });

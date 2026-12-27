@@ -27,3 +27,13 @@ it.each([[], [pose(), pose()], [{...pose(), handedness:'Right' as const}], [pose
     cadence.record({t:1050, hands:[pose()]});
     expect(cadence.ready(1100)).toBe(true);
   });
+
+it.each([4, 8, 12, 16, 20, 'palm'] as const)('wakes on subtle motion of %s without waiting for a second sample', index => {
+  const cadence = new StillHandCadence();
+  for (let t = 0; t <= 800; t += 100) cadence.record({t, hands:[pose()]});
+  expect(cadence.ready(890)).toBe(false);
+  const hand = pose(index === 'palm' ? 0.51 : 0.5);
+  if (index !== 'palm') hand.landmarks[index][0] += 0.013;
+  cadence.record({t:940, hands:[hand]});
+  expect(cadence.ready(960)).toBe(true);
+});

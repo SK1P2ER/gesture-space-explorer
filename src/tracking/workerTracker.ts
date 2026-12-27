@@ -6,6 +6,8 @@ import { StillHandCadence } from './stillHandCadence';
 import type { HandFrame } from './types';
 import { WorkerTimings } from './workerTimings';
 
+const REDMI_EDGE = 384;
+
 export function useHandWorker(ua: string, search: string) {
   const params = new URLSearchParams(search);
   return /Android/i.test(ua) && !params.has('handDelegate') && ['cpu', 'gpu', 'auto'].includes(params.get('handWorker') ?? '')
@@ -20,10 +22,11 @@ export async function createWorkerTracker(
   delegate: HandTracker['delegate'] = 'CPU',
   observe?: (start: number, end: number) => void,
   redmi = false,
+  startupDeadline?: number,
 ): Promise<HandTracker> {
   signal?.throwIfAborted();
   const worker = new Worker(new URL('./hand.worker.ts', import.meta.url), { name: 'mobile-hand' });
-  const edge = redmi ? 384 : undefined;
+  const edge = redmi ? REDMI_EDGE : undefined;
   let disposed = false;
   let stopRun = () => {};
   function dispose() {
@@ -36,7 +39,9 @@ export async function createWorkerTracker(
   try {
     await new Promise<void>((resolve, reject) => {
       const abort = () => reject(signal?.reason);
-      const startupMs = delegate === 'GPU' ? 15_000 : 6000;
+      const limit = delegate === 'GPU' ? 15_000 : 6000;
+      const startupMs = startupDeadline === undefined ? limit : Math.min(limit, startupDeadline - performance.now());
+      if (startupMs <= 0) return reject(new Error('Hand worker startup timeout'));
       const timer = setTimeout(() => reject(new Error('Hand worker startup timeout')), startupMs);
       signal?.addEventListener('abort', abort, { once: true });
       stopRun = () => {
@@ -68,7 +73,10 @@ export async function createWorkerTracker(
       let watchdog: ReturnType<typeof setTimeout>;
       const timings = WorkerTimings.forDashboard(cfg.numHands);
       let copyMs = 0, postedAt = 0, bitmapEdge = 0;
-      const budget = new DetectorBudget();
+      const budget = redmi ? undefined : new DetectorBudget();
+      // Only the dimensions are reusable. Never cache the actual camera bitmap.
+      let width = 0, height = 0, target = 0;
+      let resize: ImageBitmapOptions | undefined;
       let cadence = redmi ? new StillHandCadence() : undefined;
       const videoClock = typeof video.requestVideoFrameCallback === 'function';
       const stop = () => {
@@ -100,7 +108,7 @@ export async function createWorkerTracker(
           timings?.record(copyMs, postedAt, end, data.ms, bitmapEdge);
           observe?.(data.t, end);
           const age = end - data.t;
-          budget.record(age);
+          budget?.record(age);
           const frame = age > 250 ? { t: data.t, hands: [] } : convert(data.result, data.t);
           cadence?.record(frame);
           onFrame(frame, data.ms);
@@ -127,27 +135,48 @@ export async function createWorkerTracker(
       async function submit(media: number) {
         try {
           if (stopped || busy || document.hidden || video.readyState < 2 || media === lastMedia) return;
-          if (cadence && !cadence.ready(performance.now())) return;
+          const now = performance.now();
+          if (cadence && !cadence.ready(now)) return;
+          const w = video.videoWidth, h = video.videoHeight;
+          if (!w || !h) return;
+          const limit = budget?.edge ?? REDMI_EDGE;
+          if (w !== width || h !== height || limit !== target) {
+            width = w;
+            height = h;
+            target = limit;
+            const scale = limit / Math.max(w, h);
+            resize = scale < 1 ? {
+              resizeWidth: Math.max(1, Math.round(w * scale)), resizeHeight: Math.max(1, Math.round(h * scale)),
+            } : undefined;
+          }
           lastMedia = media;
           busy = true;
-          lastTs = Math.max(lastTs + 1, performance.now());
+          lastTs = Math.max(lastTs + 1, now);
           watchdog = setTimeout(() => fail(new Error('Hand worker stalled')), 3000);
-          const w = video.videoWidth, h = video.videoHeight;
-          const scale = (edge ?? budget.edge) / Math.max(w, h);
           const copyStart = timings ? performance.now() : 0;
-          const bitmap = await createImageBitmap(video, scale < 1 ? {
-            resizeWidth: Math.max(1, Math.round(w * scale)), resizeHeight: Math.max(1, Math.round(h * scale)),
-          } : undefined);
+          const bitmap = await createImageBitmap(video, resize);
           if (stopped || document.hidden) {
             bitmap.close();
             clearTimeout(watchdog);
             busy = false;
             return;
           }
+          const copiedAt = performance.now();
+          if (redmi && copiedAt - lastTs > 250) {
+            // Delivery already missed the gesture deadline. Discard locally
+            // and release any held gesture without paying for stale inference.
+            bitmap.close();
+            clearTimeout(watchdog);
+            busy = false;
+            const lost = { t: lastTs, hands: [] };
+            cadence?.record(lost);
+            onFrame(lost, 0);
+            return;
+          }
           if (timings) {
-            copyMs = performance.now() - copyStart;
+            copyMs = copiedAt - copyStart;
             bitmapEdge = Math.max(bitmap.width, bitmap.height);
-            postedAt = performance.now();
+            postedAt = copiedAt;
           }
           try { worker.postMessage({ bitmap, t: lastTs }, [bitmap]); }
           catch (e) { bitmap.close(); throw e; }
