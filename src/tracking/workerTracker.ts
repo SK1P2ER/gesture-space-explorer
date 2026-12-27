@@ -51,7 +51,8 @@ export async function createWorkerTracker(
       };
       worker.onerror = e => { e.preventDefault(); reject(new Error(e.message)); };
       worker.onmessage = ({ data }) => data.ready ? resolve() : reject(new Error(data.error));
-      worker.postMessage({ cfg, ...engine, model, delegate, edge });
+      const adaptiveSolo = redmi && adaptTwoHands && cfg.numHands === 2 && delegate === 'CPU';
+      worker.postMessage({ cfg, ...engine, model, delegate, edge, adaptiveSolo });
     });
     stopRun();
     signal?.throwIfAborted();

@@ -123,3 +123,25 @@ it('drops paired lead on overlap, loss, duplicate labels, stale poses and ambigu
   expect(mobileSkeletonTransition(raw, last, 420, frame(0, .3)).sample).toBeNull();
   expect(mobileSkeletonTransition(raw, frame(150, .35), 420, older).sample).toBeNull();
 });
+
+it('interpolates just the remaining paired sweep without deferring the first stroke or queuing poses', () => {
+  const older = pair(0, .1, .9), last = pair(150, .2, .8), raw = pair(300, .3, .7);
+  const { target, sample } = mobileSkeletonTransition(raw, last, 460, older);
+  const first = sample!(460), mid = sample!(496), late = sample!(524);
+  expect(point(first)[0]).toBeCloseTo(.344);
+  expect(point(mid)[0]).toBeGreaterThan(point(first)[0]);
+  expect(point(late)[0]).toBeGreaterThan(point(mid)[0]);
+  expect(point(late)[0]).toBeLessThan(point(target)[0]);
+  expect(mid.hands[1].landmarks[8][0]).toBeCloseTo(1 - point(mid)[0]);
+  expect(mid.t).toBe(raw.t);
+  expect(sample!(532)).toBe(target);
+  expect(sample!(950)).toBe(target);
+  const next = mobileSkeletonTransition(pair(450, .4, .6), raw, 610, last);
+  expect(point(next.sample!(610))[0]).toBeCloseTo(.444);
+  expect(point(raw)[0]).toBe(.3);
+});
+
+it('does not prolong a correction on nearly expired paired frames', () => {
+  const { target, sample } = mobileSkeletonTransition(pair(300, .3, .7), pair(150, .2, .8), 530, pair(0, .1, .9));
+  expect(sample!(550)).toBe(target);
+});

@@ -959,7 +959,8 @@ const trackingDeps: TrackingDeps = {
     const finish = performance.now();
     if (uhd.live && governor === adaptive) handHeadroom.sample(start, finish);
     if (redmiLive && governor === adaptive) {
-      adaptive.noteInference(detect, finish - start);
+      const cpuPair = hands === 2 && state.status.kind === 'tracking' && state.status.delegate === 'CPU';
+      adaptive.noteInference(detect, finish - start, cpuPair);
       if (hands > 0) freshHand = true;
     }
     monitor?.hand(finish, start, detect, hands);

@@ -54,7 +54,11 @@ export class MobileGovernor {
   }
   get scale() { return this.reserve ? this.handScale.scale : steps[this.step].scale; }
   get targetFps() {
-    if (this.inferenceLimited) return 30;
+    if (this.inferenceLimited) {
+      // CPU inference can exceed 67 ms without saturating the GPU. Only
+      // spend spare slots at the existing live resolution, never below tier 1.
+      return this.step > 0 && this.handScale.cpuRoom ? 38 : 30;
+    }
     return this.reserve && this.step > 0 ? 36 : steps[this.step].fps;
   }
   get tier() { return this.reserve ? 'economy' : steps[this.step].tier; }
@@ -62,9 +66,9 @@ export class MobileGovernor {
   /** Leave GPU time for the detector when it misses the 15 Hz budget.
    * Use actual detection cost, not callback spacing (idle sampling can
    * intentionally be slower). Require sustained headroom before recovery. */
-  noteInference(detectMs: number, resultMs = detectMs) {
+  noteInference(detectMs: number, resultMs = detectMs, cpuPair = false) {
     if (!this.redmiSolar) return;
-    this.handScale.observe(resultMs);
+    this.handScale.observe(resultMs, cpuPair);
     const valid = Number.isFinite(detectMs) && detectMs > 0;
     const change = this.inferenceLimited ? detectMs < 1000 / 20 : detectMs > 1000 / 15;
     this.inferenceStreak = valid && change ? this.inferenceStreak + 1 : 0;
@@ -180,8 +184,14 @@ class TrackingResolution {
   private late = 0;
   private healthy = 0;
   private cooldown = 0;
+  private ticks = 0;
+  private pairs = 0;
+  private silence = 0;
+  cpuRoom = false;
 
   resetWindow() {
+    this.cpuRoom = false;
+    this.ticks = this.pairs = this.silence = 0;
     this.ms = this.draws = this.samples = this.total = this.late = this.healthy = 0;
   }
 
@@ -191,8 +201,14 @@ class TrackingResolution {
     this.cooldown = 0;
   }
 
-  observe(resultMs: number) {
+  observe(resultMs: number, cpuPair: boolean) {
     if (!(resultMs > 0) || !Number.isFinite(resultMs)) resultMs = STALL_MS;
+    this.silence = 0;
+    if (cpuPair && resultMs <= 190) this.pairs++;
+    else {
+      this.pairs = 0;
+      this.cpuRoom = false;
+    }
     this.samples++;
     this.total += resultMs;
     if (resultMs > 120) this.late++;
@@ -208,9 +224,21 @@ class TrackingResolution {
       this.resetWindow();
       return true;
     }
+    this.ticks++;
+    this.silence += dtMs;
+    if (this.silence > 250) {
+      this.cpuRoom = false;
+      this.pairs = 0;
+    }
     this.ms += dtMs;
     if (this.ms < WINDOW_MS) return false;
     const fps = this.draws * 1000 / this.ms;
+    // A full second of spare callback capacity, actual presentations and
+    // fresh pairs. Hysteresis keeps a small dip from toggling the cadence.
+    const tickHz = this.ticks * 1000 / this.ms;
+    this.cpuRoom = tickHz >= (this.cpuRoom ? 36 : 42) && fps >= 29
+      && this.pairs >= 4 && this.silence <= 250;
+    this.ticks = this.pairs = 0;
     const mean = this.samples ? this.total / this.samples : Infinity;
     const good = fps >= 29 && this.samples >= 5 && mean <= 92 && this.late === 0;
     const pressure = fps < 28 || this.samples < 4 || mean > 105;

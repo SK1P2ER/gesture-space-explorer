@@ -297,3 +297,54 @@ it('does not bank future slots across a sustained near-30 Hz interval', () => {
   expect(g.shouldDraw(2999 * 33 + 17)).toBe(false);
   expect(g.shouldDraw(2999 * 33 + 33.34)).toBe(true);
 });
+
+describe('Redmi CPU pair presentation budget', () => {
+  function trial() {
+    const g = new MobileGovernor();
+    g.reserveForHands(true, false, 0, true);
+    let now = 0;
+    function window(dt = 20, cpu = true, force = false) {
+      let draws = 0;
+      for (let i = 0; i * dt < 1000; i++) {
+        if (i % 7 === 0) g.noteInference(147, 156, cpu);
+        if (g.shouldDraw(now, force)) draws++;
+        g.frame(dt);
+        now += dt;
+      }
+      return draws;
+    }
+    return { g, window };
+  }
+
+  it('uses spare CPU-pair render slots without changing quality, releases on pressure or loss', () => {
+    const { g, window } = trial();
+    window();
+    expect(g.targetFps).toBe(38);
+    expect(window()).toBeGreaterThanOrEqual(37);
+    expect(g.scale).toBe(.65);
+    g.noteInference(161, 191, true);
+    expect(g.targetFps).toBe(30);
+    window();
+    expect(g.targetFps).toBe(38);
+    g.noteInference(100, 105, false);
+    expect(g.targetFps).toBe(30);
+    window();
+    g.frame(251);
+    expect(g.targetFps).toBe(30);
+    window();
+    g.reserveForHands(false, false, 6000);
+    expect(g.targetFps).toBe(60);
+  });
+
+  it('requires callback headroom, non-forced draws and CPU pairs', () => {
+    for (const args of [[25, true, false], [20, false, false], [20, true, true]] as const) {
+      const { g, window } = trial();
+      window(args[0], args[1], args[2]);
+      expect(g.targetFps).toBe(30);
+    }
+    const { g, window } = trial();
+    window();
+    for (let i = 0; i < 13; i++) g.frame(20);
+    expect(g.targetFps).toBe(30);
+  });
+});

@@ -171,9 +171,22 @@ function singleTransition(
   // Correct most of the measured delay immediately. Blend the residual on
   // render ticks and stop completely rather than drifting on a lost hand.
   const lead = Math.min(age, horizon * 0.8);
+  // At 6 Hz the last 20% of a paired correction could finish before
+  // the next screen refresh. Keep the first stroke and endpoint unchanged,
+  // but spread that residual over at most half a detection interval. Only
+  // stable sweeps qualify. No interpolation state survives a new detection.
+  const remaining = horizon - lead;
+  const duration = paired && sustained && age >= 80
+    ? Math.min(72, dt / 2, 250 - age)
+    : 0;
   const sample = (now: number) => {
     const elapsed = Math.max(0, now - received);
-    return elapsed >= horizon - lead ? target : translate(lead + elapsed);
+    if (duration > remaining) {
+      if (elapsed >= duration) return target;
+      const u = elapsed / duration;
+      return translate(lead + remaining * u * (2 - u));
+    }
+    return elapsed >= remaining ? target : translate(lead + elapsed);
   };
   return { target, sample };
 }
