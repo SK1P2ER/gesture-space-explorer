@@ -1,0 +1,19 @@
+#saturn-views:not([hidden]) {
+  position:fixed; right:clamp(14px,2vw,38px); top:calc(76px + env(safe-area-inset-top));
+  display:flex; align-items:center; z-index:12; color:#fff4d9;
+  border:1px solid #d4b27c69; border-radius:12px; background:linear-gradient(110deg,#111a25ed,#080f1de6);
+  box-shadow:0 6px 26px #0005; padding:4px; text-align:center;
+}
+#saturn-views div { min-width:146px; }
+#saturn-views small { color:#e8bf7c; font:600 10px/1.6 monospace; letter-spacing:.12em; display:block; }
+#saturn-views strong { font-size:14px; line-height:1.65; }
+#saturn-views button { width:44px; height:48px; padding:0; background:none; border:0; border-radius:8px; color:#ffe1ab; font:26px/1 sans-serif; touch-action:manipulation; }
+#saturn-views button:hover, #saturn-views button:focus-visible { background:#ffe9bb1a; outline:1px solid #ffe1ab99; }
+@media(max-width:760px) and (orientation:portrait) {
+  #saturn-views:not([hidden]) { right:50%;transform:translateX(50%);top:auto;bottom:calc(21% + env(safe-area-inset-bottom)); }
+}
+@media(max-height:480px) and (orientation:landscape) {
+  #saturn-views:not([hidden]) { top:auto;bottom:8px;right:10px;padding:0; }
+  #saturn-views div {min-width:110px}
+  #saturn-views strong { font-size:12px; }
+}

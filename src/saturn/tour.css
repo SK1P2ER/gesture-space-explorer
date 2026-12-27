@@ -1,0 +1,15 @@
+#saturn-tour {
+ position:absolute;top:calc(100% + 5px);left:0;right:0;display:flex;gap:4px;
+ padding:3px;overflow:hidden;border:1px solid #d4b27c60;background:#091322ed;border-radius:11px;
+}
+#saturn-views #saturn-tour button {width:auto;flex:1;height:42px;font:600 12px/1.35 system-ui;}
+#saturn-views #saturn-tour button:first-child {background:#f4d097;color:#171c27;flex:1.4}
+#saturn-tour [aria-pressed=true]{background:#35505c;color:white}
+#saturn-tour button:disabled {opacity:.42}
+#saturn-tour i {position:absolute;bottom:0;left:0;right:0;height:3px;background:#74ebf1;transform-origin:left;}
+@media(max-width:760px) and (orientation:portrait),(max-height:480px) and (orientation:landscape) {
+ #saturn-tour {top:auto;bottom:calc(100% + 5px)}
+}
+@media(max-width:760px) and (orientation:portrait) {
+ #saturn-views:has(#saturn-tour):not([hidden]) { bottom:calc(16% + env(safe-area-inset-bottom)) }
+}

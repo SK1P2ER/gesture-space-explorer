@@ -199,6 +199,10 @@ rig.setSystemRadius(outermost.orbitRadius + outermost.radius);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 rig.reducedMotion = system.shootingStars.reducedMotion = reducedMotion.matches; // fly-ins become cuts; no shooting stars
 reducedMotion.addEventListener('change', (e) => (rig.reducedMotion = system.shootingStars.reducedMotion = e.matches));
+const saturnV4 = entryQuery.get('saturn') === 'v4';
+const saturnV3 = saturnV4 || entryQuery.get('saturn') === 'v3';
+const iceSaturn = saturnV3 || entryQuery.get('saturn') === 'v2';
+const cinematicSaturn = entryQuery.get('saturn') === 'cinematic';
 focusCamera(0, true);
 const pipeline = new ScenePipeline(renderer, system.scene, rig.camera, config.render);
 pipeline.bloomEnabled = PROFILES[state.quality].bloom;
@@ -236,6 +240,43 @@ if (venusVersion === 'v2' || venusVersion === 'v3') {
     venusFocus?.dispose();
     venusAtmosphere?.dispose();
   });
+}
+let saturnEffect: Awaited<ReturnType<typeof import('./saturn').installSaturn>> | undefined;
+
+if (cinematicSaturn) {
+  const saturn = system.nodes.find(node => node.body.id === 'saturn');
+  const limit = renderer.capabilities.maxTextureSize;
+  let disposed = false;
+  if (saturn) void import('./saturn').then(module =>
+    module.installSaturn(saturn, mobileDevice || limit < 4096, state.qualitySetting === 'low' || limit < 2048)
+  ).then(effect => {
+    if (disposed) effect.dispose();
+    else saturnEffect = effect;
+  }).catch(error => console.warn('Keeping original Saturn', error));
+  if (import.meta.hot) import.meta.hot.dispose(() => { disposed = true; saturnEffect?.dispose(); });
+}
+type IceV3 = Awaited<ReturnType<typeof import('./saturn/v3').installSaturnV3>>;
+let iceSystem: Awaited<ReturnType<typeof import('./saturn/v2').installSaturnV2>> | undefined;
+let tourSystem: IceV3 | undefined;
+if (iceSaturn) {
+  const saturn = system.nodes.find(node => node.body.id === 'saturn');
+  const max = renderer.capabilities.maxTextureSize;
+  const tier = max < 4096 || state.qualitySetting === 'low' ? 'lite'
+    : mobileDevice ? 'high' : max < 8192 || state.qualitySetting === 'high' ? 'balanced' : 'ultra';
+  let disposed = false;
+  if (saturn) void (saturnV4 ? import('./saturn/v4') : saturnV3 ? import('./saturn/v3') : import('./saturn/v2')).then(async module => {
+    const sky = venusVersion !== 'v3' && venusVersion !== 'v2';
+    if ('installSaturnV3' in module) {
+      const result = await module.installSaturnV3(saturn,tier,rig,system.scene,sky);
+      if (!disposed) tourSystem = result;
+      return result;
+    }
+    return module.installSaturnV2(saturn,tier,rig,system.scene,sky);
+  }).then(effect => {
+    if (disposed) effect.dispose();
+    else iceSystem = effect;
+  }).catch(error => console.warn('Keeping original Saturn', error));
+  if (import.meta.hot) import.meta.hot.dispose(() => { disposed = true; iceSystem?.dispose(); });
 }
 const livingSun = entryQuery.get('livingSun') === 'v6' ? attachSun(renderer, system.nodes[0], mobileDevice) : null;
 const sunPanel = livingSun && createSunPanel(rig, BODIES[0].radius, () => setFocus(0), livingSun.track);
@@ -298,12 +339,19 @@ function setFocus(index: number, instant = false) {
   if (state.selected) state.selected = BODIES[state.focus];
 }
 
+/** Fit the ring span in the available viewport without moving the planet. */
+function saturnExtent(extent: number) {
+  return extent * (rig.camera.aspect < 1 ? .59 : .45);
+}
+
 /** Fly to a close orbit view of a body; the Sun (index 0) means the overview. */
 function focusCamera(index: number, instant = false) {
   const body = BODIES[index];
   // A comet's 11 km nucleus is a speck: frame its coma instead.
   const extent = body.kind === 'comet' ? 3 : body.radius * reachFactor(body);
-  rig.focus(body.radius, extent, index === 0, instant);
+  const ringView = (cinematicSaturn || iceSaturn) && body.id === 'saturn';
+  if (ringView) rig.setViewDirection(new THREE.Vector3(-.96, .35, -.20));
+  rig.focus(body.radius, ringView ? saturnExtent(extent) : extent, index === 0, instant);
 }
 
 // -------------------------------------------------------------- intents ----
@@ -852,6 +900,9 @@ missionOverlay.onMoonPostcard = () => {
   }
 };
 const countdownGesture = new CountdownGesture();
+if (saturnV3) bus.on(intent => {
+  if (intent.type === 'rotate' || intent.type === 'zoom') tourSystem?.stop();
+});
 bus.on(createIntentHandler({ state, modes, rig, clock, overlay, gestureHud, photo, mission, build, setFocus,
   beforeMission: (intent) => {
     if (missionLocked?.(intent)) return true;
@@ -1418,6 +1469,17 @@ renderer.setAnimationLoop((now) => {
   pipeline.baseOn = showcases.drawing;
   // Pass 2 walks only the base's planet (whose surface holds the base) and the rocket with its dust.
   pipeline.baseRoots = showcases.drawing && mission.base ? [system.nodes[BODIES.findIndex((b) => b.id === mission.base!.base.body)].pivot, ...mission.baseRoots()] : [];
+  iceSystem?.update(dt, modes.mode === 'focus' && BODIES[state.focus].id === 'saturn' && !view && !previewCamera?.active,
+    modes.mode === 'solarView', cleanView.active || !!shell?.isOpen || cinematic.active,
+    governor.scale < .75 || (mobileDevice && state.status.kind === 'tracking'), state.lang);
+  if (cinematicSaturn && modes.mode === 'focus' && BODIES[state.focus].id === 'saturn' && !view && !previewCamera?.active) {
+    const body = BODIES[state.focus];
+    rig.reframe(body.radius, saturnExtent(body.radius * reachFactor(body)));
+  }
+  if (saturnEffect && !reducedMotion.matches && !document.hidden &&
+      (modes.mode === 'solarView' || (modes.mode === 'focus' && BODIES[state.focus].id === 'saturn'))) {
+    saturnEffect.advance(dt);
+  }
   if (venusAtmosphere) {
     const focus = modes.mode === 'focus' && BODIES[state.focus].id === 'venus' && !previewCamera?.active && !view;
     venusFocus?.update(dt, focus, BODIES[state.focus].radius);
@@ -1427,6 +1489,7 @@ renderer.setAnimationLoop((now) => {
   if (view !== 'chase') {
     rig.setTarget(view?.target ?? system.worldPosition(state.focus, focusPos));
     rig.update(dt);
+    tourSystem?.apply();
   } else if (!cinematic.active && !previewCamera?.active) {
     if (modes.mode === 'docking' && !cleanView.active) {
       // The landing camera still follows the same rocket and pad. Reserve the
