@@ -16,15 +16,24 @@ export function createSurface(parent, tier, activity, loader) {
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.colorSpace = THREE.NoColorSpace;
   }
+  const phase = new THREE.Vector2();
   const material = new THREE.ShaderMaterial({
-    uniforms: { activityMap: { value: activity.map }, cells: { value: cells }, atlas: { value: atlas }, time: { value: 0 }, loaded: { value: 1 } },
+    uniforms: { solarPhase: { value: phase }, activityMap: { value: activity.map }, cells: { value: cells }, atlas: { value: atlas }, time: { value: 0 }, loaded: { value: 1 } },
     defines: lite ? { LITE: 1 } : {},
     vertexShader: `
       varying vec3 local, plasma;
       varying float facing;
       uniform float time;
+      #ifdef LITE
+        varying vec2 solarUV;
+      #endif
       void main() {
         local = position;
+        #ifdef LITE
+          // Three's sphere duplicates the longitude seam. Reverse U to match
+          // atan(z,x) and reuse latitude instead of two inverse trig ops per pixel.
+          solarUV = vec2(1.-uv.x, uv.y);
+        #endif
         // Faster equator and slower high latitudes. The underlying magnetic
         // footpoints stay in their own coordinate frame. Only gas slips past.
         float lat2 = position.y*position.y;
@@ -39,6 +48,10 @@ export function createSurface(parent, tier, activity, loader) {
     fragmentShader: `
       uniform sampler2D atlas, cells, activityMap;
       uniform float time, loaded;
+      #ifdef LITE
+        uniform vec2 solarPhase;
+        varying vec2 solarUV;
+      #endif
       varying vec3 local, plasma;
       varying float facing;
 
@@ -79,15 +92,23 @@ export function createSurface(parent, tier, activity, loader) {
         w=normalize(w*w);
         // Read in local solar coordinates. Rotating the view must never slide
         // a bright flare away from the roots of its magnetic arcade.
-        float longitude=atan(n.z,n.x+1.e-7);
-        vec2 fieldUV=vec2(longitude/6.2831853,asin(clamp(n.y,-1.,1.))/3.14159265)+.5;
+        #ifdef LITE
+          vec2 fieldUV=solarUV;
+        #else
+          float longitude=atan(n.z,n.x+1.e-7);
+          vec2 fieldUV=vec2(longitude/6.2831853,asin(clamp(n.y,-1.,1.))/3.14159265)+.5;
+        #endif
         // The thermal and residual footprints persist between bright impulses.
         vec4 activity=texture2D(activityMap,fieldUV);
         float power=activity.r;
         float localHeat=activity.g, afterglow=activity.b, impulse=activity.a;
         float agitation=clamp(localHeat*.62+impulse*.48,0.,1.);
 
-        vec2 phase=vec2(sin(.73*time),cos(.61*time));
+        #ifdef LITE
+          vec2 phase=solarPhase;
+        #else
+          vec2 phase=vec2(sin(.73*time),cos(.61*time));
+        #endif
         vec3 p=gas*.49+vec3(.56,.51,.12);
         vec4 fields=w.z*convection(p.xy,phase,agitation)
                    +w.x*convection(p.yz+.46,phase.yx,agitation)
@@ -145,9 +166,25 @@ export function createSurface(parent, tier, activity, loader) {
       }
 `
   });
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(1, segments, segments/2), material);
+  // Distant discs are usually only tens of pixels across on phones.
+  const distant = lite ? new THREE.SphereGeometry(1, 40, 20) : null;
+  let detailed = lite ? null : new THREE.SphereGeometry(1, segments, segments/2);
+  const ball = new THREE.Mesh(distant ?? detailed, material);
   ball.name = 'Convective photosphere';
   parent.add(ball);
-  material.addEventListener('dispose', () => { atlas.dispose(); cells.dispose(); });
-  return t => { material.uniforms.time.value = t; };
+  material.addEventListener('dispose', () => {
+    // The host disposes the active geometry.
+    if (ball.geometry !== distant) distant?.dispose();
+    if (ball.geometry !== detailed) detailed?.dispose();
+    atlas.dispose();
+    cells.dispose();
+  });
+  return (t, lod) => {
+    material.uniforms.time.value = t;
+    if (lite) {
+      phase.set(Math.sin(.73*t), Math.cos(.61*t));
+      if (lod > 0) detailed ??= new THREE.SphereGeometry(1, segments, segments/2);
+      ball.geometry = lod === 0 ? distant : detailed;
+    }
+  };
 }

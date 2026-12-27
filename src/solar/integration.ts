@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 import type { BodyNode } from '../planets/planet';
 import type { SolarEngine } from './v6/engine.js';
-import { SolarLod } from './lod';
+import { SolarCadence, SolarLod } from './lod';
 
 export function attachSun(renderer: THREE.WebGLRenderer, node: BodyNode, mobile: boolean) {
   const lod = new SolarLod();
+  const cadence = new SolarCadence();
+  function suspend() {
+    cadence.suspend();
+    lod.suspend();
+  }
   const center = new THREE.Vector3(), radius = new THREE.Vector3(), limb = new THREE.Vector3();
   const target = new THREE.Quaternion(), parent = new THREE.Quaternion();
   const bounds = new THREE.Sphere(center), frustum = new THREE.Frustum(), matrix = new THREE.Matrix4();
@@ -12,6 +17,8 @@ export function attachSun(renderer: THREE.WebGLRenderer, node: BodyNode, mobile:
   const original = node.mesh.visible;
   function reset() {
     generation++;
+    suspend();
+    time = 0;
     node.mesh.visible = original;
     engine?.dispose();
     engine = undefined;
@@ -44,15 +51,16 @@ export function attachSun(renderer: THREE.WebGLRenderer, node: BodyNode, mobile:
       const { group } = engine;
       group.visible = false;
       node.mesh.visible = original;
-      if (!enabled || !original || !node.anchor.visible || !node.pivot.visible) return;
+      if (!enabled || !original || !node.anchor.visible || !node.pivot.visible) return suspend();
       node.mesh.getWorldPosition(center);
       const r = node.mesh.getWorldScale(radius).x;
       bounds.radius = r * 2.5;
       frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-      if (!frustum.intersectsSphere(bounds)) return;
+      if (!frustum.intersectsSphere(bounds)) return suspend();
       const size = r / (camera.position.distanceTo(center) * Math.tan(camera.fov * Math.PI / 360));
-      const level = lod.update(size, dt, mobile, tracking);
-      if (!reduced) time += Math.min(dt, .08);
+      const elapsed = mobile ? cadence.elapsed(performance.now()) : dt;
+      const level = lod.update(size, elapsed, mobile, tracking);
+      if (!reduced) time += mobile ? elapsed : Math.min(dt, .08);
       group.scale.copy(node.mesh.scale);
       group.position.copy(node.mesh.position);
       if (track) {
@@ -60,9 +68,9 @@ export function attachSun(renderer: THREE.WebGLRenderer, node: BodyNode, mobile:
         limb.set(.76, .25, .6).normalize().applyQuaternion(camera.quaternion).applyQuaternion(parent);
         target.setFromUnitVectors(engine.root, limb);
       } else target.copy(node.mesh.quaternion);
-      group.quaternion.slerp(target, reduced ? 1 : 1 - Math.exp(-dt * 5));
+      group.quaternion.slerp(target, reduced ? 1 : 1 - Math.exp(-elapsed * 5));
       try {
-        engine.update(time, level);
+        if (!mobile || cadence.due(time, level, tracking, reduced)) engine.update(time, level);
         group.userData.lod = level;
         group.visible = true;
         node.mesh.visible = false;

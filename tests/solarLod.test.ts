@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { SolarLod } from '../src/solar/lod';
+import { SolarCadence, SolarLod } from '../src/solar/lod';
 
 function sample(lod: SolarLod, fps: number, count: number, mobile = false, tracking = false) {
   let level = -1;
@@ -39,4 +39,37 @@ it('ignores tab suspensions and stale timing from a previous view', () => {
   }
   expect(lod.update(0.04, 0.15, false, false)).toBe(0);
   expect(sample(lod, 60, 120)).toBe(4);
+});
+
+it('counts presentations rather than animation callbacks and skips hidden time', () => {
+  const cadence = new SolarCadence();
+  const lod = new SolarLod();
+  let time = 0;
+  let level = 0;
+  for (let i = 0; i <= 21; i++) {
+    const elapsed = cadence.elapsed(1000 + 50 * i);
+    time += elapsed;
+    level = lod.update(0.8, elapsed, true, true);
+  }
+  expect(time).toBeCloseTo(1.05);
+  expect(level).toBe(1);
+  expect(cadence.elapsed(2150)).toBeCloseTo(0.1);
+  expect(cadence.elapsed(10000)).toBe(0);
+  cadence.suspend();
+  expect(cadence.elapsed(10100)).toBe(0);
+  expect(lod.update(0.8, 1 / 60, true, false)).toBe(4);
+});
+
+it('paces distant and tracked effects while preserving immediate detail changes', () => {
+  const cadence = new SolarCadence();
+  const ticks = (level: number, tracking: boolean) =>
+    Array.from({ length: 60 }, (_, i) => cadence.due(i / 60, level, tracking, false)).filter(Boolean).length;
+  expect(ticks(0, true)).toBe(15);
+  expect(ticks(2, true)).toBe(30);
+  expect(ticks(2, false)).toBe(60);
+  expect(cadence.due(1, 2, true, true)).toBe(true);
+  expect(cadence.due(1, 2, true, true)).toBe(false);
+  expect(cadence.due(1, 0, true, true)).toBe(true);
+  cadence.suspend();
+  expect(cadence.due(1, 0, true, true)).toBe(true);
 });

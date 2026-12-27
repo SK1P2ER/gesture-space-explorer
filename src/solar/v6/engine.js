@@ -45,26 +45,32 @@ export async function createEngine(renderer, mobile) {
     })
     const surface = createSurface(group, tier, activity, new T.TextureLoader(manager))
     await ready
-    activity.flow = createFlow(renderer, tier)
+    // Lite uses analytic advection. Defer its strand atlas and ribbon buffers
+    // until zoom makes the magnetic arches visible, then reuse across LOD changes.
+    if (tier !== 'lite') activity.flow = createFlow(renderer, tier)
     corona = createCorona(group, tier, activity)
-    const loops = createLoops(arcs, tier, activity)
+    let loops = tier === 'lite' ? null : createLoops(arcs, tier, activity)
     volume = createVolumes(gas, tier, activity)
     const spray = group.getObjectByName('Plasma ejecta')
     let last = -Infinity
     function update(t, lod) {
       if (disposed) return
-      const advect = lod >= 2 && activity.flow.enabled
+      const advect = lod >= 2 && !!activity.flow?.enabled
       arcs.visible = lod >= 1
       spray.visible = lod >= 2
       gas.visible = lod >= 3 && advect
-      if (lod > 0 || t < last || t - last >= 1 / 15) {
+      // Mobile overview cadence is already gated by the app.
+      if (mobile || lod > 0 || t < last || t - last >= 1 / 15) {
         activity.update(t)
         last = t
       }
-      surface(t)
+      surface(t, lod)
       corona(t)
       if (advect) activity.flow.update(t, activity.regions[0])
-      if (arcs.visible) loops(t, advect)
+      if (arcs.visible) {
+        loops ??= createLoops(arcs, tier, activity)
+        loops(t, advect)
+      }
       if (gas.visible) volume(t, lod)
     }
     update(0, 0)

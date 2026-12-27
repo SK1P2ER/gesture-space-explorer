@@ -121,21 +121,30 @@ export function createCorona(parent, tier, activity) {
           fiber=mix(fiber,wave.a,.23);
         #endif
         float density=(.36+1.14*plume)*(.50+1.9*fiber*fiber);
-        float spike=exp(-r*(91.-58.*fine.b));
         float mainGlow=exp(-r*(22.-12.*activity));
         float outer=exp(-r*(8.-4.*activity));
+        vec3 light=vec3(0.);
+        float edge=max(.0015,fwidth(r));
+        // Beyond this annulus even the longest jet contributes < 1/255.
+        // Keep derivative and mipmapped reads out of divergent branches.
+        #ifdef LITE
+        if (r<.31) {
+        #endif
+        float spike=exp(-r*(91.-58.*fine.b));
         // Red spicules, gold streamers, diffuse amber envelope, hot limb.
         float jets=exp(-r*(130.-85.*fine.a)/(1.+hot));
-        vec3 light=vec3(1.,.065,.012)*spike*(.22+.36*fiber);
+        light=vec3(1.,.065,.012)*spike*(.22+.36*fiber);
         light+=vec3(1.,.24,.028)*jets*fine.a*fine.a*(.62+.79*hot);
         // Chromospheric spicules extend and subside with a moving, feathered
         // front. Bound their contrast when the view minifies the angular atlas.
         float shafts=smoothstep(.46,.92,fine.a*.68+gas.b*.32);
         float surge=.5+.5*sin(t*2.14+field.g*8.+gas.r*13.);
         float rise=(.007+.045*shafts*gas.g)*(.71+hot*.73+.36*surge);
-        float edge=max(.0015,fwidth(r));
         float front=1.-smoothstep(.46*rise,1.12*rise+edge,r);
         light+=vec3(1.,.22,.019)*front*shafts*(.55+.46*hot);
+        #ifdef LITE
+        }
+        #endif
         // High-energy regions spread a soft local envelope behind the loops.
         // Compressed plasma disperses into fine streamers. No circular
         // outline or fixed screen-space radius.
@@ -217,11 +226,11 @@ export function createCorona(parent, tier, activity) {
   spray.name='Plasma ejecta';
   spray.renderOrder=2;
   const size=new THREE.Vector2();
-  spray.onBeforeRender=(renderer,scene,camera)=>{
+  spray.onBeforeRender=(renderer,_scene,camera)=>{
     resolution.value=renderer.getDrawingBufferSize(size).y*.00095*camera.projectionMatrix.elements[5];
   };
   parent.add(spray);
-  function update(t,camera){
+  function update(t){
     time.value=t;
     for(let i=0;i<sources.length;i++){
       const s=sources[i]
