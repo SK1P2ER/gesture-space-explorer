@@ -178,7 +178,11 @@ export class TrackingSession {
       const aspect = video.videoWidth / video.videoHeight || 4 / 3;
       deps.overlay.delegate = tracker.delegate;
       deps.overlay.show(aspect);
-      const stop = tracker.run(video, (frame, ms) => this.onFrame(frame, ms, aspect), (e) => {
+      const stop = tracker.run(video, (frame, ms) => {
+        const currentAspect = deps.mobileLive?.() && video.videoWidth && video.videoHeight
+          ? video.videoWidth / video.videoHeight : aspect;
+        this.onFrame(frame, ms, currentAspect);
+      }, (e) => {
         if (!this.current()) return;
         console.error('[tracker] detection keeps failing; switching to keyboard mode', e);
         this.dispose('err.tracking-stopped');

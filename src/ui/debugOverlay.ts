@@ -1,5 +1,5 @@
 import { AtlasLight } from './atlasLight';
-import { skeletonTransition, steadySkeleton } from '../tracking/steadyHand';
+import { mobileSkeletonTransition, skeletonTransition, steadySkeleton } from '../tracking/steadyHand';
 import type { Config } from '../config';
 import type { HandFrame } from '../tracking/types';
 import type { Recorder } from './recorder';
@@ -23,11 +23,14 @@ export class DebugOverlay {
   private copyButton = document.querySelector<HTMLButtonElement>('#preview .debug-copy')!;
   private ctx = this.canvas.getContext('2d')!;
 
-  private light = new AtlasLight(this.root.querySelector<HTMLVideoElement>('video')!, document.querySelector<HTMLElement>('#status')!);
+  private video = this.root.querySelector<HTMLVideoElement>('video')!;
+  private light = new AtlasLight(this.video, document.querySelector<HTMLElement>('#status')!);
   private debug = false;
   /** The camera preview is up (tracking started); without it, ?debug shows the stats alone. */
   private cameraShown = false;
   private gui: { destroy(): void } | null = null;
+  private resizedAt = -Infinity;
+  private rawFrame: HandFrame | null = null;
   private lastFrame: HandFrame | null = null;
   private sampleSkeleton: ((now: number) => HandFrame) | null = null;
   private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -48,7 +51,14 @@ export class DebugOverlay {
   constructor(
     private readonly cfg: Config,
     private readonly recorder: Recorder,
+    private readonly mobileLive: () => boolean = () => false,
   ) {
+    this.video.addEventListener('resize', () => {
+      if (!this.cameraShown || !this.mobileLive() || !this.video.videoWidth || !this.video.videoHeight) return;
+      this.resizedAt = performance.now();
+      this.root.style.setProperty('--aspect', String(this.video.videoWidth / this.video.videoHeight));
+      this.clearSkeleton();
+    });
     this.copyButton.addEventListener('click', () => {
       void this.copyReport();
       this.copyButton.blur(); // keep Space / Enter for the scene
@@ -130,10 +140,16 @@ export class DebugOverlay {
   hide() {
     this.cameraShown = false;
     this.light.reset();
+    this.resizedAt = -Infinity;
+    this.clearSkeleton();
+    this.syncVisibility();
+  }
+
+  private clearSkeleton() {
+    this.rawFrame = null;
     this.lastFrame = null;
     this.sampleSkeleton = null;
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    this.syncVisibility();
   }
 
   /** Shown with the camera, or in debug mode without it (the stats and the Copy report button only). */
@@ -147,26 +163,33 @@ export class DebugOverlay {
   onFrame(frame: HandFrame, detectMs: number) {
     if (this.cameraShown) this.light.update(frame.t, frame.hands.length > 0);
     const now = performance.now();
+    const mobile = this.cameraShown && this.mobileLive();
+    // Drop a late worker result referencing pre-rotation video dimensions.
+    if (mobile && frame.t < this.resizedAt) return;
     if (this.animateSkeleton()) {
-      const { target, sample } = skeletonTransition(frame, this.lastFrame, now);
+      const transition = mobile ? mobileSkeletonTransition : skeletonTransition;
+      const { target, sample } = transition(frame, mobile ? this.rawFrame : this.lastFrame, now);
       this.lastFrame = target;
       this.sampleSkeleton = sample;
     } else {
       this.sampleSkeleton = null;
       this.lastFrame = steadySkeleton(frame, this.lastFrame);
     }
+    this.rawFrame = mobile ? frame : null;
     this.detectMs = detectMs;
     pushTime(this.detectTimes, frame.t);
     this.draw(this.sampleSkeleton?.(now) ?? this.lastFrame);
   }
 
   private animateSkeleton() {
-    return this.cameraShown && !this.reducedMotion.matches && document.body.classList.contains('atlas-open');
+    return this.cameraShown && !this.reducedMotion.matches &&
+      (this.mobileLive() || document.body.classList.contains('atlas-open'));
   }
 
   /** Call once per rendered frame. */
   onRender(now: number) {
     pushTime(this.renderTimes, now);
+    if (this.rawFrame && now - this.rawFrame.t > 500) this.clearSkeleton();
     if (this.sampleSkeleton && this.lastFrame) {
       const frame = this.animateSkeleton() ? this.sampleSkeleton(now) : this.lastFrame;
       this.draw(frame);

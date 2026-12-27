@@ -1,11 +1,12 @@
 import type { HandLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { Config } from '../config';
 import type { HandTracker } from './handTracker';
+import { DetectorBudget } from './mobileDetectorInput';
 import type { HandFrame } from './types';
 
 export function useHandWorker(ua: string, search: string) {
   const params = new URLSearchParams(search);
-  return /Android/i.test(ua) && !params.has('handDelegate') && ['cpu', 'gpu'].includes(params.get('handWorker') ?? '')
+  return /Android/i.test(ua) && !params.has('handDelegate') && ['cpu', 'gpu', 'auto'].includes(params.get('handWorker') ?? '')
     && typeof Worker !== 'undefined' && typeof createImageBitmap === 'function' && typeof OffscreenCanvas !== 'undefined';
 }
 
@@ -15,6 +16,7 @@ export async function createWorkerTracker(
   cfg: Config['tracking'], engine: { loader: Blob; binary: Blob }, model: ArrayBuffer,
   convert: (result: HandLandmarkerResult, t: number) => HandFrame, signal?: AbortSignal,
   delegate: HandTracker['delegate'] = 'CPU',
+  observe?: (start: number, end: number) => void,
 ): Promise<HandTracker> {
   signal?.throwIfAborted();
   const worker = new Worker(new URL('./hand.worker.ts', import.meta.url), { name: 'mobile-hand' });
@@ -58,6 +60,7 @@ export async function createWorkerTracker(
       let stopped = false, busy = false, lastMedia = -1, lastTs = 0;
       let callback: number;
       let watchdog: ReturnType<typeof setTimeout>;
+      const budget = new DetectorBudget();
       const videoClock = typeof video.requestVideoFrameCallback === 'function';
       const stop = () => {
         if (stopped) return;
@@ -82,7 +85,11 @@ export async function createWorkerTracker(
         if (document.hidden) return;
         try {
           // Do not act on gestures delayed by a long stall or suspension.
-          const frame = performance.now() - data.t > 250 ? { t: data.t, hands: [] } : convert(data.result, data.t);
+          const end = performance.now();
+          observe?.(data.t, end);
+          const age = end - data.t;
+          budget.record(age);
+          const frame = age > 250 ? { t: data.t, hands: [] } : convert(data.result, data.t);
           onFrame(frame, data.ms);
         } catch (e) { fail(e); }
       };
@@ -100,7 +107,7 @@ export async function createWorkerTracker(
           lastTs = Math.max(lastTs + 1, performance.now());
           watchdog = setTimeout(() => fail(new Error('Hand worker stalled')), 3000);
           const w = video.videoWidth, h = video.videoHeight;
-          const scale = 640 / Math.max(w, h);
+          const scale = budget.edge / Math.max(w, h);
           const bitmap = await createImageBitmap(video, scale < 1 ? {
             resizeWidth: Math.max(1, Math.round(w * scale)), resizeHeight: Math.max(1, Math.round(h * scale)),
           } : undefined);

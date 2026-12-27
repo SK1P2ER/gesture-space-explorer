@@ -37,13 +37,32 @@ export class MobileGovernor {
   private nextDraw = -Infinity;
   private lastTick = -Infinity;
 
-  get scale() { return steps[this.step].scale; }
-  get targetFps() { return steps[this.step].fps; }
-  get tier() { return steps[this.step].tier; }
+  private reserve = false;
+  private releaseAt = -Infinity;
+
+  /** Keep a separate, reversible GPU budget for inference. Don't let the
+   * cheaper frames train the ordinary governor or penalize camera-off use.
+   * Leave some margin for missed presentation slots on a 60 Hz display. */
+  get handLimited() { return this.reserve; }
+  get scale() { return this.reserve ? steps[0].scale : steps[this.step].scale; }
+  get targetFps() { return this.reserve && this.step > 0 ? 36 : steps[this.step].fps; }
+  get tier() { return this.reserve ? 'economy' : steps[this.step].tier; }
+
+  reserveForHands(active: boolean, headroom: boolean, now: number) {
+    if (active && !headroom) this.releaseAt = now + 2000;
+    if (!active) this.releaseAt = -Infinity;
+    const limited = active && now < this.releaseAt;
+    if (limited === this.reserve) return false;
+    this.reserve = limited;
+    this.resetTiming();
+    return true;
+  }
   get reducedEffects() { return this.tier !== 'high'; }
 
   /** A new tier or a photo starts at the full resolution of the active quality profile. */
   reset() {
+    this.reserve = false;
+    this.releaseAt = -Infinity;
     this.step = steps.length - 1;
     this.recoveryDelay = this.settleMs = 0;
     this.sinceUpgrade = Infinity;
@@ -58,6 +77,7 @@ export class MobileGovernor {
 
   /** Return true only when the render target needs resizing. */
   frame(dtMs: number): boolean {
+    if (this.reserve) return false;
     if (!(dtMs > 0) || dtMs > STALL_MS) {
       this.resetTiming();
       return false;

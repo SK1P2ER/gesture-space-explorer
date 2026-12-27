@@ -1,3 +1,29 @@
+const INPUT_EDGES = [640, 480, 384] as const;
+
+/** Each tracker run starts at full detail. At 15 Hz the total budget is
+ * 67 ms. Leave room for the camera clock, rendering and message dispatch.
+ * Recover only after sustained headroom so a transient spike cannot cause
+ * resolution oscillation. This affects the detector, never the preview. */
+export class DetectorBudget {
+  private tier = 0;
+  private slow = 0;
+  private fast = 0;
+
+  get edge() { return INPUT_EDGES[this.tier]; }
+
+  record(ms: number) {
+    this.slow = ms > 50 ? this.slow + 1 : 0;
+    this.fast = ms >= 0 && ms <= 30 ? this.fast + 1 : 0;
+    if (this.slow >= 3) {
+      this.tier = Math.min(this.tier + 1, INPUT_EDGES.length - 1);
+      this.slow = 0;
+    } else if (this.fast >= 60) {
+      this.tier = Math.max(this.tier - 1, 0);
+      this.fast = 0;
+    }
+  }
+}
+
 /**
  * A camera can ignore the ideal 640x480 constraints. Keep the full field of
  * view, but avoid feeding a 1080p/4K surface into each synchronous detection.
@@ -7,12 +33,12 @@ export class MobileDetectorInput {
   private context?: CanvasRenderingContext2D;
   private unavailable = false;
 
-  detect<T>(video: HTMLVideoElement, run: (source: HTMLVideoElement | HTMLCanvasElement) => T): T {
+  detect<T>(video: HTMLVideoElement, run: (source: HTMLVideoElement | HTMLCanvasElement) => T, edge = 640): T {
     const { videoWidth: w, videoHeight: h } = video;
     const longest = Math.max(w, h);
-    if (this.unavailable || !w || !h || longest <= 640) return run(video);
-    const width = Math.max(1, Math.round(640 * w / longest));
-    const height = Math.max(1, Math.round(640 * h / longest));
+    if (this.unavailable || !w || !h || longest <= edge) return run(video);
+    const width = Math.max(1, Math.round(edge * w / longest));
+    const height = Math.max(1, Math.round(edge * h / longest));
     let ctx: CanvasRenderingContext2D;
     try {
       const surface = this.context ?? document.createElement('canvas').getContext('2d');

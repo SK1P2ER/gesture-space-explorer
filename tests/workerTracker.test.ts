@@ -157,3 +157,18 @@ it('drops a late hand result instead of replaying an obsolete gesture', async ()
   await Promise.resolve();
   expect(worker.postMessage).toHaveBeenCalledTimes(3);
 });
+
+it('adapts worker input to measured round trips while keeping the full portrait image', async () => {
+  const { camera } = await start();
+  camera.videoWidth = 480;
+  camera.videoHeight = 640;
+  for (let i = 0; i < 7; i++) {
+    camera.frame();
+    await vi.advanceTimersByTimeAsync(90);
+    const t = worker.postMessage.mock.calls[i+1][0].t;
+    worker.reply({t, ms: 20, result: {}});
+  }
+  expect(capture).toHaveBeenNthCalledWith(1, camera, undefined);
+  expect(capture).toHaveBeenNthCalledWith(4, camera, { resizeWidth: 360, resizeHeight: 480 });
+  expect(capture).toHaveBeenNthCalledWith(7, camera, { resizeWidth: 288, resizeHeight: 384 });
+});

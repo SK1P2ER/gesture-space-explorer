@@ -387,3 +387,28 @@ describe('mobile live detector input', () => {
     expect(detector.detectForVideo).toHaveBeenLastCalledWith(video.element, expect.any(Number));
   });
 });
+
+it.each(['Android', 'Windows'])('adapts live detector inputs only on Android (%s)', async ua => {
+  vi.stubGlobal('navigator', { userAgent: ua });
+  const task = await tracker(() => true);
+  const video = new FakeVideo();
+  const canvas = { width: 0, height: 0, getContext: () => ctx };
+  const ctx = { canvas, drawImage: vi.fn(), clearRect: vi.fn() };
+  vi.stubGlobal('document', { hidden: false, createElement: () => canvas });
+  let now = 1000;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  detector.detectForVideo.mockImplementation(() => {
+    now += 90;
+    return { landmarks: [], handedness: [] };
+  });
+  task.run(video.element, vi.fn(), vi.fn());
+  for (let i = 0; i < 7; i++) video.frame();
+  expect(detector.detectForVideo).toHaveBeenCalledTimes(7);
+  if (ua === 'Android') {
+    expect(ctx.drawImage).toHaveBeenNthCalledWith(1, video, 0, 0, 480, 360);
+    expect(ctx.drawImage).toHaveBeenLastCalledWith(video, 0, 0, 384, 288);
+    expect(ctx.clearRect).toHaveBeenLastCalledWith(0, 0, 384, 288);
+  } else {
+    expect(ctx.drawImage).not.toHaveBeenCalled();
+  }
+});

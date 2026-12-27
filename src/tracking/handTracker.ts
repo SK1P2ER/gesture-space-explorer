@@ -1,10 +1,12 @@
 import { FilesetResolver, HandLandmarker, type HandLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { Config } from '../config';
 import { loadAsset } from '../net/assetQueue';
-import { MobileDetectorInput } from './mobileDetectorInput';
+import { WorkerChoice } from './workerChoice';
+import { DetectorBudget, MobileDetectorInput } from './mobileDetectorInput';
 import { createWorkerTracker, useHandWorker } from './workerTracker';
 import type { HandFrame } from './types';
 
+const choice = new WorkerChoice();
 const BASE = import.meta.env.BASE_URL;
 const WASM_PATH = `${BASE}mediapipe/${__MEDIAPIPE_VERSION__}/wasm`;
 const MODEL_PATH = `${BASE}models/hand_landmarker.v1.task`;
@@ -87,12 +89,17 @@ export async function createHandTracker(
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   const search = typeof location !== 'undefined' ? location.search : '';
   if (mobileLive?.() && useHandWorker(ua, search)) {
-    try {
-      return await createWorkerTracker(cfg, engine, model.data, toFrame, signal,
-        new URLSearchParams(search).get('handWorker') === 'gpu' ? 'GPU' : 'CPU');
-    } catch (e) {
-      signal?.throwIfAborted();
-      console.warn('[tracker] Worker unavailable, using the normal detector', e);
+    const mode = new URLSearchParams(search).get('handWorker');
+    const selected = mode === 'auto' ? choice.choose() : mode === 'gpu' ? 'GPU' : 'CPU';
+    if (selected) {
+      try {
+        return await createWorkerTracker(cfg, engine, model.data, toFrame, signal, selected,
+          mode === 'auto' ? choice.observe(selected) : undefined);
+      } catch (e) {
+        signal?.throwIfAborted();
+        if (mode === 'auto') choice.failed(selected);
+        console.warn('[tracker] Worker unavailable, using the normal detector', e);
+      }
     }
   }
 
@@ -156,6 +163,7 @@ export async function createHandTracker(
       let videoCallback: number | null = null;
       let animationCallback: number | null = null;
       const mobileInput = mobileLive && new MobileDetectorInput();
+      const budget = mobileLive && /Android/i.test(ua) ? new DetectorBudget() : undefined;
       let lastVideoTime = -1;
       let lastTs = 0;
       let failures = 0;
@@ -183,9 +191,12 @@ export async function createHandTracker(
           try {
             const start = performance.now();
             const result = live && mobileInput
-              ? mobileInput.detect(video, input => landmarker.detectForVideo(input, ts))
+              ? mobileInput.detect(video, input => landmarker.detectForVideo(input, ts), budget?.edge)
               : landmarker.detectForVideo(video, ts);
-            onFrame(toFrame(result, ts), performance.now() - start);
+            const frame = toFrame(result, ts);
+            const elapsed = performance.now() - start;
+            if (live) budget?.record(elapsed);
+            onFrame(frame, elapsed);
             failures = 0;
           } catch (e) {
             if (failures === 0) console.error('[tracker] frame failed', e);

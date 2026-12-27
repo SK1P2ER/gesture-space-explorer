@@ -877,3 +877,17 @@ describe('camera lifecycle events for diagnostics', () => {
     expect(deps.state.status).toEqual({ kind: 'tracking', delegate: 'GPU' });
   });
 });
+
+it('updates live gesture coordinates after the camera rotates', async () => {
+  deps.mobileLive = () => true;
+  const task = detector();
+  create.mockResolvedValueOnce(task);
+  const observe = vi.spyOn(deps.gestures, 'update');
+  await start().ready;
+  task.emit();
+  expect(observe).toHaveBeenLastCalledWith(expect.objectContaining({ aspect: 4 / 3 }));
+  video.videoWidth = 480;
+  video.videoHeight = 640;
+  task.emit({ ...FRAME, t: 1100 });
+  expect(observe).toHaveBeenLastCalledWith(expect.objectContaining({ aspect: 3 / 4 }));
+});

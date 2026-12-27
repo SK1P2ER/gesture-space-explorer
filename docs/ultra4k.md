@@ -30,3 +30,11 @@ Compare on the same device with Auto quality and a stationary phone. Use a fresh
 ## Device checks pending
 
 Compare baseline, photo and live on Redmi Chrome, a high-end Android, iPhone and iPad Safari. Inspect PNG dimensions and framing, watermark, Share, rotation, renderer restoration, thermal stability over 30 minutes, context loss, camera shutdown and gesture latency. Check both ground and solar scenes during transitions and after hiding the tab. Unit mocks cannot demonstrate allocation success or real FPS.
+
+### Android Phase 2 device trials
+
+Add `&handWorker=auto` to the Auto live URL to opt in. The first start uses the GPU worker. Timing stays in memory for the current document only. For each complete block of 60 callbacks, the score is P95 of the larger of callback gap and dispatch-to-result age. A score over 80 ms tries the other worker on the next camera start. Once both scores exist the lower wins. Initialization failure falls back to the normal detector. An explicit cpu or gpu setting bypasses selection. With no handWorker parameter the ordinary detector remains the default.
+
+The live detector can step down from 640 to 480 to 384 pixels on the long side after three slow inputs per step. Recovery requires 60 fast inputs per step. The preview retains the camera aspect. During tracking pressure the scene governor temporarily reduces decoration, bloom and resolution. Skeleton prediction is display-only, limited to 100 ms and 5.5% of the normalized image, and suppressed for ambiguous motion or reduced motion. No predicted points enter gesture decisions.
+
+For comparisons use identical orientation, movement, thermal conditions and fresh sessions. Exclude startup, hidden windows and rotation from steady-state samples. Compare hand-present and absent windows separately. The performance dashboard counts actual detector callbacks separately from presentations. Do not count interpolated overlay frames as new detections.

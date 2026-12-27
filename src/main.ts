@@ -263,7 +263,7 @@ function focusCamera(index: number, instant = false) {
 // -------------------------------------------------------------- intents ----
 const bus = createIntentBus();
 const recorder = new Recorder();
-const overlay = new DebugOverlay(config, recorder);
+const overlay = new DebugOverlay(config, recorder, () => uhd.live && governor === adaptive);
 const hud = new Hud(bus.emit);
 setupInfoSheet(bus);
 const weightPanel = new WeightPanel(bus.emit);
@@ -1388,6 +1388,16 @@ renderer.setAnimationLoop((now) => {
   document.body.classList.toggle('horizon', mission.horizon !== null);
   system.updateView(rig.camera, previewCamera?.active && pickerFlow.selected() ? BODIES.findIndex((b) => b.id === baseById(pickerFlow.selected()!).body) : state.focus, { height: innerHeight, pixelRatio: fullPixelRatio() }, dt, mission.horizon ? 0 : previewCamera?.active ? previewCamera.zoomDistance : rig.zoomDistance, state.trueScale,atJapan && !previewCamera?.active);
   showcases.syncMaps(); // updateView can finish a fade and close the previously borrowed image.
+  // Reserve the GPU only in mobile Auto Live. Reduce decorative instancing
+  // without touching any models, simulation timing or the camera stream.
+  if (adaptiveOn && uhd.live) {
+    const tracking = state.status.kind === 'tracking' && !photo.pending && !moonPostcardRequest;
+    const at = performance.now();
+    if (adaptive.reserveForHands(tracking, handHeadroom.canUpscale(at), at)) {
+      system.setBeltCounts(adaptive.handLimited ? { asteroids: 500, kuiper: 120 } : PROFILES[state.quality]);
+      if (!solarUhd) resize();
+    }
+  }
   // A photo gets every pixel the tier allows; auto-quality measures afresh afterwards.
   if ((photo.pending || moonPostcardRequest) && governor.scale < 1) {
     governor.reset();

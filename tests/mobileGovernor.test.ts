@@ -94,3 +94,46 @@ describe('mobile adaptive presentation', () => {
     expect(g.shouldDraw(NaN)).toBe(false);
   });
 });
+
+describe('mobile live hand GPU reservation', () => {
+  it('temporarily lowers render cost without learning from the cheaper frames', () => {
+    const g = new MobileGovernor();
+    expect(g.reserveForHands(true, false, 0)).toBe(true);
+    expect(g.scale).toBe(0.65);
+    expect(g.targetFps).toBe(36);
+    expect(g.reducedEffects).toBe(true);
+    expect(run(g, 20, 12)).toEqual([]);
+    expect(g.reserveForHands(false, false, 12000)).toBe(true);
+    expect(g.scale).toBe(1);
+    expect(g.targetFps).toBe(60);
+    expect(g.reducedEffects).toBe(false);
+  });
+
+  it('requires sustained headroom before lifting the cap and honors reset', () => {
+    const g = new MobileGovernor();
+    expect(g.reserveForHands(true, true, 1)).toBe(false);
+    expect(g.reserveForHands(true, false, 100)).toBe(true);
+    expect(g.reserveForHands(true, true, 2000)).toBe(false);
+    expect(g.reserveForHands(true, false, 2050)).toBe(false);
+    expect(g.reserveForHands(true, true, 4049)).toBe(false);
+    expect(g.handLimited).toBe(true);
+    expect(g.reserveForHands(true, true, 4050)).toBe(true);
+    expect(g.handLimited).toBe(false);
+    g.reserveForHands(true, false, 4200);
+    g.reset();
+    expect(g.handLimited).toBe(false);
+    expect(g.scale).toBe(1);
+  });
+
+  it('never raises the lowest tier and still honors forced presentation', () => {
+    const g = new MobileGovernor();
+    run(g, 20, 20);
+    g.reserveForHands(true, false, 0);
+    expect(g.targetFps).toBe(30);
+    expect(g.shouldDraw(0)).toBe(true);
+    expect(g.shouldDraw(1)).toBe(false);
+    expect(g.shouldDraw(2, true)).toBe(true);
+    g.reserveForHands(false, false, 3);
+    expect(g.scale).toBe(0.65);
+  });
+});

@@ -60,3 +60,40 @@ export function skeletonTransition(frame: HandFrame, previous: HandFrame | null,
   };
   return { target, sample };
 }
+
+// Only the preview may anticipate motion. Translate the latest measured pose
+// as a unit, so finger curls never get predicted as a pinch or a pointing pose.
+export function mobileSkeletonTransition(frame: HandFrame, previous: HandFrame | null, received: number) {
+  const age = received - frame.t;
+  const dt = previous ? frame.t - previous.t : 0;
+  const direct = { target: steadySkeleton(frame, previous), sample: null };
+  if (previous?.hands.length !== 1 || frame.hands.length !== 1 ||
+      !(dt >= 12 && dt <= 240 && age >= 0 && age <= 250)) return direct;
+
+  const hand = frame.hands[0], old = previous.hands[0];
+  if (hand.handedness !== old.handedness || Math.min(hand.score, old.score) < 0.65) return direct;
+  let dx = 0, dy = 0;
+  for (const i of anchors) {
+    dx += (hand.landmarks[i][0] - old.landmarks[i][0]) / anchors.length;
+    dy += (hand.landmarks[i][1] - old.landmarks[i][1]) / anchors.length;
+  }
+  const distance = Math.hypot(dx, dy);
+  if (!(distance > noiseFloor * 2 && distance < 0.24)) return direct;
+
+  // The preview video and canvas share a CSS mirror. Stay in raw, normalized
+  // video space. Cap lead by time, observed displacement and frame extent.
+  const horizon = Math.min(100, age + 50, dt, dt * 0.055 / distance);
+  const translate = (ms: number): HandFrame => {
+    const landmarks = hand.landmarks.map(([x, y, z]): Point3 => [x + dx * ms / dt, y + dy * ms / dt, z]);
+    return { t: frame.t, hands: [{ ...hand, landmarks }] };
+  };
+  const target = translate(horizon);
+  // Correct most of the measured delay immediately. Blend the residual on
+  // render ticks and stop completely rather than drifting on a lost hand.
+  const lead = Math.min(age, horizon * 0.8);
+  const sample = (now: number) => {
+    const elapsed = Math.max(0, now - received);
+    return elapsed >= horizon - lead ? target : translate(lead + elapsed);
+  };
+  return { target, sample };
+}
