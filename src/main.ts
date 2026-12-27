@@ -199,7 +199,8 @@ rig.setSystemRadius(outermost.orbitRadius + outermost.radius);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 rig.reducedMotion = system.shootingStars.reducedMotion = reducedMotion.matches; // fly-ins become cuts; no shooting stars
 reducedMotion.addEventListener('change', (e) => (rig.reducedMotion = system.shootingStars.reducedMotion = e.matches));
-const saturnV3 = entryQuery.get('saturn') === 'v3';
+const saturnV4 = entryQuery.get('saturn') === 'v4';
+const saturnV3 = saturnV4 || entryQuery.get('saturn') === 'v3';
 const iceSaturn = saturnV3 || entryQuery.get('saturn') === 'v2';
 const cinematicSaturn = entryQuery.get('saturn') === 'cinematic';
 focusCamera(0, true);
@@ -263,7 +264,7 @@ if (iceSaturn) {
   const tier = max < 4096 || state.qualitySetting === 'low' ? 'lite'
     : mobileDevice ? 'high' : max < 8192 || state.qualitySetting === 'high' ? 'balanced' : 'ultra';
   let disposed = false;
-  if (saturn) void (saturnV3 ? import('./saturn/v3') : import('./saturn/v2')).then(async module => {
+  if (saturn) void (saturnV4 ? import('./saturn/v4') : saturnV3 ? import('./saturn/v3') : import('./saturn/v2')).then(async module => {
     const sky = venusVersion !== 'v3' && venusVersion !== 'v2';
     if ('installSaturnV3' in module) {
       const result = await module.installSaturnV3(saturn,tier,rig,system.scene,sky);
