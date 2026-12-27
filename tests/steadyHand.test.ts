@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { skeletonTransition, steadySkeleton } from '../src/tracking/steadyHand';
+import { settleSparsePalm, skeletonTransition, steadySkeleton } from '../src/tracking/steadyHand';
 import type { HandFrame } from '../src/tracking/types';
 import { DestinationPicker } from '../src/app/destinationPicker';
 
@@ -115,4 +115,18 @@ describe('hand preview and atlas stability', () => {
     expect(picker.focusProgress).toBe(0);
     expect(picker.cursorAt(300,1000,600)).toBeNull();
   });
+});
+
+it('damps sparse Redmi jitter but preserves a moving finger and raw gesture coordinates', () => {
+  const old = frame(0, .5), current = frame(204, .506);
+  current.hands[0].landmarks[8][0] = .62;
+  const result = settleSparsePalm(current, old);
+  expect(result.hands[0].landmarks[0][0]).toBeCloseTo(.50216);
+  expect(result.hands[0].landmarks[8][0]).toBe(.62);
+  expect(current.hands[0].landmarks[0][0]).toBe(.506);
+  for (const next of [frame(251, .506), frame(195, .59), frame(20, .506), {t:200,hands:[]}]) {
+    expect(settleSparsePalm(next, old)).toBe(next);
+  }
+  current.hands[0].handedness = 'Right';
+  expect(settleSparsePalm(current, old)).toBe(current);
 });

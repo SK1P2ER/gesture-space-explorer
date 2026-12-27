@@ -197,3 +197,23 @@ function singleTransition(
   };
   return { target, sample };
 }
+
+/** Preview only. At sparse camera cadence, damp small stationary tremors
+ * against the last displayed pose. Never feed this into motion prediction. */
+export function settleSparsePalm(target: HandFrame, displayed: HandFrame | null): HandFrame {
+  if (target.hands.length !== 1 || displayed?.hands.length !== 1) return target;
+  const dt = target.t - displayed.t;
+  const hand = target.hands[0], old = displayed.hands[0];
+  if (dt < 50 || dt > 250 || hand.handedness !== old.handedness ||
+      !(Math.min(hand.score, old.score) >= .65)) return target;
+  const motion = palmMotion(hand, old);
+  if (!(motion < directMotion)) return target;
+  const landmarks = hand.landmarks.map(([x, y, z], i): Point3 => {
+    const [ox, oy] = old.landmarks[i];
+    const delta = Math.max(motion, Math.hypot(x - ox, y - oy));
+    if (delta >= directMotion) return [x, y, z];
+    const gain = .36 + .64 * Math.max(0, delta - noiseFloor) / (directMotion - noiseFloor);
+    return [ox + (x - ox) * gain, oy + (y - oy) * gain, z];
+  });
+  return { t: target.t, hands: [{ ...hand, landmarks }] };
+}

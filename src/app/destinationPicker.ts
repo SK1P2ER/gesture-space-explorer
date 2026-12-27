@@ -94,6 +94,8 @@ export interface PickerContext {
   terminal?: 'select' | 'confirm';
   atlas?: boolean;
   mobile?: boolean;
+  /** Display clock only. Acquisition timestamps remain authoritative for input. */
+  receivedAt?: number;
   boarding?: boolean;
   /** Guided handles its own confirmation. */
   confirmByGesture: boolean;
@@ -224,6 +226,8 @@ export class DestinationPicker {
   private fired = false;
   private lastT: number | null = null;
   private mobileIntervalMs = 0;
+  private visibleUntil = -Infinity;
+  private interruptedFocus?: { id: string; ms: number; last: number; selected: string | null };
   private get pointerGraceMs() {
     return Math.max(PICKER.pointerGraceMs, Math.min(400, 1.7 * this.mobileIntervalMs));
   }
@@ -267,11 +271,11 @@ export class DestinationPicker {
   /** A completed scan pins only the HUD. Hit testing still sees deliberate movement. */
   cursorAt(now: number, width: number, height: number): Vec2 | null {
     if (width !== this.viewportWidth || height !== this.viewportHeight) return null;
-    if (this.lockedCenter && now - this.lastSeen <= this.lockGraceMs) {
+    if (this.lockedCenter && (now - this.lastSeen <= this.lockGraceMs || now <= this.visibleUntil)) {
       return { x: this.lockedCenter.x / width, y: this.lockedCenter.y / height };
     }
     const sample = this.pointerSample;
-    if (!sample || now - sample.t > this.pointerGraceMs) return null;
+    if (!sample || (now - sample.t > this.pointerGraceMs && now > this.visibleUntil)) return null;
     return { x: sample.position.x / width, y: sample.position.y / height };
   }
 
@@ -334,7 +338,7 @@ export class DestinationPicker {
     this.clearFocus();
   }
 
-  private clearFocus() { this.magnet = null; this.hover = null; this.focusMs = 0; this.lostMs = 0; this.outsideMs = 0; this.outside = false; this.fired = false; }
+  private clearFocus() { this.interruptedFocus = undefined; this.magnet = null; this.hover = null; this.focusMs = 0; this.lostMs = 0; this.outsideMs = 0; this.outside = false; this.fired = false; }
   /**
    * Another destination is selected. If the last hand seen showed 👍, that 👍 may still be up and was for the previous
    * one: it owes a release that must be seen (the hand without 👍; no hand seen is not one), then a full hold.
@@ -404,6 +408,13 @@ export class DestinationPicker {
     const out: PickerAction = {};
     const atlasSelect = ctx.atlas === true && ctx.terminal === 'select';
     const mobileAtlas = atlasSelect && ctx.mobile === true;
+    // A single missing hand may suspend unfinished dwell. Drop the actual
+    // lock and all fist credit immediately, including on the first miss.
+    const resume = this.interruptedFocus;
+    this.interruptedFocus = undefined;
+    const pause = mobileAtlas && !i.hand && previousHand && this.hover && !this.scanned &&
+      !this.outside && this.focusMs > 0 && gap > 0 && gap <= PICKER.maxGapMs
+      ? { id: this.hover, ms: this.focusMs, last: this.lastSeen, selected: ctx.selected } : undefined;
     // Judge continuity against the previous cadence so a stall cannot grant
     // itself extra time. Learn only from consecutive hand detections.
     const mobileBoarding = ctx.mobile === true && ctx.boarding === true && ctx.terminal === 'confirm';
@@ -481,6 +492,13 @@ export class DestinationPicker {
       if (!continuous || this.lostMs > PICKER.graceMs) this.clearFocus();
     }
 
+    if (pause) this.interruptedFocus = pause;
+    // Require a fresh point on the same planet. The missing interval
+    // and reacquisition earn zero credit. Never resume on a fist.
+    if (resume && mobileAtlas && px && i.hand && !closing && resume.selected === ctx.selected &&
+        this.hover === resume.id && gap > 0 && gap <= PICKER.maxGapMs &&
+        i.t - resume.last <= 2 * PICKER.maxGapMs) this.focusMs = resume.ms;
+
     this.closing = !!closing;
     this.magnet = atlasSelect && px && this.hover ? targets.find(t => t.baseId === this.hover) ?? null : null;
     if (atlasSelect && this.scanned) {
@@ -492,6 +510,14 @@ export class DestinationPicker {
         this.lockedCenter = target;
       }
     }
+
+    // A slow detector can deliver the fingertip after its capture-time
+    // HUD grace has already elapsed. Keep that new visual for one interval
+    // without extending any dwell, fist, or stale-reply safety deadline.
+    const age = (ctx.receivedAt ?? -Infinity) - i.t;
+    this.visibleUntil = mobileAtlas && i.hand && (this.lockedCenter || this.pointerSample?.t === i.t) &&
+      age >= 0 && age <= PICKER.maxGapMs
+      ? i.t + Math.min(500, age + Math.max(PICKER.maxGapMs, this.pointerGraceMs)) : -Infinity;
 
     // A 👆 selection made by this detection is a change too: the same detection's 👍 cannot confirm what it selects.
     if (out.select) { this.selectionChanged(); this.lastSelected = out.select; }

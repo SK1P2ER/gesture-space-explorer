@@ -388,3 +388,74 @@ it('releases stale gestures and immediately samples fresh video after an expired
   expect(bitmap.close).toHaveBeenCalledOnce();
   expect(worker.postMessage.mock.calls[1][0].t).toBe(270);
 });
+
+async function startLite() {
+  const pending = createWorkerTracker({ ...config.tracking, numHands: 2 }, { loader:new Blob(), binary:new Blob() },
+    new ArrayBuffer(1), (r,t) => ({t, hands: r.landmarks.map(() => ({handedness: 'Left', score: 1, landmarks: []}))}),
+    clock.signal, 'CPU', undefined, true, undefined, true, true);
+  worker.reply({ready:true});
+  const task = await pending;
+  const camera = new FakeVideo(), frame = vi.fn(), fatal = vi.fn();
+  task.run(camera.element, frame, fatal);
+  const reply = (hands = 0, ms = 20) => {
+    const result = {
+      landmarks: Array.from({length:hands}, () => Array(21).fill({ x: 0, y: 0, z: 0 })),
+      handedness: Array.from({length:hands}, () => [{categoryName:'Left', score:.9}]),
+    };
+    worker.reply({ t:worker.postMessage.mock.calls.at(-1)![0].t, ms, result });
+  };
+  return {camera, frame, fatal, task, reply};
+}
+
+it.each([0, 1])('Lite reacts to sustained pressure with %i hands and recovers with hysteresis', async count => {
+  const {camera, reply}=await startLite();
+  for (let i=0; i<31; i++) {
+    camera.frame();
+    await vi.advanceTimersByTimeAsync(i<6 ? 175 : 80);
+    expect(capture.mock.calls.at(-1)?.[1]?.resizeWidth).toBe(i < 6 || i >= 30 ? 384 : 320);
+    reply(count);
+  }
+});
+
+it('Lite expiry downshifts search without ever delivering stale hands, then probes high detail', async () => {
+  const {camera, reply, frame}=await startLite();
+  for (let i=0; i<20; i++) {
+    camera.frame();
+    await vi.advanceTimersByTimeAsync(270);
+    expect(capture.mock.calls.at(-1)?.[1]?.resizeWidth).toBe(i < 3 || i >= 18 ? 384 : 320);
+    reply(1);
+    expect(frame.mock.calls.at(-1)?.[0].hands).toEqual([]);
+  }
+});
+
+it('Lite replaces a superseded copy once and audits the actual submitted copy during eager resampling', async () => {
+  vi.stubGlobal('location', {search:'?debug=performance&handAudit=1'});
+  vi.stubGlobal('document', {hidden:false, getElementById: () => null});
+  const host = new EventTarget(), emit = vi.fn();
+  host.addEventListener('hand-audit', e => emit((e as CustomEvent).detail));
+  vi.stubGlobal('window', host);
+  const {camera, reply, frame,task} = await startLite();
+  const sized = { ...bitmap, width:384, height:288 };
+  const slow = () => new Promise<typeof bitmap>(resolve => setTimeout(() => resolve(sized), 55));
+  capture.mockImplementationOnce(slow).mockImplementationOnce(slow);
+  camera.frame();
+  for(let i=0;i<2;i++){
+    await vi.advanceTimersByTimeAsync(40);
+    camera.frame();
+    await vi.advanceTimersByTimeAsync(15);
+  }
+  expect(bitmap.close).toHaveBeenCalledOnce();
+  expect(worker.postMessage).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(20);
+  camera.frame();
+  await vi.advanceTimersByTimeAsync(10);
+  reply(1,20);
+  expect(emit).toHaveBeenCalledWith(expect.objectContaining({
+    prepMs:15, copyMs:55, inferenceMs:20, dispatchMs:10, edge:384, replaced:true,
+  }));
+  expect(capture.mock.invocationCallOrder[2]).toBeLessThan(frame.mock.invocationCallOrder[0]);
+  task.dispose();
+  await Promise.resolve();
+  expect(bitmap.close).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
+});

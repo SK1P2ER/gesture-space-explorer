@@ -1,6 +1,6 @@
 import { noteSkeletonDraw } from '../tracking/handAudit';
 import { AtlasLight } from './atlasLight';
-import { mobileSkeletonTransition, skeletonTransition, steadySkeleton } from '../tracking/steadyHand';
+import { settleSparsePalm, mobileSkeletonTransition, skeletonTransition, steadySkeleton } from '../tracking/steadyHand';
 import type { Config } from '../config';
 import type { HandFrame } from '../tracking/types';
 import type { Recorder } from './recorder';
@@ -33,6 +33,7 @@ export class DebugOverlay {
   private resizedAt = -Infinity;
   private olderFrame: HandFrame | null = null;
   private rawFrame: HandFrame | null = null;
+  private paintedAt = -Infinity;
   private lastFrame: HandFrame | null = null;
   private sampleSkeleton: ((now: number) => HandFrame) | null = null;
   private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -166,6 +167,7 @@ export class DebugOverlay {
 
   private clearSkeleton() {
     this.stopPainting();
+    this.paintedAt = -Infinity;
     this.olderFrame = null;
     this.rawFrame = null;
     this.lastFrame = null;
@@ -188,11 +190,32 @@ export class DebugOverlay {
     // Drop a late worker result referencing pre-rotation video dimensions.
     if (mobile && frame.t < this.resizedAt) return;
     this.stopPainting();
+    this.detectMs = detectMs;
+    pushTime(this.detectTimes, frame.t);
+    // A single missed reply may keep only the last visible pixels. Do not
+    // retain a gesture, extend a loss, or extrapolate across reacquisition.
+    const prior = this.rawFrame;
+    if (mobile && this.redmi && !document.hidden && !this.reducedMotion.matches &&
+        !frame.hands.length && detectMs > 0 && prior?.hands.length &&
+        prior.t === this.paintedAt && prior.t < frame.t && frame.t <= now &&
+        prior.hands.every(h => h.score >= .65)) {
+      const grace = Math.min(115, prior.t + 350 - now);
+      if (grace > 0) {
+        this.rawFrame = null;
+        this.olderFrame = null;
+        this.lastFrame = null;
+        this.sampleSkeleton = null;
+        this.paintedAt = -Infinity;
+        this.expiry = window.setTimeout(() => this.clearSkeleton(), grace);
+        noteSkeletonDraw(frame.t, prior.hands.length, prior.t);
+        return;
+      }
+    }
     if (this.animateSkeleton()) {
       const { target, sample } = mobile
         ? mobileSkeletonTransition(frame, this.rawFrame, now, this.olderFrame)
         : skeletonTransition(frame, this.lastFrame, now);
-      this.lastFrame = target;
+      this.lastFrame = mobile && this.redmi && !sample ? settleSparsePalm(target, this.lastFrame) : target;
       this.sampleSkeleton = sample;
     } else {
       this.sampleSkeleton = null;
@@ -200,8 +223,6 @@ export class DebugOverlay {
     }
     this.olderFrame = mobile && !this.reducedMotion.matches && frame.hands.length > 0 ? this.rawFrame : null;
     this.rawFrame = mobile ? frame : null;
-    this.detectMs = detectMs;
-    pushTime(this.detectTimes, frame.t);
     // First stroke stays on the detection tick. Never wait for a 3D presentation.
     this.draw(this.sampleSkeleton?.(now) ?? this.lastFrame);
     if (this.redmi && mobile && frame.hands.length) {
@@ -278,6 +299,7 @@ export class DebugOverlay {
       }
       ctx.fill();
     }
+    this.paintedAt = frame.t;
     noteSkeletonDraw(frame.t, frame.hands.length);
   }
 }

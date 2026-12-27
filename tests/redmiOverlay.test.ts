@@ -86,3 +86,70 @@ it('keeps reduced motion direct and leaves non-Redmi interpolation on render', (
   legacy.overlay.onRender(performance.now() + 20);
   expect(legacy.ctx.stroke).toHaveBeenCalledTimes(3);
 });
+
+it('bridges one missing Redmi detection with stationary pixels and no false hand', () => {
+  const { overlay, ctx, step, queue } = fixture();
+  step(80);
+  const before = ctx.clearRect.mock.calls.length;
+  const strokes = ctx.stroke.mock.calls.length;
+  const empty = { t: performance.now(), hands: [] };
+  overlay.onFrame(empty, 42);
+  expect(queue.size).toBe(0);
+  step(100);
+  expect(ctx.clearRect).toHaveBeenCalledTimes(before);
+  expect(ctx.stroke).toHaveBeenCalledTimes(strokes);
+  expect(empty.hands).toEqual([]);
+  step(16);
+  expect(ctx.clearRect).toHaveBeenCalledTimes(before + 1);
+});
+
+it('never extends a retained pose on a second miss or a stale capture', () => {
+  const { overlay, ctx, step } = fixture();
+  step(60);
+  ctx.clearRect.mockClear();
+  overlay.onFrame({ t: performance.now(), hands: [] }, 40);
+  step(20);
+  overlay.onFrame({ t: performance.now(), hands: [] }, 15);
+  expect(ctx.clearRect).toHaveBeenCalledTimes(1);
+  overlay.onFrame(hand(performance.now(), .45), 15);
+  step(320);
+  overlay.onFrame({ t: performance.now(), hands: [] }, 20);
+  ctx.clearRect.mockClear();
+  step(31);
+  expect(ctx.clearRect).toHaveBeenCalledTimes(1);
+});
+
+it('reacquires directly without blending through a gap or clearing the new pose early', () => {
+  const { overlay, ctx, step, queue } = fixture();
+  step(80);
+  overlay.onFrame({ t: performance.now(), hands: [] }, 30);
+  step(70);
+  const next = hand(performance.now(), .72);
+  overlay.onFrame(next, 30);
+  expect(queue.size).toBe(0);
+  expect(ctx.arc.mock.calls.at(-1)?.[0]).toBeCloseTo(.72 * 92);
+  ctx.clearRect.mockClear();
+  step(100);
+  expect(ctx.clearRect).not.toHaveBeenCalled();
+});
+
+it.each(['hide', 'resize'])('clears held pixels immediately on %s', reason => {
+  const { overlay, resize, ctx, step } = fixture();
+  step(60);
+  ctx.clearRect.mockClear();
+  overlay.onFrame({ t: performance.now(), hands: [] }, 30);
+  expect(ctx.clearRect).not.toHaveBeenCalled();
+  if (reason === 'hide') overlay.hide();
+  else resize();
+  expect(ctx.clearRect).toHaveBeenCalledTimes(1);
+  step(500);
+  expect(ctx.clearRect).toHaveBeenCalledTimes(1);
+});
+
+it.each(['reduced', 'non-Redmi', 'invalid'])('does not bridge %s', reason => {
+  const { overlay, ctx, step } = fixture(reason !== 'non-Redmi', reason === 'reduced');
+  step(80);
+  ctx.clearRect.mockClear();
+  overlay.onFrame({ t: performance.now(), hands: [] }, reason === 'invalid' ? 0 : 40);
+  expect(ctx.clearRect).toHaveBeenCalledTimes(1);
+});

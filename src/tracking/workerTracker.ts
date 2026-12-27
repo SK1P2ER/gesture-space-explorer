@@ -9,6 +9,32 @@ import { WorkerTimings } from './workerTimings';
 
 const REDMI_EDGE = 384;
 
+// Unlike the paired-hand budget, this includes discovery and rejected frames.
+// A slow scene can otherwise spend every scan at full resolution without ever
+// producing a valid pair. Keep the field of view and both detectors intact.
+class LitePressure {
+  private score = 0;
+  private fast = 0;
+  private reducedSince?: number;
+
+  record(age: number, hands: number, now: number) {
+    if (this.reducedSince === undefined) {
+      this.score = Math.max(0, this.score + (age > 250 ? 2 : age > 145 ? 1 : -1));
+      if (this.score >= 6) this.reducedSince = now;
+      return;
+    }
+    this.fast = age < 90 ? this.fast + 1 : 0;
+    // Retry high detail during a prolonged search even under sustained
+    // pressure. A fresh streak is required to downshift after each recovery.
+    if (this.fast >= 24 || (!hands && now - this.reducedSince >= 4000)) {
+      this.score = this.fast = 0;
+      this.reducedSince = undefined;
+    }
+  }
+
+  get reduced() { return this.reducedSince !== undefined; }
+}
+
 export function useHandWorker(ua: string, search: string) {
   const params = new URLSearchParams(search);
   return /Android/i.test(ua) && !params.has('handDelegate') && ['cpu', 'gpu', 'auto'].includes(params.get('handWorker') ?? '')
@@ -77,7 +103,18 @@ export async function createWorkerTracker(
       let watchdog: ReturnType<typeof setTimeout>;
       const timings = WorkerTimings.forDashboard(cfg.numHands, delegate, engine.wasm);
       const audit = HandAudit.start(isLite);
+      const freshLite = redmi && isLite && delegate === 'CPU';
+      const pressure = freshLite ? new LitePressure() : undefined;
       let invalid = 0;
+      let prepMs = 0, didReplace = false;
+      // Stage durations use the main clock except for the worker's own
+      // detection duration. The residual includes both message hops and
+      // main-thread contention. No attempt to infer sensor exposure time.
+      function costs(end: number, ms?: number) {
+        const inferenceMs = ms !== undefined && Number.isFinite(ms) && ms >= 0 ? ms : null;
+        const dispatchMs = inferenceMs === null ? null : Math.max(0, end - postedAt - inferenceMs);
+        return { prepMs, copyMs, inferenceMs, dispatchMs, edge: bitmapEdge, replaced: didReplace };
+      }
       let copyMs = 0, postedAt = 0, bitmapEdge = 0;
       const budget = redmi ? undefined : new DetectorBudget();
       const twoHandBudget = redmi && adaptTwoHands && cfg.numHands === 2 ? new TwoHandBudget(isLite) : undefined;
@@ -116,7 +153,8 @@ export async function createWorkerTracker(
             if (!validLiteResult(data.result, cfg.numHands)) {
               if (++invalid >= 3) return fail(new Error('Malformed Lite tracking results'));
               const lost = { t: data.t, hands: [] };
-              audit?.begin(lost, Array.isArray(data.result?.landmarks) ? data.result.landmarks.length : null, performance.now(), 'malformed');
+              const now = performance.now();
+              audit?.begin(lost, Array.isArray(data.result?.landmarks) ? data.result.landmarks.length : null, now, 'malformed', costs(now, data.ms));
               onFrame(lost, 0);
               audit?.finish();
               return;
@@ -129,19 +167,22 @@ export async function createWorkerTracker(
           budget?.record(age);
           const frame = age > 250 ? { t: data.t, hands: [] } : convert(data.result, data.t);
           twoHandBudget?.record(age, frame.hands.length, end, delegate === 'CPU' ? data.ms : 0);
+          pressure?.record(age, frame.hands.length, end);
           observe?.(data.t, end, frame.hands.length > 0);
           // Do not delay a second-hand scan after a quick solo reply.
           cadence?.record(frame, !!twoHandBudget && delegate === 'CPU' && data.detectorHands === 1);
-          // Start the next asynchronous copy before pair consumers update
-          // the HUD. If onFrame stops tracking, submit closes that bitmap.
-          const pair = redmi && frame.hands.length === 2;
-          if (pair) sampleLatest();
+          if (stopped) return;
+          // Snapshot diagnostics before the next copy changes its timing.
+          audit?.begin(frame, data.result?.landmarks?.length ?? null, end, age > 250 ? 'expired' : 'ok', costs(end, data.ms));
+          // On Lite, also overlap the next camera copy with HUD work during
+          // pointing, fist and rediscovery. Only one detector runs at a time.
+          const eager = freshLite || (redmi && frame.hands.length === 2);
+          if (eager) sampleLatest();
           if (!stopped) {
-            audit?.begin(frame, data.result?.landmarks?.length ?? null, end, age > 250 ? 'expired' : 'ok');
             onFrame(frame, data.ms);
             audit?.finish();
           }
-          if (!pair) sampleLatest();
+          if (!eager) sampleLatest();
         } catch (e) { fail(e); }
       };
       function sampleLatest() {
@@ -171,7 +212,7 @@ export async function createWorkerTracker(
           if (cadence && !cadence.ready(now)) return;
           const w = video.videoWidth, h = video.videoHeight;
           if (!w || !h) return;
-          const limit = budget?.edge ?? twoHandBudget?.edge ?? REDMI_EDGE;
+          const limit = pressure?.reduced ? 320 : budget?.edge ?? twoHandBudget?.edge ?? REDMI_EDGE;
           if (w !== width || h !== height || limit !== target) {
             width = w;
             height = h;
@@ -185,7 +226,11 @@ export async function createWorkerTracker(
           busy = true;
           lastTs = Math.max(lastTs + 1, now);
           watchdog = setTimeout(() => fail(new Error('Hand worker stalled')), 3000);
-          const copyStart = timings ? performance.now() : 0;
+          const copyStart = timings || audit ? performance.now() : 0;
+          if (audit) {
+            prepMs = Math.max(0, copyStart - latestAt);
+            didReplace = replaced;
+          }
           const bitmap = await createImageBitmap(video, resize);
           if (stopped || document.hidden) {
             bitmap.close();
@@ -194,6 +239,10 @@ export async function createWorkerTracker(
             return;
           }
           const copiedAt = performance.now();
+          if (timings || audit) {
+            copyMs = copiedAt - copyStart;
+            bitmapEdge = Math.max(bitmap.width, bitmap.height);
+          }
           if (redmi && copiedAt - lastTs > 250) {
             // Delivery already missed the gesture deadline. Discard locally
             // and release any held gesture without paying for stale inference.
@@ -202,8 +251,9 @@ export async function createWorkerTracker(
             busy = false;
             const lost = { t: lastTs, hands: [] };
             twoHandBudget?.record(copiedAt - lastTs, 0, copiedAt);
+            pressure?.record(copiedAt - lastTs, 0, copiedAt);
             cadence?.record(lost);
-            audit?.begin(lost, null, null, 'copy-timeout');
+            audit?.begin(lost, null, null, 'copy-timeout', costs(copiedAt));
             onFrame(lost, 0);
             audit?.finish();
             sampleLatest();
@@ -212,7 +262,9 @@ export async function createWorkerTracker(
           // A long asynchronous copy can consume most of the latency
           // budget. Replace it once if a fresh frame arrived meanwhile.
           // Never retry in a loop when the camera outruns bitmap creation.
-          if (redmi && cfg.numHands === 2 && !replaced && copiedAt - lastTs > 100
+          // A superseded Lite copy older than a 24 Hz video interval
+          // leaves little headroom for detection during a slow render.
+          if (redmi && (freshLite || cfg.numHands === 2) && !replaced && copiedAt - lastTs > (freshLite ? 42 : 100)
             && latestMedia !== media && copiedAt - latestAt <= 50 && video.readyState >= 2
             && video.videoWidth && video.videoHeight) {
             bitmap.close();
@@ -221,11 +273,7 @@ export async function createWorkerTracker(
             void submit(latestMedia, true);
             return;
           }
-          if (timings) {
-            copyMs = copiedAt - copyStart;
-            bitmapEdge = Math.max(bitmap.width, bitmap.height);
-            postedAt = copiedAt;
-          }
+          if (timings || audit) postedAt = copiedAt;
           try { worker.postMessage({ bitmap, t: lastTs }, [bitmap]); }
           catch (e) { bitmap.close(); throw e; }
         } catch (e) { fail(e); }

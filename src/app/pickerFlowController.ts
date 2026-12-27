@@ -750,6 +750,7 @@ export class PickerFlowController {
       selected: picker.view.atlas?.preview ?? this.selected(),
       boarding: picker.view.usesAtlas && !this.h.planetarium && !this.guidedStep() && this._flow?.screen === 'confirm',
       mobile: this.h.mobileDevice === true,
+      receivedAt: this.h.mobileDevice ? performance.now() : undefined,
       atlas: picker.view.atlas?.root.hidden === false,
       terminal: this.guidedStep() || this.h.planetarium ? undefined : this._flow?.screen === 'confirm' ? 'confirm' : 'select',
       confirmByGesture:

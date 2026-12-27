@@ -44,3 +44,58 @@ describe('mobile atlas at Redmi detector cadence', () => {
     expect(picker.scanned).toBe(false);
   });
 });
+
+describe('late mobile preview and isolated detector misses', () => {
+  const missing = (t: number): PickerInput => ({ t, hand: false, pose: null, pointer: null, thumbsUp: false });
+
+  it('keeps the actual reply visible between camera results without buying lock time', () => {
+    const picker = new DestinationPicker();
+    const feed = (t: number, pose: 'point' | 'fist' = 'point') =>
+      picker.observe(sample(t, pose), targets, view, { ...ctx, receivedAt: t + 240 });
+    for (const t of [0, 155, 360, 605]) {
+      expect(feed(t)).toEqual({});
+      expect(picker.cursorAt(t + 484, 392, 784)?.x).toBe(.5);
+      expect(picker.scanned).toBe(t === 605);
+    }
+    for (const t of [820, 1060]) {
+      expect(feed(t, 'fist')).toEqual({});
+      expect(picker.displayCursor(t + 478, 392, 784, false)).toMatchObject({ state: 'fist', pointer: { x: .5 } });
+      expect(picker.cursorAt(t + 501, 392, 784)).toBeNull();
+    }
+    expect(feed(1300, 'fist')).toEqual({ confirm: true });
+  });
+
+  it('pauses only partial dwell across one miss, then needs a fresh point and more dwell', () => {
+    const picker = new DestinationPicker();
+    for (const t of [0, 180, 395]) picker.observe(sample(t), targets, view, ctx);
+    expect(picker.focusProgress).toBeCloseTo(2 / 3);
+    picker.observe(missing(640), targets, view, ctx);
+    expect(picker.cursorAt(650, 392, 784)).toBeNull();
+    expect(picker.observe(sample(885), targets, view, ctx)).toEqual({});
+    expect(picker.focusProgress).toBeCloseTo(2 / 3);
+    expect(picker.scanned).toBe(false);
+    picker.observe(sample(1080), targets, view, ctx);
+    expect(picker.scanned).toBe(true);
+  });
+
+  it.each(['miss', 'other', 'fist', 'stall', 'reset'])('does not reuse suspended dwell after %s', scenario => {
+    const picker = new DestinationPicker();
+    for (const t of [0, 180, 395]) picker.observe(sample(t), targets, view, ctx);
+    picker.observe(missing(585), targets, view, ctx);
+    if (scenario === 'reset') picker.trackingLost();
+    const next = scenario === 'miss' ? missing(760)
+      : scenario === 'other' ? { ...sample(760), pointer: { x: 330 / 392, y: .5 } }
+      : sample(scenario === 'stall' ? 1000 : 760, scenario === 'fist' ? 'fist' : 'point');
+    expect(picker.observe(next, targets, view, ctx)).toEqual({});
+    expect(picker.focusProgress).toBe(0);
+    expect(picker.scanned).toBe(false);
+  });
+
+  it('does not change desktop grace or revive expired replies', () => {
+    for (const [mobile, receivedAt] of [[false, 200], [true, 251]] as const) {
+      const picker = new DestinationPicker();
+      picker.observe(sample(0), targets, view, { ...ctx, mobile, receivedAt });
+      expect(picker.cursorAt(300, 392, 784)).toBeNull();
+    }
+  });
+});
