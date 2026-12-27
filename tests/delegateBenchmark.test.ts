@@ -117,3 +117,50 @@ it('uses real render pressure only between camera starts and still excludes fail
   subject.failed('GPU');
   expect(await subject.choose(assets)).toBe('CPU');
 });
+
+it('starts one-hand Redmi Auto on CPU without probing or presenting stale benchmark times', async () => {
+  await subject.choose({ ...assets, cfg: { ...assets.cfg, numHands: 2 } }, undefined, true);
+  expect(dataset).toMatchObject({ benchmarkPolicy: 'probe', benchmarkCpuMs: '42.00', benchmarkGpuMs: '47.00' });
+  expect(workers).toHaveLength(2);
+
+  expect(await subject.choose(assets, undefined, true)).toBe('CPU');
+  expect(dataset).toMatchObject({
+    benchmarkPolicy: 'cpu-first', benchmarkWinner: 'CPU',
+    benchmarkCpuMs: '', benchmarkGpuMs: '', benchmarkCached: 'false',
+  });
+  expect(workers).toHaveLength(2);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('retains CPU after healthy hands, trials GPU under pressure and keeps that decision page-local', async () => {
+  const start = () => subject.choose(assets, undefined, true);
+  const sample = (delegate: 'CPU' | 'GPU', frames: number) => {
+    const observe = subject.live.observe(1, delegate);
+    for (let i = 1; i <= 24; i++) {
+      for (let j = 0; j < frames; j++) recordHandPresentation();
+      observe(i * 100, i * 100 + 80, true);
+    }
+  };
+  expect(await start()).toBe('CPU');
+  sample('CPU', 4);
+  expect(await start()).toBe('CPU');
+  sample('CPU', 1);
+  expect(dataset.benchmarkWinner).toBe('CPU');
+  expect(await start()).toBe('GPU');
+  sample('GPU', 4);
+  expect(await start()).toBe('GPU');
+  expect(await new DelegateBenchmark().choose(assets, undefined, true)).toBe('CPU');
+  expect(workers).toHaveLength(0);
+});
+
+it('respects cancellation and failure exclusions without live or synthetic probes in CPU-first mode', async () => {
+  const abort = new AbortController();
+  abort.abort();
+  await expect(subject.choose(assets, abort.signal, true)).rejects.toMatchObject({ name: 'AbortError' });
+  subject.failed('CPU');
+  expect(await subject.choose(assets, undefined, true)).toBe('GPU');
+  subject.failed('GPU');
+  expect(await subject.choose(assets, undefined, true)).toBeNull();
+  expect(dataset.benchmarkWinner).toBe('main');
+  expect(workers).toHaveLength(0);
+});

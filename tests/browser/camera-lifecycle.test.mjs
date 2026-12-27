@@ -405,10 +405,15 @@ if (process.env.CAMERA_LIFECYCLE_GPU === '1') {
     b => checkIdleWorkerStop(b, 'gpu'));
 }
 
-lifecycle('Android adaptive worker releases benchmark workers and reuses complete scores on restart', {}, async b => {
+lifecycle('Android adaptive worker starts one-hand Redmi on CPU without probes, including restart', {},
+  b => checkAdaptiveWorker(b, 1));
+lifecycle('Android adaptive worker releases benchmark workers and reuses complete scores on restart', {},
+  b => checkAdaptiveWorker(b, 2));
+
+async function checkAdaptiveWorker(b, hands) {
   const phone = { width: 392, height: 728, quality: 'auto',
     userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/132.0.0.0 Mobile Safari/537.36' };
-  const app = await openApp(b, '/?lang=en&ultra4k=live&handWorker=auto&handProfile=redmi&handCount=1&debug=performance', { phone });
+  const app = await openApp(b, `/?lang=en&ultra4k=live&handWorker=auto&handProfile=redmi&handCount=${hands}&debug=performance`, { phone });
   const snapshot = () => app.evaluate(() => {
     const { detectors, probes, startedProbes, peakWorkers, calls } = window.__camera;
     const data = document.querySelector('#performance-dashboard').dataset;
@@ -417,18 +422,26 @@ lifecycle('Android adaptive worker releases benchmark workers and reuses complet
   const active = async () => {
     await app.tracking();
     await app.until(() => Number(document.querySelector('#performance-dashboard')?.dataset.workerSamples) >= 3,
-      null, 'live worker after benchmark');
+      null, 'live adaptive worker');
     const result = await snapshot();
     assert.equal(result.probes, 0);
     assert.equal(result.detectors, 1);
     assert.equal(result.peakWorkers, 1);
-    assert.equal(result.workerHands, '1');
+    assert.equal(result.workerHands, String(hands));
+    assert.equal(result.benchmarkPolicy, hands === 1 ? 'cpu-first' : 'probe');
+    if (hands === 1) {
+      assert.equal(result.startedProbes, 0);
+      assert.equal(result.benchmarkCached, 'false');
+      assert.equal(result.benchmarkCpuMs, '');
+      assert.equal(result.benchmarkGpuMs, '');
+    }
     assert.ok((await app.state()).statusText.includes('(' + result.benchmarkWinner + ')'));
     return result;
   };
   const first = await active();
   assert.equal(first.calls, 1);
-  assert.equal(first.startedProbes, 2);
+  if (hands === 1) assert.equal(first.benchmarkWinner, 'CPU');
+  else assert.equal(first.startedProbes, 2);
   assert.equal(first.benchmarkCached, 'false');
   await app.hide();
   await app.show();
@@ -437,7 +450,10 @@ lifecycle('Android adaptive worker releases benchmark workers and reuses complet
   await app.click('#hand-control');
   const second = await active();
   assert.equal(second.calls, 2);
-  if (first.benchmarkCpuMs && first.benchmarkGpuMs) {
+  // Only the two-hand path should ever cache synthetic scores.
+  if (hands === 1) {
+    assert.equal(second.benchmarkWinner, 'CPU', 'no real hand pressure on the synthetic camera');
+  } else if (first.benchmarkCpuMs && first.benchmarkGpuMs) {
     assert.equal(second.benchmarkCached, 'true');
     assert.equal(second.startedProbes, 2);
     assert.equal(second.benchmarkWinner, first.benchmarkWinner);
@@ -446,7 +462,7 @@ lifecycle('Android adaptive worker releases benchmark workers and reuses complet
   }
   await app.hide();
   off(await app.state(), 'adaptive worker stopped');
-});
+}
 
 lifecycle('Android live worker submits frames and releases the camera when hidden', {}, async b => {
   const { app, workers } = await openAndroidWorker(b);

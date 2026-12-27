@@ -64,12 +64,16 @@ export class DelegateBenchmark {
 
   failed(delegate: Delegate) { this.failedLive.add(delegate); }
 
-  async choose(assets: Assets, signal?: AbortSignal): Promise<Delegate | null> {
+  async choose(assets: Assets, signal?: AbortSignal, cpuFirst = false): Promise<Delegate | null> {
     signal?.throwIfAborted();
     const count = assets.cfg.numHands;
-    const cached = this.scores.get(count);
+    // The explicit Redmi single-hand profile met its scene budget on CPU
+    // even when blank-frame probes favored GPU. Skip both synthetic workers
+    // here and let real hand pressure inform the next deliberate restart.
+    const direct = cpuFirst && count === 1;
+    const cached = direct ? undefined : this.scores.get(count);
     const scores: Scores = cached ?? { CPU: null, GPU: null };
-    if (!cached && !this.failedLive.size) {
+    if (!direct && !cached && !this.failedLive.size) {
       for (const delegate of ['CPU', 'GPU'] as const) {
         try { scores[delegate] = await measure(delegate, assets, signal); }
         catch { /* One trial may time out or be unsupported. */ }
@@ -80,13 +84,14 @@ export class DelegateBenchmark {
     // Only live startup failures exclude a delegate for the rest of the
     // page. An incomplete trial is never cached. If neither completes,
     // retain the original GPU-first fallback.
-    let winner: Delegate | null = scores.CPU !== null && (scores.GPU === null || scores.CPU <= scores.GPU) ? 'CPU' : 'GPU';
-    if (scores.CPU !== null && scores.GPU !== null) winner = this.live.choose(count, winner);
+    let winner: Delegate | null = direct || (scores.CPU !== null && (scores.GPU === null || scores.CPU <= scores.GPU)) ? 'CPU' : 'GPU';
+    if (direct || (scores.CPU !== null && scores.GPU !== null)) winner = this.live.choose(count, winner);
     if (this.failedLive.has(winner)) winner = winner === 'GPU' ? 'CPU' : 'GPU';
     if (this.failedLive.has(winner)) winner = null;
     if (typeof document !== 'undefined') {
       const panel = document.getElementById('performance-dashboard');
       if (panel) Object.assign(panel.dataset, {
+        benchmarkPolicy: direct ? 'cpu-first' : 'probe',
         benchmarkCpuMs: scores.CPU?.toFixed(2) ?? '',
         benchmarkGpuMs: scores.GPU?.toFixed(2) ?? '',
         benchmarkWinner: winner ?? 'main',

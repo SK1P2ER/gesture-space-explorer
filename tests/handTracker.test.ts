@@ -412,3 +412,36 @@ it.each(['Android', 'Windows'])('adapts live detector inputs only on Android (%s
     expect(ctx.drawImage).not.toHaveBeenCalled();
   }
 });
+
+describe('Redmi one-hand startup policy', () => {
+  it.each([
+    ['auto', 'redmi', 'CPU', 1],
+    ['gpu', 'redmi', 'GPU', 1],
+    ['cpu', 'redmi', 'CPU', 1],
+    ['auto', 'other', 'GPU', config.tracking.numHands],
+  ] as const)('selects %s on %s without synthetic worker creation', async (mode, profile, expected, count) => {
+    const posted = vi.fn();
+    vi.stubGlobal('navigator', { userAgent: 'Android Chrome' });
+    vi.stubGlobal('location', { search: `?ultra4k=live&handCount=1&handProfile=${profile}&handWorker=${mode}` });
+    vi.stubGlobal('document', { hidden: false, getElementById: () => null });
+    vi.stubGlobal('createImageBitmap', vi.fn());
+    const canvas = vi.fn();
+    vi.stubGlobal('OffscreenCanvas', canvas);
+    vi.stubGlobal('Worker', class {
+      onmessage?: (event: { data: { ready: boolean } }) => void;
+      postMessage(message: unknown) {
+        posted(message);
+        this.onmessage?.({ data: { ready: true } });
+      }
+      terminate() {}
+    });
+
+    const task = await tracker(() => true);
+    expect(task.delegate).toBe(expected);
+    expect(canvas).not.toHaveBeenCalled();
+    expect(posted).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      delegate: expected, cfg: expect.objectContaining({ numHands: count }),
+    }));
+    expect(create).not.toHaveBeenCalled();
+  });
+});

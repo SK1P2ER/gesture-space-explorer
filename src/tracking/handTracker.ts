@@ -100,7 +100,7 @@ export async function createHandTracker(
     // watchdog, allowing time for cleanup and fallback on a slow startup.
     const workerDeadline = adaptive ? performance.now() + 17_000 : undefined;
     const selected = adaptive
-      ? await benchmark.choose({ cfg: workerConfig, ...engine, model: model.data }, signal)
+      ? await benchmark.choose({ cfg: workerConfig, ...engine, model: model.data }, signal, single)
       : mode === 'auto' ? choice.choose() : mode === 'gpu' ? 'GPU' : 'CPU';
     if (selected) {
       try {
