@@ -199,6 +199,7 @@ rig.setSystemRadius(outermost.orbitRadius + outermost.radius);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 rig.reducedMotion = system.shootingStars.reducedMotion = reducedMotion.matches; // fly-ins become cuts; no shooting stars
 reducedMotion.addEventListener('change', (e) => (rig.reducedMotion = system.shootingStars.reducedMotion = e.matches));
+const iceSaturn = entryQuery.get('saturn') === 'v2';
 const cinematicSaturn = entryQuery.get('saturn') === 'cinematic';
 focusCamera(0, true);
 const pipeline = new ScenePipeline(renderer, system.scene, rig.camera, config.render);
@@ -251,6 +252,21 @@ if (cinematicSaturn) {
     else saturnEffect = effect;
   }).catch(error => console.warn('Keeping original Saturn', error));
   if (import.meta.hot) import.meta.hot.dispose(() => { disposed = true; saturnEffect?.dispose(); });
+}
+let iceSystem: Awaited<ReturnType<typeof import('./saturn/v2').installSaturnV2>> | undefined;
+if (iceSaturn) {
+  const saturn = system.nodes.find(node => node.body.id === 'saturn');
+  const max = renderer.capabilities.maxTextureSize;
+  const tier = max < 4096 || state.qualitySetting === 'low' ? 'lite'
+    : mobileDevice ? 'high' : max < 8192 || state.qualitySetting === 'high' ? 'balanced' : 'ultra';
+  let disposed = false;
+  if (saturn) void import('./saturn/v2').then(module =>
+    module.installSaturnV2(saturn, tier, rig, system.scene, venusVersion !== 'v3' && venusVersion !== 'v2')
+  ).then(effect => {
+    if (disposed) effect.dispose();
+    else iceSystem = effect;
+  }).catch(error => console.warn('Keeping original Saturn', error));
+  if (import.meta.hot) import.meta.hot.dispose(() => { disposed = true; iceSystem?.dispose(); });
 }
 const livingSun = entryQuery.get('livingSun') === 'v6' ? attachSun(renderer, system.nodes[0], mobileDevice) : null;
 const sunPanel = livingSun && createSunPanel(rig, BODIES[0].radius, () => setFocus(0), livingSun.track);
@@ -323,7 +339,7 @@ function focusCamera(index: number, instant = false) {
   const body = BODIES[index];
   // A comet's 11 km nucleus is a speck: frame its coma instead.
   const extent = body.kind === 'comet' ? 3 : body.radius * reachFactor(body);
-  const ringView = cinematicSaturn && body.id === 'saturn';
+  const ringView = (cinematicSaturn || iceSaturn) && body.id === 'saturn';
   if (ringView) rig.setViewDirection(new THREE.Vector3(-.96, .35, -.20));
   rig.focus(body.radius, ringView ? saturnExtent(extent) : extent, index === 0, instant);
 }
@@ -1440,6 +1456,9 @@ renderer.setAnimationLoop((now) => {
   pipeline.baseOn = showcases.drawing;
   // Pass 2 walks only the base's planet (whose surface holds the base) and the rocket with its dust.
   pipeline.baseRoots = showcases.drawing && mission.base ? [system.nodes[BODIES.findIndex((b) => b.id === mission.base!.base.body)].pivot, ...mission.baseRoots()] : [];
+  iceSystem?.update(dt, modes.mode === 'focus' && BODIES[state.focus].id === 'saturn' && !view && !previewCamera?.active,
+    modes.mode === 'solarView', cleanView.active || !!shell?.isOpen || cinematic.active,
+    governor.scale < .75 || (mobileDevice && state.status.kind === 'tracking'), state.lang);
   if (cinematicSaturn && modes.mode === 'focus' && BODIES[state.focus].id === 'saturn' && !view && !previewCamera?.active) {
     const body = BODIES[state.focus];
     rig.reframe(body.radius, saturnExtent(body.radius * reachFactor(body)));
