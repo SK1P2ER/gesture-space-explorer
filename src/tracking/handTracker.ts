@@ -4,6 +4,7 @@ import { loadAsset } from '../net/assetQueue';
 import { loadLiteModel, wantsLiteModel } from './liteModel';
 import { withFullRecovery } from './liteRecovery';
 import { handProfile } from './handProfile';
+import { solarSearch } from './solarPolicy';
 import { DelegateBenchmark } from './delegateBenchmark';
 import { WorkerChoice } from './workerChoice';
 import { DetectorBudget, MobileDetectorInput } from './mobileDetectorInput';
@@ -88,7 +89,7 @@ export async function createHandTracker(
   signal?.throwIfAborted();
   const shares = [0, 0], report = (which: number) => (fraction: number) => { shares[which] = fraction; onProgress((shares[0] + shares[1]) / 2); };
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  const search = typeof location !== 'undefined' ? location.search : '';
+  const search = solarSearch(ua, typeof location !== 'undefined' ? location.search : '');
   const modes = new URLSearchParams(search).getAll('handWorker');
   const mode = modes[0];
   const { single, redmi } = handProfile(ua, search);

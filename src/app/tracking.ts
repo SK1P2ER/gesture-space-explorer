@@ -178,7 +178,7 @@ export class TrackingSession {
     });
 
     try {
-      const camera = await startCamera(video, config.camera, () => this.dispose('err.disconnected'), controller.signal, this.id);
+      const camera = await startCamera(video, config.camera, () => this.dispose('err.disconnected'), controller.signal, this.id, deps.mobileLive?.());
       if (!this.current()) {
         camera.dispose();
         return;

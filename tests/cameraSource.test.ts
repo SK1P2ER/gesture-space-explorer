@@ -22,3 +22,10 @@ it('leaves desktop, Full and ambiguous camera profiles unchanged', () => {
     });
   }
 });
+
+it('uses the compact V6 camera only when the mobile Auto worker is eligible', () => {
+  const solar = '?livingSun=v6';
+  expect(cameraConstraints(config.camera, 'Android', solar, true)).toEqual(cameraConstraints(config.camera, 'Android', profile));
+  expect(cameraConstraints(config.camera, 'Android', solar, false)).toEqual(cameraConstraints(config.camera, 'Android', ''));
+  expect(cameraConstraints(config.camera, 'Android', solar + '&mobilePerf=off', true)).toEqual(cameraConstraints(config.camera, 'Android', ''));
+});

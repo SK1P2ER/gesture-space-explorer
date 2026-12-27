@@ -1,3 +1,5 @@
+import { attachSun } from './solar/integration';
+import { createSunPanel } from './solar/focus';
 import { GuidedMission } from './app/guidedMission';
 // Wiring and the frame loop. What the app does lives in src/app/: the mode
 // machine (modes.ts), intent handling (intentHandler.ts), photos, tracking,
@@ -25,6 +27,7 @@ import { HandHeadroom } from './performance/handHeadroom';
 import { UltraSession } from './performance/ultraSession';
 import { captureUltraPhoto } from './performance/ultraCapture';
 import { recordHandPresentation } from './tracking/liveDelegateScore';
+import { solarSearch } from './tracking/solarPolicy';
 import { handProfile } from './tracking/handProfile';
 import { MobileGovernor, useMobileGovernor } from './performance/mobileGovernor';
 import type { PresentationMonitor } from './performance/presentationMonitor';
@@ -144,12 +147,15 @@ const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
 const device = currentDevice();
 const mobileDevice = isMobile(device);
 const entryQuery = new URLSearchParams(location.search);
+// Only the hand pipeline consumes the effective profile. Never enable UHD from it.
+const trackerQuery = solarSearch(navigator.userAgent, location.search);
+const solarMobile = mobileDevice && trackerQuery !== location.search;
 const redmiLive = handProfile(navigator.userAgent, location.search).redmi;
 let freshHand = false;
 const uhd = new UltraSession(entryQuery.get('ultra4k'), mobileDevice,
   (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
 let solarUhd = false;
-const adaptive = new MobileGovernor(redmiLive && entryQuery.get('handWorker') === 'auto');
+const adaptive = new MobileGovernor(solarMobile || (redmiLive && entryQuery.get('handWorker') === 'auto'), solarMobile);
 const handHeadroom = new HandHeadroom();
 const standard = new ResolutionGovernor();
 const selectGovernor = () => useMobileGovernor(mobileDevice, state.qualitySetting, entryQuery) ? adaptive : standard;
@@ -198,6 +204,9 @@ const pipeline = new ScenePipeline(renderer, system.scene, rig.camera, config.re
 pipeline.bloomEnabled = PROFILES[state.quality].bloom;
 pipeline.setSamples(PROFILES[state.quality].msaa);
 const ultraGuard = new UltraGuard();
+const livingSun = entryQuery.get('livingSun') === 'v6' ? attachSun(renderer, system.nodes[0], mobileDevice) : null;
+const sunPanel = livingSun && createSunPanel(rig, BODIES[0].radius, () => setFocus(0), livingSun.track);
+if (import.meta.hot) import.meta.hot.dispose(() => { sunPanel?.dispose(); livingSun?.dispose(); });
 
 function resize() {
   forcePresent = true;
@@ -962,14 +971,14 @@ bus.on((intent) => {
 });
 const trackingDeps: TrackingDeps = {
   auditIntent: handAudit ? (t, gesture) => auditIntent?.(t, gesture) : undefined,
-  mobileLive: () => uhd.live && governor === adaptive,
+  mobileLive: () => (solarMobile || uhd.live) && governor === adaptive,
   state, bus, gestures, extras, overlay, recorder, gestureHud, gestureMessage: (intent) => gestureMessage(intent, state, clock),
   timing: (start, detect, processing, hands, intents) => {
     const finish = performance.now();
-    if (uhd.live && governor === adaptive) handHeadroom.sample(start, finish);
-    if (redmiLive && governor === adaptive) {
+    if ((solarMobile || uhd.live) && governor === adaptive) handHeadroom.sample(start, finish);
+    if ((solarMobile || redmiLive) && governor === adaptive) {
       const cpuPair = hands === 2 && state.status.kind === 'tracking' && state.status.delegate === 'CPU';
-      adaptive.noteInference(detect, finish - start, cpuPair);
+      adaptive.noteInference(detect, finish - start, cpuPair, state.status.kind === 'tracking' && state.status.delegate === 'CPU');
       if (hands > 0) freshHand = true;
     }
     monitor?.hand(finish, start, detect, hands);
@@ -1309,7 +1318,7 @@ renderer.setAnimationLoop((now) => {
   const measuring = !adaptiveOn || (!document.hidden && pickerFlow.picker?.view.atlas.root.hidden !== false);
   if (measuring && governor.frame(intervalMs) && !solarUhd) { monitor?.reset(); resize(); }
   // Never learn a higher detail tier from intentionally cheaper frames.
-  const learn = measuring && !(uhd.live && adaptiveOn) && (!adaptiveOn || state.quality === 'high' || adaptive.scale === 1);
+  const learn = measuring && !(adaptiveOn && (uhd.live || adaptive.handLimited)) && (!adaptiveOn || state.quality === 'high' || adaptive.scale === 1);
   const autoSwitch = learn ? autoTier?.frame(now - lastNow, lastCpuMs, governor.targetMs, canSwitchTier()) : null;
   if (autoSwitch && autoSwitch !== state.quality) setQuality(autoSwitch);
   const dt = frameSeconds(now - lastNow);
@@ -1413,17 +1422,17 @@ renderer.setAnimationLoop((now) => {
   const viewDt = atlasViewClock.advance(coveredView, dt);
   if (viewDt !== null) {
     system.updateView(rig.camera, previewCamera?.active && pickerFlow.selected() ? BODIES.findIndex((b) => b.id === baseById(pickerFlow.selected()!).body) : state.focus, { height: innerHeight, pixelRatio: fullPixelRatio() }, viewDt, mission.horizon ? 0 : previewCamera?.active ? previewCamera.zoomDistance : rig.zoomDistance, state.trueScale,atJapan && !previewCamera?.active,
-      redmiLive && adaptiveOn && uhd.live && modes.mode === 'solarView' && state.status.kind === 'tracking'
+      (solarMobile || (redmiLive && uhd.live)) && adaptiveOn && modes.mode === 'solarView' && state.status.kind === 'tracking'
         && !photo.pending && !moonPostcardRequest && !sceneCopy && !previewCamera?.active);
     showcases.syncMaps(); // updateView can finish a fade and close the previously borrowed image.
   }
-  // Reserve the GPU only in mobile Auto Live. Reduce decorative instancing
+  // Reserve GPU time in mobile Auto Live and Android Solar Auto. Reduce decorative instancing
   // without touching any models, simulation timing or the camera stream.
-  if (adaptiveOn && uhd.live) {
+  if (adaptiveOn && (solarMobile || uhd.live)) {
     const tracking = state.status.kind === 'tracking' && !photo.pending && !moonPostcardRequest;
     const at = performance.now();
-    const redmiSolar = redmiLive && modes.mode === 'solarView' && !sceneCopy;
-    if (adaptive.reserveForHands(tracking, handHeadroom.canUpscale(at), at, redmiSolar)) {
+    const redmiSolar = (solarMobile || redmiLive) && modes.mode === 'solarView' && !sceneCopy;
+    if (adaptive.reserveForHands(tracking && (uhd.live || redmiSolar), handHeadroom.canUpscale(at), at, redmiSolar)) {
       system.setBeltCounts(adaptive.handLimited ? adaptive.handBelts : PROFILES[state.quality]);
       if (!solarUhd) resize();
     }
@@ -1517,6 +1526,8 @@ renderer.setAnimationLoop((now) => {
     } else if (ground) {
       if (drawStage) localSpaceport.render({phase:modes.mode as 'baseView'|'launch'|'docking',stacked:mission.vehicleStacked,docking:mission.dock?.state??null},holdLanding?0:dt,state.quality==='low',japanNight,rig.viewInsets,reducedMotion.matches,governor.scale,present,live ? uhd : undefined);
     } else if (present) {
+      livingSun?.update(rig.camera, dt, modes.mode === 'solarView' || modes.mode === 'focus',
+        state.status.kind === 'tracking', reducedMotion.matches);
       pipeline.render();
     }
     if (redmiLive && adaptiveOn && present && state.status.kind === 'tracking') recordHandPresentation();
@@ -1740,6 +1751,8 @@ renderer.setAnimationLoop((now) => {
     weightKg: state.weightKg,
     timeMs: clock.time,
   });
+  sunPanel?.render(state.lang, state.selected?.id === 'sun' && livingSun?.energy !== undefined,
+    state.focus === 0 && modes.mode === 'solarView', livingSun?.energy);
   shell?.render();
   followAddress();
   resumeOffer?.render(state.lang);

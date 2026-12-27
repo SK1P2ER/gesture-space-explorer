@@ -1,3 +1,4 @@
+import { solarSearch } from './solarPolicy';
 import { handProfile } from './handProfile';
 import type { Config } from '../config';
 import { cameraEvents } from '../performance/cameraEvents';
@@ -6,7 +7,8 @@ export type CameraError = 'unsupported' | 'insecure' | 'denied' | 'not-found' | 
 
 /** Hint at a source near the worker input size. Keep native camera fallbacks
  * available and never change the default Full or desktop request. */
-export function cameraConstraints(cfg: Config['camera'], ua: string, search: string): MediaTrackConstraints {
+export function cameraConstraints(cfg: Config['camera'], ua: string, search: string, solarAuto = false): MediaTrackConstraints {
+  if (solarAuto) search = solarSearch(ua, search);
   const params = new URLSearchParams(search);
   const models = params.getAll('handModel');
   const compact = handProfile(ua, search).redmi && models.length === 1 && models[0].toLowerCase() === 'lite'
@@ -30,7 +32,7 @@ export interface CameraHandle {
  *   taken by another app), so the UI can fall back to keyboard mode.
  * @param sessionId the tracking session asking, for the debug diagnostics' event log only.
  */
-export async function startCamera(video: HTMLVideoElement, cfg: Config['camera'], onEnded: () => void, signal?: AbortSignal, sessionId = 0): Promise<CameraHandle> {
+export async function startCamera(video: HTMLVideoElement, cfg: Config['camera'], onEnded: () => void, signal?: AbortSignal, sessionId = 0, solarAuto = false): Promise<CameraHandle> {
   signal?.throwIfAborted();
   if (!window.isSecureContext) throw cameraError('insecure');
   if (!navigator.mediaDevices?.getUserMedia) throw cameraError('unsupported');
@@ -40,7 +42,7 @@ export async function startCamera(video: HTMLVideoElement, cfg: Config['camera']
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: cameraConstraints(cfg, navigator.userAgent, window.location?.search ?? ''),
+      video: cameraConstraints(cfg, navigator.userAgent, window.location?.search ?? '', solarAuto),
     });
   } catch (e) {
     const name = (e as DOMException).name;

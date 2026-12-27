@@ -1,0 +1,29 @@
+header.hud.solar-close .sl-guide { display: none; }
+@media (max-width: 600px) {
+  header.hud.solar-close h1 { display: none; }
+}
+#info .solar-activity {
+  display: grid;
+  gap: 5px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--sl-line);
+  font-size: .85rem;
+  color: #bed8e7;
+  font-variant-numeric: tabular-nums;
+}
+#info .solar-activity strong { color: #ffcb86; }
+#info .solar-activity meter { width: 100%; }
+#info .solar-activity div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+#info .solar-activity button.chip {
+  flex: 1 1 auto;
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#info .solar-activity button.chip:first-child,
+#info .solar-activity button.chip[aria-pressed="true"] {
+  color: var(--sl-ink);
+  background: var(--sl-cyan);
+  font-weight: 700;
+}

@@ -387,3 +387,20 @@ describe('Redmi Auto paired latency budget', () => {
     expect(g.targetFps).toBe(60);
   });
 });
+
+it('only grants extra solar CPU frames with timely results and spare display slots', () => {
+  for (const solar of [false, true]) {
+    const g = new MobileGovernor(true, solar);
+    g.reserveForHands(true, false, 0, true);
+    for (let i = 0; i < 90; i++) {
+      if (i % 5 === 0) g.noteInference(78, 83, false, true);
+      g.frame(1000 / 60);
+      g.shouldDraw(i * 1000 / 60);
+    }
+    expect(g.targetFps).toBe(solar ? 36 : 30);
+    g.noteInference(115, 130, false, true);
+    expect(g.targetFps).toBe(30);
+    g.reserveForHands(false, true, 2000, true);
+    expect(g.targetFps).toBe(60);
+  }
+});

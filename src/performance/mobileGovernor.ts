@@ -40,11 +40,12 @@ export class MobileGovernor {
   private reserve = false;
   private redmiSolar = false;
   private inferenceLimited = false;
+  private solarCpu = false;
   private inferenceStreak = 0;
   private releaseAt = -Infinity;
   private readonly handScale: TrackingResolution;
 
-  constructor(private readonly balancePairs = false) {
+  constructor(private readonly balancePairs = false, private readonly solarAuto = false) {
     this.handScale = new TrackingResolution(balancePairs);
   }
 
@@ -59,6 +60,9 @@ export class MobileGovernor {
   get scale() { return this.reserve ? this.handScale.scale : steps[this.step].scale; }
   get targetFps() {
     if (this.inferenceLimited) {
+      // The solar CPU worker can be slower than 15 Hz without saturating rendering.
+      // Spend spare slots only after a healthy window, never while results are stale.
+      if (this.solarCpu && this.step > 0 && this.handScale.solarRoom) return 36;
       // CPU inference can exceed 67 ms without saturating the GPU. Only
       // spend spare slots at the existing live resolution, never below tier 1.
       if (!this.step || !this.handScale.cpuRoom) return 30;
@@ -71,8 +75,9 @@ export class MobileGovernor {
   /** Leave GPU time for the detector when it misses the 15 Hz budget.
    * Use actual detection cost, not callback spacing (idle sampling can
    * intentionally be slower). Require sustained headroom before recovery. */
-  noteInference(detectMs: number, resultMs = detectMs, cpuPair = false) {
+  noteInference(detectMs: number, resultMs = detectMs, cpuPair = false, cpu = false) {
     if (!this.redmiSolar) return;
+    this.solarCpu = this.solarAuto && cpu;
     this.handScale.observe(resultMs, cpuPair);
     const valid = Number.isFinite(detectMs) && detectMs > 0;
     const change = this.inferenceLimited ? detectMs < 1000 / 20 : detectMs > 1000 / 15;
@@ -198,12 +203,13 @@ class TrackingResolution {
   private pairs = 0;
   private silence = 0;
   cpuRoom = false;
+  solarRoom = false;
   private strained = 0;
 
   constructor(private readonly balancePairs: boolean) {}
 
   resetWindow() {
-    this.cpuRoom = false;
+    this.solarRoom = this.cpuRoom = false;
     this.ticks = this.pairs = this.silence = this.strained = 0;
     this.ms = this.draws = this.samples = this.total = this.late = this.healthy = 0;
   }
@@ -227,7 +233,10 @@ class TrackingResolution {
     }
     this.samples++;
     this.total += resultMs;
-    if (resultMs > 120) this.late++;
+    if (resultMs > 120) {
+      this.late++;
+      this.solarRoom = false;
+    }
   }
 
   frame(dtMs: number) {
@@ -243,7 +252,7 @@ class TrackingResolution {
     this.ticks++;
     this.silence += dtMs;
     if (this.silence > 250) {
-      this.cpuRoom = false;
+      this.solarRoom = this.cpuRoom = false;
       this.pairs = this.strained = 0;
     }
     this.ms += dtMs;
@@ -257,6 +266,7 @@ class TrackingResolution {
     this.ticks = this.pairs = 0;
     const mean = this.samples ? this.total / this.samples : Infinity;
     const good = fps >= 29 && this.samples >= 5 && mean <= 92 && this.late === 0;
+    this.solarRoom = good && tickHz >= 48 && this.silence <= 250;
     const pressure = fps < 28 || this.samples < 4 || mean > 105;
     this.ms = this.draws = this.samples = this.total = this.late = 0;
     this.healthy = good && !this.cooldown ? this.healthy + 1 : 0;
