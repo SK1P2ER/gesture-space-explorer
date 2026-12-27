@@ -337,7 +337,7 @@ before(async () => {
 });
 after(() => server?.close());
 
-lifecycle('Android live worker submits frames and releases the camera when hidden', {}, async b => {
+async function openAndroidWorker(b) {
   const phone = { width: 392, height: 728, quality: 'auto',
     userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/132.0.0.0 Mobile Safari/537.36' };
   const app = await openApp(b, '/?lang=en&ultra4k=live&handWorker=cpu&debug=performance', { phone });
@@ -347,6 +347,48 @@ lifecycle('Android live worker submits frames and releases the camera when hidde
   const workers = () => app.evaluate(() => window.__camera.detectors);
   assert.equal(await workers(), 1);
   assert.equal((await app.state()).live, 1);
+  return { app, workers };
+}
+
+lifecycle('Android live worker stops on one idle Camera OFF tap and stays off after reload', {}, async b => {
+  const { app, workers } = await openAndroidWorker(b);
+  const spot = await app.until(() => {
+    const point = window.__camera.point('#camera-off');
+    return document.body.classList.contains('immersive') && point?.ok && point;
+  }, null, 'idle stop with worker tracking', 20000);
+  await app.evaluate(() => {
+    window.__camera.stopClicks = 0;
+    document.querySelector('#camera-off').addEventListener('click', e => {
+      if (e.isTrusted) window.__camera.stopClicks++;
+    });
+  });
+  await b.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: spot.x, y: spot.y }] }, app.sid);
+  const held = await app.evaluate(async ({ x, y }) => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return document.querySelector('#camera-off').contains(document.elementFromPoint(x, y));
+  }, spot);
+  await b.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, app.sid);
+  assert.equal(held, true, 'the target moved under the finger while tracking');
+  await offByUser(app, 1, 'idle worker stop');
+  assert.equal(await app.evaluate(() => window.__camera.stopClicks), 1);
+  assert.equal((await app.state()).stops, 1);
+  assert.equal(await workers(), 0);
+  assert.equal(await app.evaluate(() => sessionStorage.getItem('gse.cameraOff')), '1');
+
+  const origin = await app.evaluate(() => performance.timeOrigin);
+  await b.send('Page.reload', {}, app.sid);
+  await app.until(old => performance.timeOrigin !== old && document.querySelector('#status')?.dataset.kind === 'keyboard',
+    origin, 'new document in keyboard mode');
+  assert.equal(await app.evaluate(() => performance.getEntriesByType('navigation')[0].type), 'reload');
+  await delay(500);
+  const state = await app.state();
+  off(state, 'reloaded worker tab');
+  assert.equal(state.calls, 0, 'reload must not reacquire the camera');
+  assert.equal(await workers(), 0);
+});
+
+lifecycle('Android live worker submits frames and releases the camera when hidden', {}, async b => {
+  const { app, workers } = await openAndroidWorker(b);
   await app.hide();
   const hidden = await app.state();
   off(hidden, 'worker tab hidden');
@@ -1042,6 +1084,67 @@ lifecycle('Turn off camera on a 320 px phone, while the camera is still being as
   await app.touch('#hand-control');
   await restartedOnce(app, 2, 'turned on');
 });
+
+// A phone's idle fade used to take Turn off camera away about 3 s into a start that can last much longer, and on a slow phone
+// almost as soon as it appeared. While the camera is on its way the page stays awake; once tracking runs it fades as before.
+for (const phone of [PORTRAIT_320, PORTRAIT_430]) {
+  lifecycle(`Turn off camera stays in reach while the camera starts, on a ${phone.width} px phone without a touch; tracking still fades the page`, {}, async (b) => {
+    const app = await openApp(b, '/?lang=en', { hold: true, phone });
+    await app.until(() => window.__camera?.releases.length === 1, null, 'the camera request');
+    await app.until(() => window.__camera.point('#camera-off')?.ok, null, 'Turn off camera while starting');
+    const seen = await app.evaluate(async () => {
+      const lost = [], from = performance.now();
+      while (performance.now() - from < 6000) { // twice the idle time
+        if (!window.__camera.point('#camera-off')?.ok) lost.push(Math.round(performance.now() - from));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return { lost: lost.length, first: lost[0] ?? null, status: document.querySelector('#status').dataset.kind };
+    });
+    assert.deepEqual(seen, { lost: 0, first: null, status: 'loading' }, 'Turn off camera went away while the camera was starting');
+    await app.evaluate(() => { window.__camera.hold = false; window.__camera.releases.forEach((r) => r()); });
+    await app.tracking();
+    const idleStop = () => app.until(() => {
+      const point = window.__camera.point('#camera-off');
+      return document.body.classList.contains('immersive') && point?.ok && point;
+    }, null, 'Turn off camera while idle', 20000);
+    const stillLive = async (why) => {
+      await delay(500);
+      const s = await app.state();
+      assert.deepEqual([s.calls, s.live, s.stops, s.status], [1, 1, 0, 'tracking'], why);
+    };
+    const touch = (type, ...touchPoints) => b.send('Input.dispatchTouchEvent', { type, touchPoints }, app.sid);
+    await app.cancelledPress(await idleStop(), 180);
+    await stillLive('cancelled stop');
+    const { x, y } = await idleStop();
+    await touch('touchStart', { x, y });
+    await touch('touchMove', { x, y: y + 90 });
+    await touch('touchEnd');
+    await stillLive('dragged away from stop');
+
+    const spot = await idleStop();
+    assert.deepEqual(await accessible(b, app, '#camera-off'), { role: 'button', name: 'Turn off camera', ignored: false });
+    assert.equal(await app.evaluate(() => document.body.classList.contains('immersive')), true);
+    // Hold through actual rendering. A wake-induced layout change must not move the target out from under the finger.
+    await touch('touchStart', { x: spot.x, y: spot.y });
+    await delay(150);
+    const underFinger = await app.evaluate(async ({ x, y }) => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return document.querySelector('#camera-off').contains(document.elementFromPoint(x, y));
+    }, spot);
+    await touch('touchEnd');
+    assert.equal(underFinger, true, 'stop moved before release');
+    await offByUser(app, 1, 'single sustained tap after cancelled touches');
+
+    // Retain the original immediate tap case with a new camera session.
+    await app.key('Shift', 'ShiftLeft', 16);
+    await app.until(() => window.__camera.point('#hand-control')?.ok, null, 'restart after stop');
+    await app.touch('#hand-control');
+    await restartedOnce(app, 2, 'turned on again');
+    await idleStop();
+    await app.touch('#camera-off');
+    await offByUser(app, 2, 'single quick tap');
+  });
+}
 
 // ---- Debug diagnostics (SYNTHETIC: Chromium's fake camera in a hidden desktop tab, not a phone). ----
 /** Opens the diagnostics panel and starts a session; the panel and its recorder load only now. */
