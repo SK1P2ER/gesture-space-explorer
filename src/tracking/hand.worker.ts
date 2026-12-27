@@ -2,13 +2,13 @@ import { HandLandmarker } from '@mediapipe/tasks-vision';
 import type { Config } from '../config';
 
 type Init = {
-  delegate: 'GPU' | 'CPU'; cfg: Config['tracking']; loader: Blob; binary: Blob; model: ArrayBuffer;
+  delegate: 'GPU' | 'CPU'; cfg: Config['tracking']; loader: Blob; binary: Blob; model: ArrayBuffer; edge?: number;
 };
 let detector: HandLandmarker;
 
 // The main thread owns the bounded, integrity-checked asset queue. Nothing is
 // downloaded again here. Object URLs live only for the duration of init.
-async function init({ cfg, loader, binary, model, delegate }: Init) {
+async function init({ cfg, loader, binary, model, delegate, edge = 640 }: Init) {
   const wasmLoaderPath = URL.createObjectURL(loader);
   const wasmBinaryPath = URL.createObjectURL(binary);
   try {
@@ -20,7 +20,7 @@ async function init({ cfg, loader, binary, model, delegate }: Init) {
     // GPU setup can continue into the first inference. Pay that cost before
     // accepting live frames. Never publish the synthetic result.
     if (delegate === 'GPU') {
-      const canvas = new OffscreenCanvas(640, 480);
+      const canvas = new OffscreenCanvas(edge, Math.round(edge * 0.75));
       const context = canvas.getContext('2d');
       if (!context) throw new Error('GPU warm-up canvas unavailable');
       context.fillRect(0, 0, canvas.width, canvas.height);

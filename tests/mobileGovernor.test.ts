@@ -137,3 +137,33 @@ describe('mobile live hand GPU reservation', () => {
     expect(g.scale).toBe(0.65);
   });
 });
+
+describe('Redmi solar hand pacing', () => {
+  it('uses each scarce render opportunity without removing high-refresh pacing', () => {
+    const g = new MobileGovernor();
+    g.reserveForHands(true, false, 0, true);
+    expect(g.scale).toBe(0.65);
+    for (let i = 0; i < 40; i++) expect(g.shouldDraw(i * 25)).toBe(true);
+    g.resetTiming();
+    let draws = 0;
+    for (let i = 0; i < 120; i++) if (g.shouldDraw(i * 1000 / 120)) draws++;
+    expect(draws).toBe(36);
+  });
+
+  it('preempts a skipped draw only for a new Redmi solar hand sample', () => {
+    const g = new MobileGovernor();
+    g.reserveForHands(true, false, 0, true);
+    expect(g.shouldDraw(0)).toBe(true);
+    expect(g.shouldDraw(16, false, true)).toBe(true);
+    expect(g.shouldDraw(32)).toBe(false);
+    expect(g.handBelts).toEqual({ asteroids: 160, kuiper: 40 });
+    expect(g.reserveForHands(true, false, 40, false)).toBe(true);
+    expect(g.handBelts).toEqual({ asteroids: 500, kuiper: 120 });
+    expect(g.shouldDraw(40)).toBe(true);
+    expect(g.shouldDraw(56, false, true)).toBe(false);
+    expect(g.shouldDraw(57, true)).toBe(true);
+    expect(g.reserveForHands(false, false, 60, true)).toBe(true);
+    expect(g.handLimited).toBe(false);
+    expect(g.scale).toBe(1);
+  });
+});

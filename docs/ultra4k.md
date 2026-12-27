@@ -46,3 +46,9 @@ Use ?lang=en&ultra4k=live&handWorker=gpu&handProfile=redmi&handCount=2&debug=per
 The profile limits the detector bitmap long edge to 384 px from startup. If video advances during inference, a worker response can immediately trigger a new capture when the latest camera callback is at most 50 ms old. No queued images. No change to the 3 s watchdog or 250 ms stale-frame rejection. On mobile Live, three coherent measurements permit up to 180 ms and 8% display-only palm projection at low rates. Reversals and abrupt stops suppress projection. The earlier 100 ms and 5.5% bounds still apply to unconfirmed motion.
 
 Read workerHands, workerEdge and workerSamples on the performance dashboard dataset to confirm the worker is active. workerHands is the configured maximum. Debug P95 fields cover up to 120 recent samples. copyP95Ms measures bitmap preparation. roundTripP95Ms includes inferenceP95Ms. overheadP95Ms is calculated per frame before percentile aggregation. Percentiles cannot be added to infer end-to-end latency. Counters clear when the worker stops. No camera images or hand coordinates are included in the timing data.
+
+### Android Phase 4 rendering trial
+
+The explicit Android live Redmi profile above requests a non-MSAA scene context for the session. This can make edges rougher even after turning tracking off. Other profiles retain the usual context settings. The GPU worker warms up using a 384 px long edge and keeps both one- and two-hand captures at the existing cap. The MediaPipe model is unchanged.
+
+Under hand pressure in solar view, trim the decorative belts to 160 and 40 instances, give a fresh hand result the next draw opportunity and skip redundant label projections on skipped draws. This does not raise the live resolution floor. Compare sustained hand-positive windows at the same drawing buffer size. Presentation counts measure submitted frames, and submitP95Ms excludes camera acquisition and physical display latency.

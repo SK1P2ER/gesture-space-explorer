@@ -22,6 +22,7 @@ export async function createWorkerTracker(
 ): Promise<HandTracker> {
   signal?.throwIfAborted();
   const worker = new Worker(new URL('./hand.worker.ts', import.meta.url), { name: 'mobile-hand' });
+  const edge = redmi ? 384 : undefined;
   let disposed = false;
   let stopRun = () => {};
   function dispose() {
@@ -43,7 +44,7 @@ export async function createWorkerTracker(
       };
       worker.onerror = e => { e.preventDefault(); reject(new Error(e.message)); };
       worker.onmessage = ({ data }) => data.ready ? resolve() : reject(new Error(data.error));
-      worker.postMessage({ cfg, ...engine, model, delegate });
+      worker.postMessage({ cfg, ...engine, model, delegate, edge });
     });
     stopRun();
     signal?.throwIfAborted();
@@ -127,7 +128,7 @@ export async function createWorkerTracker(
           lastTs = Math.max(lastTs + 1, performance.now());
           watchdog = setTimeout(() => fail(new Error('Hand worker stalled')), 3000);
           const w = video.videoWidth, h = video.videoHeight;
-          const scale = (redmi ? 384 : budget.edge) / Math.max(w, h);
+          const scale = (edge ?? budget.edge) / Math.max(w, h);
           const copyStart = timings ? performance.now() : 0;
           const bitmap = await createImageBitmap(video, scale < 1 ? {
             resizeWidth: Math.max(1, Math.round(w * scale)), resizeHeight: Math.max(1, Math.round(h * scale)),

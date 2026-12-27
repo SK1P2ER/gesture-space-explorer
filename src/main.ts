@@ -24,6 +24,7 @@ import { StudioStage } from './scene/studioStage';
 import { HandHeadroom } from './performance/handHeadroom';
 import { UltraSession } from './performance/ultraSession';
 import { captureUltraPhoto } from './performance/ultraCapture';
+import { handProfile } from './tracking/handProfile';
 import { MobileGovernor, useMobileGovernor } from './performance/mobileGovernor';
 import type { PresentationMonitor } from './performance/presentationMonitor';
 import { drawBehindAtlas } from './performance/atlasRender';
@@ -142,6 +143,8 @@ const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
 const device = currentDevice();
 const mobileDevice = isMobile(device);
 const entryQuery = new URLSearchParams(location.search);
+const redmiLive = handProfile(navigator.userAgent, location.search).redmi;
+let freshHand = false;
 const uhd = new UltraSession(entryQuery.get('ultra4k'), mobileDevice,
   (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
 let solarUhd = false;
@@ -167,7 +170,7 @@ let autoTier = state.qualitySetting === 'auto' ? newAutoTier() : null;
 if (autoTier) state.quality = autoTier.tier; // what this device learned on an earlier visit
 const fullPixelRatio = () => Math.min(devicePixelRatio, PROFILES[state.quality].pixelRatio);
 const pixelRatio = () => renderPixelRatio(devicePixelRatio, PROFILES[state.quality].pixelRatio, governor.scale, mobileDevice);
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !redmiLive });
 renderer.setPixelRatio(pixelRatio());
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -954,6 +957,7 @@ const trackingDeps: TrackingDeps = {
   timing: (start, detect, processing, hands, intents) => {
     const finish = performance.now();
     if (uhd.live && governor === adaptive) handHeadroom.sample(start, finish);
+    if (redmiLive && hands > 0) freshHand = true;
     monitor?.hand(finish, start, detect, hands);
     runtimeMetrics.tracking(start, detect, processing, hands, intents);
     diagnostics?.timing(start, detect, processing);
@@ -1393,8 +1397,9 @@ renderer.setAnimationLoop((now) => {
   if (adaptiveOn && uhd.live) {
     const tracking = state.status.kind === 'tracking' && !photo.pending && !moonPostcardRequest;
     const at = performance.now();
-    if (adaptive.reserveForHands(tracking, handHeadroom.canUpscale(at), at)) {
-      system.setBeltCounts(adaptive.handLimited ? { asteroids: 500, kuiper: 120 } : PROFILES[state.quality]);
+    const redmiSolar = redmiLive && modes.mode === 'solarView' && !sceneCopy;
+    if (adaptive.reserveForHands(tracking, handHeadroom.canUpscale(at), at, redmiSolar)) {
+      system.setBeltCounts(adaptive.handLimited ? adaptive.handBelts : PROFILES[state.quality]);
       if (!solarUhd) resize();
     }
   }
@@ -1474,7 +1479,8 @@ renderer.setAnimationLoop((now) => {
   }
   pipeline.bloomEnabled = !solarUhd && PROFILES[state.quality].bloom && !(adaptiveOn && adaptive.reducedEffects);
   const critical = stage !== lastStage || capturing || modes.mode === 'launch' || modes.mode === 'docking' || !!mission.countdown;
-  const present = visible && (!adaptiveOn || adaptive.shouldDraw(now, critical || forcePresent));
+  const present = visible && (!adaptiveOn || adaptive.shouldDraw(now, critical || forcePresent, freshHand));
+  freshHand = false;
   lastStage = stage;
   forcePresent = !visible;
   if (present && stageRenderer) monitor?.begin(stageRenderer.info);
@@ -1533,7 +1539,7 @@ renderer.setAnimationLoop((now) => {
     sceneCopy = null;
     done(snapshot(canvas, null));
   }
-  labels.update(
+  if (present || !redmiLive || !adaptiveOn || !adaptive.handLimited || modes.mode !== 'solarView') labels.update(
     system.nodes,
     rig.camera,
     (state.selected ?? BODIES[state.focus]).id,

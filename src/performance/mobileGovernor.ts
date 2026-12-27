@@ -38,21 +38,28 @@ export class MobileGovernor {
   private lastTick = -Infinity;
 
   private reserve = false;
+  private redmiSolar = false;
   private releaseAt = -Infinity;
 
   /** Keep a separate, reversible GPU budget for inference. Don't let the
    * cheaper frames train the ordinary governor or penalize camera-off use.
    * Leave some margin for missed presentation slots on a 60 Hz display. */
   get handLimited() { return this.reserve; }
+  // Each decorative rock costs 20 triangles even when outside the view.
+  get handBelts() {
+    return this.redmiSolar ? { asteroids: 160, kuiper: 40 } : { asteroids: 500, kuiper: 120 };
+  }
   get scale() { return this.reserve ? steps[0].scale : steps[this.step].scale; }
   get targetFps() { return this.reserve && this.step > 0 ? 36 : steps[this.step].fps; }
   get tier() { return this.reserve ? 'economy' : steps[this.step].tier; }
 
-  reserveForHands(active: boolean, headroom: boolean, now: number) {
+  reserveForHands(active: boolean, headroom: boolean, now: number, redmiSolar = false) {
     if (active && !headroom) this.releaseAt = now + 2000;
     if (!active) this.releaseAt = -Infinity;
     const limited = active && now < this.releaseAt;
-    if (limited === this.reserve) return false;
+    const trim = limited && redmiSolar;
+    if (limited === this.reserve && trim === this.redmiSolar) return false;
+    this.redmiSolar = trim;
     this.reserve = limited;
     this.resetTiming();
     return true;
@@ -61,7 +68,7 @@ export class MobileGovernor {
 
   /** A new tier or a photo starts at the full resolution of the active quality profile. */
   reset() {
-    this.reserve = false;
+    this.reserve = this.redmiSolar = false;
     this.releaseAt = -Infinity;
     this.step = steps.length - 1;
     this.recoveryDelay = this.settleMs = 0;
@@ -115,10 +122,13 @@ export class MobileGovernor {
   }
 
   /** Carry fractional vsync error (e.g. 90 Hz to 60 fps), discard missed slots after a stall. */
-  shouldDraw(nowMs: number, force = false): boolean {
+  shouldDraw(nowMs: number, force = false, freshHand = false): boolean {
     if (!Number.isFinite(nowMs)) return force;
     const period = 1000 / this.targetFps;
-    const restart = force || nowMs < this.lastTick || nowMs - this.nextDraw >= period;
+    // At low or uneven callback rates do not lose another vsync waiting
+    // for the 36 Hz deadline. At high rates only a new hand can preempt it.
+    const priority = this.redmiSolar && (freshHand || nowMs - this.lastTick >= 1000 / 45);
+    const restart = force || priority || nowMs < this.lastTick || nowMs - this.nextDraw >= period;
     this.lastTick = nowMs;
     if (restart) {
       this.nextDraw = nowMs + period;

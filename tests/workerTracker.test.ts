@@ -202,3 +202,20 @@ it('Redmi samples only the latest live frame on reply and never queues a bitmap'
   expect(capture).toHaveBeenCalledTimes(3);
   expect(camera.frames.size).toBe(0);
 });
+
+it('uses the same 384 px edge for Redmi warmup and portrait capture', async () => {
+  const pending = createWorkerTracker({ ...config.tracking, numHands: 1 }, {loader:new Blob(), binary:new Blob()},
+    new ArrayBuffer(1), (_,t) => ({ t, hands: [] }), clock.signal, 'GPU', undefined, true);
+  expect(worker.postMessage).toHaveBeenCalledWith(expect.objectContaining({edge:384}));
+  worker.reply({ready:true});
+  const task = await pending;
+  const camera = new FakeVideo();
+  camera.videoWidth = 480;
+  camera.videoHeight = 640;
+  const stop = task.run(camera.element, vi.fn(), vi.fn());
+  camera.frame();
+  await Promise.resolve();
+  expect(capture).toHaveBeenCalledWith(camera, {resizeWidth:288,resizeHeight:384});
+  stop();
+  task.dispose();
+});
