@@ -17,7 +17,7 @@ export function useHandWorker(ua: string, search: string) {
 /** One frame in flight at a time. Camera images stay local and a busy detector
  * skips to fresh input rather than accumulating video frames behind a queue. */
 export async function createWorkerTracker(
-  cfg: Config['tracking'], engine: { loader: Blob; binary: Blob }, model: ArrayBuffer,
+  cfg: Config['tracking'], engine: { loader: Blob; binary: Blob; wasm?: string }, model: ArrayBuffer,
   convert: (result: HandLandmarkerResult, t: number) => HandFrame, signal?: AbortSignal,
   delegate: HandTracker['delegate'] = 'CPU',
   observe?: (start: number, end: number, positive: boolean) => void,
@@ -73,7 +73,7 @@ export async function createWorkerTracker(
       let latestMedia = -1, latestAt = -Infinity;
       let callback: number;
       let watchdog: ReturnType<typeof setTimeout>;
-      const timings = WorkerTimings.forDashboard(cfg.numHands, delegate);
+      const timings = WorkerTimings.forDashboard(cfg.numHands, delegate, engine.wasm);
       let copyMs = 0, postedAt = 0, bitmapEdge = 0;
       const budget = redmi ? undefined : new DetectorBudget();
       const twoHandBudget = redmi && adaptTwoHands && cfg.numHands === 2 ? new TwoHandBudget() : undefined;
@@ -109,12 +109,13 @@ export async function createWorkerTracker(
           // Do not act on gestures delayed by a long stall or suspension.
           const end = performance.now();
           const age = end - data.t;
-          timings?.record(copyMs, postedAt, end, data.ms, bitmapEdge, data.result?.landmarks?.length === 2, age);
+          timings?.record(copyMs, postedAt, end, data.ms, bitmapEdge, data.result?.landmarks?.length === 2, age, data.detectorHands);
           budget?.record(age);
           const frame = age > 250 ? { t: data.t, hands: [] } : convert(data.result, data.t);
           twoHandBudget?.record(age, frame.hands.length, end, delegate === 'CPU' ? data.ms : 0);
           observe?.(data.t, end, frame.hands.length > 0);
-          cadence?.record(frame);
+          // Do not delay a second-hand scan after a quick solo reply.
+          cadence?.record(frame, !!twoHandBudget && delegate === 'CPU' && data.detectorHands === 1);
           // Start the next asynchronous copy before pair consumers update
           // the HUD. If onFrame stops tracking, submit closes that bitmap.
           const pair = redmi && frame.hands.length === 2;

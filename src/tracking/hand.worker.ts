@@ -11,6 +11,9 @@ let streak = 0;
 let label = '';
 let lastScan = -Infinity;
 let lastFrame = -Infinity;
+let fullUntil = -Infinity;
+const SCAN_MS = 200;
+const REACQUIRE_MS = 1000;
 
 // Retain only a transient palm anchor in worker memory. A stable, confident
 // solo pose can spend one extra frame on the cheaper graph. The next full
@@ -40,6 +43,7 @@ function observePalm(result: ReturnType<HandLandmarker['detectForVideo']>, t: nu
 }
 
 function detect(bitmap: ImageBitmap, t: number) {
+  if (t <= lastFrame) fullUntil = -Infinity;
   if (t <= lastFrame || t - lastFrame > 250) {
     streak = 0;
     stillSince = Infinity;
@@ -50,7 +54,10 @@ function detect(bitmap: ImageBitmap, t: number) {
   const nextSolo = quickFrames > 0 ? t - lastFrame : 0;
   lastFrame = t;
   const stable = streak >= 5 && t - stillSince >= 750;
-  if (solo && streak >= 4 && quickFrames < (stable ? 3 : 2) && t - lastScan + (stable ? nextSolo : 0) < (stable ? 300 : 200)) {
+  // A motionless first hand says nothing about the other hand entering.
+  // Allow extra cheap captures only within the ordinary scan budget.
+  const scanDue = t - lastScan + nextSolo >= SCAN_MS;
+  if (solo && t >= fullUntil && streak >= 4 && !scanDue && quickFrames < (stable ? 3 : 2)) {
     try {
       const result = solo.detectForVideo(bitmap, t);
       quickFrames++;
@@ -69,6 +76,9 @@ function detect(bitmap: ImageBitmap, t: number) {
   const result = detector.detectForVideo(bitmap, t);
   lastScan = t;
   quickFrames = 0;
+  // A hand that has just left view often re-enters. Keep discovery
+  // active through short occlusions, even after four fast solo replies.
+  if (result.landmarks.length === 2) fullUntil = t + REACQUIRE_MS;
   const side = result.handedness[0]?.[0];
   if (result.landmarks.length === 1 && side?.score >= .7 && side.categoryName) {
     streak = label === side.categoryName ? streak + 1 : 1;

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { WorkerTimings } from '../src/tracking/workerTimings';
+import { WorkerTimings, wasmFlavor } from '../src/tracking/workerTimings';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -70,4 +70,20 @@ it('does not query the DOM outside the existing performance dashboard', () => {
   timings?.record(3, 520, 550, 19, 384);
   expect(dataset.workerSamples).toBe('2');
   expect(getElementById).toHaveBeenCalledWith('performance-dashboard');
+});
+
+it('profiles selected WASM build and separates graph capacity from observed hand count', () => {
+  expect(wasmFlavor('/wasm/vision_wasm_internal.wasm?x')).toBe('simd');
+  expect(wasmFlavor('/wasm/vision_wasm_nosimd_internal.wasm')).toBe('scalar');
+  expect(wasmFlavor('other.wasm')).toBe('unknown');
+  const data: DOMStringMap = {};
+  const timings = new WorkerTimings(data, 2, 'CPU', 'simd');
+  timings.record(1, 20, 110, 80, 384, false, 91, 1);
+  timings.record(1, 540, 710, 160, 384, false, 171, 2);
+  expect(data).toMatchObject({workerWasm:'simd',soloGraphSamples:'1',fullGraphSamples:'1',
+    soloGraphP95Ms:'80.00',fullGraphP95Ms:'160.00'});
+  timings.record(1, 1200, 1320, 100, 320, true, 121, 2);
+  expect(data.soloGraphP95Ms).toBeUndefined();
+  timings.clear();
+  expect(data).toEqual({});
 });

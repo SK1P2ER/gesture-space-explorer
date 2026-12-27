@@ -29,7 +29,7 @@ export class StillHandCadence {
 
   ready(now: number) { return now >= this.next; }
 
-  record({ t, hands }: HandFrame) {
+  record({ t, hands }: HandFrame, discoveryPending = false) {
     this.next = -Infinity;
     const hand = hands.length === 1 ? hands[0] : undefined;
     if (hand?.landmarks.length !== 21) {
@@ -42,6 +42,6 @@ export class StillHandCadence {
       this.samples = 0;
     }
     this.last = t;
-    if (++this.samples >= 6 && t - this.since >= 750) this.next = t + 125;
+    if (++this.samples >= 6 && t - this.since >= 750 && !discoveryPending) this.next = t + 125;
   }
 }

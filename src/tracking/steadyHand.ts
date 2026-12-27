@@ -137,7 +137,7 @@ function singleTransition(
 
   // Use only raw measurements to establish velocity. A reversal or sharp
   // deceleration cancels lead immediately. Never carry motion across a loss.
-  let sustained = false;
+  let sustained = false, predictablePair = false;
   if (older?.hands.length === 1) {
     const first = older.hands[0], oldDt = previous.t - older.t;
     if (first.handedness === old.handedness && first.score >= .65 && oldDt >= 12 && oldDt <= 240) {
@@ -146,6 +146,12 @@ function singleTransition(
         const alignment = (dx * prior.dx + dy * prior.dy) / (distance * prior.distance);
         const ratio = (distance / dt) / (prior.distance / oldDt);
         if (alignment < .65 || ratio < .5) return { target: frame, sample: null };
+        // A turning or braking pair should stay at its measured pose.
+        // A high-confidence straight sweep may finish a small extra
+        // correction between detections, without changing the first draw.
+        if (paired && (alignment < .85 || ratio < .7)) return { target: frame, sample: null };
+        predictablePair = paired && age >= 80 && age <= 210 && alignment > .98
+          && ratio >= .9 && ratio <= 1.1 && Math.min(hand.score, old.score, first.score) >= .85;
         sustained = dt >= 90 && alignment > .93 && ratio >= .75 && ratio <= 1.35;
       }
     }
@@ -155,7 +161,8 @@ function singleTransition(
   // video space. Cap lead by time, observed displacement and frame extent.
   // Keep both offsets below half the minimum accepted separation.
   const limit = paired ? .055 : .08;
-  let horizon = sustained ? Math.min(180, age + 50, dt, dt * limit / distance)
+  const sweepLimit = predictablePair ? dt + Math.min(20, dt / 8) : dt;
+  let horizon = sustained ? Math.min(180, age + 50, sweepLimit, dt * limit / distance)
     : Math.min(100, age + 50, dt, dt * .055 / distance);
   // Keep a single rigid offset even near the image boundary.
   for (const [x, y] of hand.landmarks) {
@@ -170,8 +177,8 @@ function singleTransition(
   const target = translate(horizon);
   // Correct most of the measured delay immediately. Blend the residual on
   // render ticks and stop completely rather than drifting on a lost hand.
-  const lead = Math.min(age, horizon * 0.8);
-  // At 6 Hz the last 20% of a paired correction could finish before
+  const lead = Math.min(age, Math.min(dt, horizon) * 0.8);
+  // At 6 Hz the residual paired correction could finish before
   // the next screen refresh. Keep the first stroke and endpoint unchanged,
   // but spread that residual over at most half a detection interval. Only
   // stable sweeps qualify. No interpolation state survives a new detection.

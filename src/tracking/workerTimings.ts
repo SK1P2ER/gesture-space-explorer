@@ -1,15 +1,24 @@
 import type { Delegate } from './handTracker';
 
+// Report the artifact selected by FilesetResolver, not an assumption based
+// on the browser or CPU. This identifies the build, not individual opcodes.
+export function wasmFlavor(path: string) {
+  const file = path.split(/[?#]/)[0].split('/').pop();
+  if (file === 'vision_wasm_nosimd_internal.wasm') return 'scalar';
+  if (file === 'vision_wasm_internal.wasm' || file === 'vision_wasm_module_internal.wasm') return 'simd';
+  return 'unknown';
+}
+
 const pairFields = ['pairSamples', 'pairEdge', 'pairExpired', 'pairCopyP95Ms', 'pairInferenceP50Ms',
   'pairInferenceP95Ms', 'pairOverheadP95Ms', 'pairTurnaroundP95Ms'] as const;
-const fields = ['workerSamples', 'workerEdge', 'workerHands', 'workerDelegate',
+const fields = ['workerWasm', 'soloGraphSamples', 'soloGraphP95Ms', 'fullGraphSamples', 'fullGraphP95Ms', 'workerSamples', 'workerEdge', 'workerHands', 'workerDelegate',
   'copyP95Ms', 'roundTripP95Ms', 'inferenceP95Ms', 'overheadP95Ms', ...pairFields] as const;
 
 function percentile(values: number[], fraction = 0.95) {
   return values.sort((a, b) => a - b)[Math.ceil(values.length * fraction) - 1].toFixed(2);
 }
 
-type Reply = { copy: number; roundTrip: number; inference: number; edge: number; paired: boolean; age: number };
+type Reply = { copy: number; roundTrip: number; inference: number; edge: number; paired: boolean; age: number; graph?: number };
 const overhead = (s: Reply) => Math.max(0, s.roundTrip - s.inference);
 
 /** Local debug counters only. No camera frames, hand coordinates or identities. */
@@ -17,20 +26,20 @@ export class WorkerTimings {
   private readonly samples: Reply[] = [];
   private nextUpdate = 0;
 
-  constructor(private dataset: DOMStringMap | undefined, private readonly hands: number, private readonly delegate?: Delegate) {}
+  constructor(private dataset: DOMStringMap | undefined, private readonly hands: number, private readonly delegate?: Delegate, private readonly wasm?: string) {}
 
-  static forDashboard(hands: number, delegate?: Delegate) {
+  static forDashboard(hands: number, delegate?: Delegate, wasm?: string) {
     if (typeof location === 'undefined' || new URLSearchParams(location.search).get('debug') !== 'performance') return;
-    return new WorkerTimings(undefined, hands, delegate);
+    return new WorkerTimings(undefined, hands, delegate, wasm);
   }
 
   record(copy: number, posted: number, end: number, inference: number, edge: number,
-    paired = false, age = copy + (end - posted)) {
+    paired = false, age = copy + (end - posted), graph?: number) {
     // Only subtract timestamps from the same clock. Inference is a duration
     // measured in the worker and is already included in the round trip.
     const roundTrip = end - posted;
     if (![copy, roundTrip, inference, edge, age].every(value => Number.isFinite(value) && value >= 0)) return;
-    this.samples.push({ copy, roundTrip, inference, edge, paired, age });
+    this.samples.push({ copy, roundTrip, inference, edge, paired, age, graph });
     if (this.samples.length > 120) this.samples.shift();
     if (end < this.nextUpdate) return;
     this.nextUpdate = end + 500;
@@ -46,6 +55,15 @@ export class WorkerTimings {
       inferenceP95Ms: percentile(this.samples.map(s => s.inference)),
       overheadP95Ms: percentile(this.samples.map(overhead)),
     });
+    if (this.wasm) {
+      this.dataset.workerWasm = this.wasm;
+      for (const [key, count] of [['soloGraph', 1], ['fullGraph', 2]] as const) {
+        const values = this.samples.filter(s => s.graph === count && s.edge === edge).map(s => s.inference);
+        this.dataset[key + 'Samples'] = String(values.length);
+        if (values.length) this.dataset[key + 'P95Ms'] = percentile(values);
+        else delete this.dataset[key + 'P95Ms'];
+      }
+    }
     if (this.delegate) this.dataset.workerDelegate = this.delegate;
     // Compare like-sized inputs only. Include expired raw pairs to avoid
     // dropping slow detections from the tail. Age ends before drawing.

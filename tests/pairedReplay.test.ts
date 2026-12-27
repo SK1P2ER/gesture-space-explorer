@@ -43,9 +43,12 @@ it('distributes paired corrections across display ticks while bounding wrist err
   // Distances and steps are fractions of preview width, not sensor latencies.
   const phase10 = { meanError: .039349 };
   const phase11 = { corrections: 139, meanError: .023982, rmsStep: .016913 };
+  const phase13 = { meanError: .02411265, rmsStep: .01669291 };
   const current = replay();
   expect(current.corrections).toBeGreaterThan(phase11.corrections * 1.5);
   expect(current.rmsStep).toBeLessThan(phase11.rmsStep);
   expect(current.meanError).toBeLessThan(phase10.meanError);
+  expect(current.meanError).toBeLessThan(phase13.meanError * .96);
+  expect(current.rmsStep).toBeLessThanOrEqual(phase13.rmsStep);
   expect(current.meanError).toBeLessThan(phase11.meanError + .0005);
 });

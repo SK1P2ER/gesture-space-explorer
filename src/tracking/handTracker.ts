@@ -5,6 +5,7 @@ import { handProfile } from './handProfile';
 import { DelegateBenchmark } from './delegateBenchmark';
 import { WorkerChoice } from './workerChoice';
 import { DetectorBudget, MobileDetectorInput } from './mobileDetectorInput';
+import { wasmFlavor } from './workerTimings';
 import { createWorkerTracker, useHandWorker } from './workerTracker';
 import type { HandFrame } from './types';
 
@@ -52,7 +53,7 @@ type Engine = { wasmLoaderPath: string; wasmBinaryPath: string };
  * The 13.5 MB file comes packed (4 MB, made by scripts/copy-mediapipe-assets.mjs).
  * The queue handles retries and checks whether interrupted downloads can resume.
  */
-async function fetchEngine(paths: Engine, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<{ loader: Blob; binary: Blob }> {
+async function fetchEngine(paths: Engine, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<{ loader: Blob; binary: Blob; wasm: string }> {
   signal?.throwIfAborted();
   const packed = typeof DecompressionStream === 'function';
   const [loader, engine] = await Promise.all([
@@ -70,6 +71,7 @@ async function fetchEngine(paths: Engine, onProgress: (fraction: number) => void
   }
   signal?.throwIfAborted();
   return {
+    wasm: wasmFlavor(paths.wasmBinaryPath),
     loader: new Blob([loader.data], { type: 'text/javascript' }),
     binary: new Blob([binary], { type: 'application/wasm' }),
   };

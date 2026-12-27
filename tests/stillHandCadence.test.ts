@@ -37,3 +37,13 @@ it.each([4, 8, 12, 16, 20, 'palm'] as const)('wakes on subtle motion of %s witho
   cadence.record({t:940, hands:[hand]});
   expect(cadence.ready(960)).toBe(true);
 });
+
+it('allows immediate discovery after a solo probe without disabling the steady cap for other frames', () => {
+  const cadence = new StillHandCadence();
+  for (let t = 0; t <= 900; t += 150) cadence.record({ t, hands: [pose()] });
+  expect(cadence.ready(980)).toBe(false);
+  cadence.record({ t: 1050, hands: [pose()] }, true);
+  expect(cadence.ready(1130)).toBe(true);
+  cadence.record({ t: 1130, hands: [pose()] });
+  expect(cadence.ready(1210)).toBe(false);
+});

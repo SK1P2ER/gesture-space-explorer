@@ -145,3 +145,17 @@ it('does not prolong a correction on nearly expired paired frames', () => {
   const { target, sample } = mobileSkeletonTransition(pair(300, .3, .7), pair(150, .2, .8), 530, pair(0, .1, .9));
   expect(sample!(550)).toBe(target);
 });
+
+it('adds only a bounded residual for high-confidence paired sweeps and cancels on braking', () => {
+  const older = pair(0, .2, .8), last = pair(160, .23, .77), raw = pair(320, .26, .74);
+  const strong = mobileSkeletonTransition(raw, last, 470, older);
+  const weaker = structuredClone(raw);
+  weaker.hands[0].score = .75;
+  const weak = mobileSkeletonTransition(weaker, last, 470, older);
+  expect(point(strong.sample!(470))[0]).toBeCloseTo(point(weak.sample!(470))[0], 8);
+  expect(point(strong.target)[0]).toBeCloseTo(.26 + .03 * 180 / 160, 8);
+  expect(point(weak.target)[0]).toBeCloseTo(.29, 8);
+  const braking = mobileSkeletonTransition(pair(320, .248, .752), last, 470, older);
+  expect(braking.sample).toBeNull();
+  expect(point(braking.target)[0]).toBe(.248);
+});

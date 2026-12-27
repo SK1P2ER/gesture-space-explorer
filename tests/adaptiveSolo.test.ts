@@ -82,12 +82,12 @@ it.each([true, false])('falls back to the full graph after optional errors (init
 it('extends only a steady solo streak, retaining both time and capture limits', async () => {
   const { full, pose, frame } = await setup();
   for (const t of [1, 180, 360, 540, 740]) expect(await frame(t)).toBe(2);
-  for (const t of [820, 890, 960]) expect(await frame(t)).toBe(1);
-  expect(await frame(1040)).toBe(2);
-  for (const t of [1060, 1080, 1100]) expect(await frame(t)).toBe(1);
+  for (const t of [820, 850, 880]) expect(await frame(t)).toBe(1);
+  expect(await frame(940)).toBe(2);
+  for (const t of [960, 980, 1000]) expect(await frame(t)).toBe(1);
   full.detectForVideo.mockReturnValueOnce(pose(2));
-  expect(await frame(1120)).toBe(2);
-  expect(await frame(1140)).toBe(2);
+  expect(await frame(1020)).toBe(2);
+  expect(await frame(1040)).toBe(2);
 });
 
 it.each([[1, .56], [.78, .5]])('forces a full scan after movement or confidence loss (%s, %s)', async (score, x) => {
@@ -114,4 +114,25 @@ it('reserves time for a full scan when another solo interval would overrun disco
   full.detectForVideo.mockReturnValueOnce(pose(2));
   expect(await frame(970)).toBe(2);
   expect(await frame(1120)).toBe(2);
+});
+
+it('scans a second hand on the next frame if another cheap reply would miss 200 ms', async () => {
+  const { frame, full, pose } = await setup();
+  for (const t of [1, 180, 360, 540, 740]) expect(await frame(t)).toBe(2);
+  expect(await frame(820)).toBe(1);
+  full.detectForVideo.mockReturnValueOnce(pose(2));
+  // Previous interval 70 ms, age 150 ms. Phase 13 would run solo here.
+  expect(await frame(890)).toBe(2);
+  expect(await frame(970)).toBe(2);
+});
+
+it('protects short pair occlusions then releases the full graph after one second', async () => {
+  const { frame, full, pose } = await setup();
+  full.detectForVideo.mockReturnValueOnce(pose(2));
+  expect(await frame(10)).toBe(2);
+  for (const t of [140, 270, 400, 530, 660, 790, 920]) expect(await frame(t)).toBe(2);
+  full.detectForVideo.mockReturnValueOnce(pose(2));
+  expect(await frame(990)).toBe(2);
+  for (const t of [1120, 1250, 1380, 1510, 1640, 1770, 1900]) expect(await frame(t)).toBe(2);
+  expect(await frame(1990)).toBe(1);
 });
