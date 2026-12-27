@@ -204,6 +204,39 @@ const pipeline = new ScenePipeline(renderer, system.scene, rig.camera, config.re
 pipeline.bloomEnabled = PROFILES[state.quality].bloom;
 pipeline.setSamples(PROFILES[state.quality].msaa);
 const ultraGuard = new UltraGuard();
+let goldenVenus: Awaited<ReturnType<typeof import('./venus').installGoldenVenus>> | undefined;
+if (entryQuery.get('venus') === 'golden') {
+  const venus = system.nodes.find(node => node.body.id === 'venus');
+  let disposed = false;
+  if (venus) void import('./venus').then(module => module.installGoldenVenus(venus)).then(effect => {
+    if (disposed) effect.dispose();
+    else goldenVenus = effect;
+  }).catch(error => console.warn('Venus texture unavailable, keeping original appearance', error));
+  if (import.meta.hot) import.meta.hot.dispose(() => { disposed = true; goldenVenus?.dispose(); });
+}
+type VenusModule = typeof import('./venus/v2');
+let venusFocus: ReturnType<VenusModule['createVenusFocus']> | undefined;
+let venusAtmosphere: Awaited<ReturnType<VenusModule['installVenusV2']>> | undefined;
+const venusVersion = entryQuery.get('venus');
+if (venusVersion === 'v2' || venusVersion === 'v3') {
+  const venus = system.nodes.find(node => node.body.id === 'venus');
+  const limit = renderer.capabilities.maxTextureSize;
+  const tier = limit < 2048 || state.qualitySetting === 'low' ? 'lite'
+    : mobileDevice || limit < 4096 ? 'high' : 'ultra';
+  let disposed = false;
+  if (venus) void (venusVersion === 'v3' ? import('./venus/v3') : import('./venus/v2')).then(async module => {
+    const install = 'installVenusV3' in module ? module.installVenusV3 : module.installVenusV2;
+    const effect = await install(venus, tier);
+    if (disposed) return effect.dispose();
+    venusAtmosphere = effect;
+    venusFocus = module.createVenusFocus(rig, system.scene);
+  }).catch(error => console.warn('Venus atmosphere unavailable, keeping original appearance', error));
+  if (import.meta.hot) import.meta.hot.dispose(() => {
+    disposed = true;
+    venusFocus?.dispose();
+    venusAtmosphere?.dispose();
+  });
+}
 const livingSun = entryQuery.get('livingSun') === 'v6' ? attachSun(renderer, system.nodes[0], mobileDevice) : null;
 const sunPanel = livingSun && createSunPanel(rig, BODIES[0].radius, () => setFocus(0), livingSun.track);
 if (import.meta.hot) import.meta.hot.dispose(() => { sunPanel?.dispose(); livingSun?.dispose(); });
@@ -1325,6 +1358,7 @@ renderer.setAnimationLoop((now) => {
   lastNow = now;
   if (clock.advance(dt)) gestureHud.flash(t('timeLimit', state.lang));
   system.update(clock.time, clock.effectiveRate, dt);
+  if (!reducedMotion.matches && !document.hidden && (modes.mode === 'focus' || modes.mode === 'solarView')) goldenVenus?.advance(dt);
   if (pendingLink) {
     pendingLink = false;
     applyLink();
@@ -1384,6 +1418,12 @@ renderer.setAnimationLoop((now) => {
   pipeline.baseOn = showcases.drawing;
   // Pass 2 walks only the base's planet (whose surface holds the base) and the rocket with its dust.
   pipeline.baseRoots = showcases.drawing && mission.base ? [system.nodes[BODIES.findIndex((b) => b.id === mission.base!.base.body)].pivot, ...mission.baseRoots()] : [];
+  if (venusAtmosphere) {
+    const focus = modes.mode === 'focus' && BODIES[state.focus].id === 'venus' && !previewCamera?.active && !view;
+    venusFocus?.update(dt, focus, BODIES[state.focus].radius);
+    venusAtmosphere.conserve(!focus || governor.scale < .75 || (mobileDevice && state.status.kind === 'tracking'));
+    if (!reducedMotion.matches && !document.hidden && (focus || modes.mode === 'solarView')) venusAtmosphere.advance(dt);
+  }
   if (view !== 'chase') {
     rig.setTarget(view?.target ?? system.worldPosition(state.focus, focusPos));
     rig.update(dt);

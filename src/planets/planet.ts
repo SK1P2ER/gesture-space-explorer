@@ -27,6 +27,7 @@ export interface BodyNode {
   /** Optional render-only representation, also used for labels and picking. */
   presentation?:THREE.Mesh;
   clouds?: THREE.Mesh;
+  atmosphere?: THREE.Mesh;
   surface: PlanetSurface;
   /** Index into SPHERES: 0 = finest. */
   detail: number;
@@ -101,11 +102,15 @@ export function createBody(body: Body, textures: TextureContext): BodyNode {
     tilt.add(ring);
   }
 
+  let atmosphere: THREE.Mesh | undefined;
   if (isSun) anchor.add(makeCorona(body.radius));
-  else if (body.atmosphere) tilt.add(makeAtmosphereHalo(body.radius, body.atmosphere.color, body.atmosphere.strength));
+  else if (body.atmosphere) {
+    atmosphere = makeAtmosphereHalo(body.radius, body.atmosphere.color, body.atmosphere.strength);
+    tilt.add(atmosphere);
+  }
 
   const surface = new PlanetSurface(body, materials, textures, () => proceduralFallback(body, textures.anisotropy));
-  return { body, pivot, anchor, tilt, axis, spinShown: null, orbitShown: null, mesh, clouds, detail: 1, surface };
+  return { body, pivot, anchor, tilt, axis, spinShown: null, orbitShown: null, mesh, clouds, atmosphere, detail: 1, surface };
 }
 
 function makePlanetMaterial(body: Body) {
