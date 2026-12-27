@@ -28,6 +28,16 @@ export class DetectorBudget {
  * device temperature reading. Acquire both hands at full detail and reduce
  * only the transfer surface while both remain visible. */
 export class TwoHandBudget {
+  // Lite can meet the latency limit and still miss the 12 Hz cadence
+  // budget. Reduce only after sustained pressure and keep hysteresis.
+  private readonly busyMs: number;
+  private readonly recoveryMs: number;
+
+  constructor(lite = false) {
+    this.busyMs = lite ? 1000 / 12 : 120;
+    this.recoveryMs = lite ? 60 : 90;
+  }
+
   private reduced = false;
   private slow = 0;
   private fast = 0;
@@ -49,15 +59,15 @@ export class TwoHandBudget {
       return;
     }
     if (this.reduced) {
-      this.fast = ms <= 90 ? this.fast + 1 : 0;
+      this.fast = ms <= this.recoveryMs ? this.fast + 1 : 0;
       if (this.fast >= 60) this.restore(now);
     } else {
-      this.slow = now >= this.retryAt && ms > 120 ? this.slow + 1 : 0;
+      this.slow = now >= this.retryAt && ms > this.busyMs ? this.slow + 1 : 0;
       this.pressure = now < this.retryAt ? 0 : Math.max(0, this.pressure + (ms > 160 ? 1 : -1));
       // A detector that alone exceeds the latency target for four
       // successive pairs needs relief sooner than sporadic dispatch lag.
       // Never infer CPU load from a delayed copy or a stale result.
-      this.costlyPairs = now >= this.retryAt && cpuMs > 120 && ms > 120 ? this.costlyPairs + 1 : 0;
+      this.costlyPairs = now >= this.retryAt && cpuMs > this.busyMs && ms > this.busyMs ? this.costlyPairs + 1 : 0;
       if (this.costlyPairs >= 4 || this.slow >= 12 || this.pressure >= 6) this.reduced = true;
     }
   }

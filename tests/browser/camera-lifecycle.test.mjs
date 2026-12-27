@@ -53,8 +53,11 @@ function installWatch({ hold, css, quality }) {
       postMessage(data, ...rest) {
         if (this.detector && data?.cfg) {
           // Verify what the worker actually receives. Retain no images or landmarks.
-          const session = { delegate: data.delegate, hands: data.cfg.numHands, replies: 0 };
+          const session = { model: data.modelKind, delegate: data.delegate, hands: data.cfg.numHands, replies: 0 };
           w.detectorStarts.push(session);
+          if (data.modelKind === 'lite') {
+            w.failLite = () => this.dispatchEvent(new ErrorEvent('error', { message: 'injected Lite fault' }));
+          }
           this.addEventListener('message', event => { if (event.data?.result) session.replies++; });
         }
         super.postMessage(data, ...rest);
@@ -430,6 +433,43 @@ lifecycle('Android adaptive worker starts one-hand Redmi on CPU without probes, 
 lifecycle('Android adaptive worker starts two-hand Redmi on CPU without probes, including restart', {},
   b => checkAdaptiveWorker(b, 2));
 
+lifecycle('Android Lite SIMD opt-in runs real worker and stops cleanly', {}, async b => {
+  const phone = { width: 392, height: 728, quality: 'auto',
+    userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/132.0.0.0 Mobile Safari/537.36' };
+  const app = await openApp(b, '/?lang=en&ultra4k=live&handWorker=auto&handProfile=redmi&handCount=2&debug=performance&handModel=lite', { phone });
+  await app.tracking();
+  await app.until(() => window.__camera.detectorStarts[0]?.replies >= 3, null, 'Lite detector results');
+  const start = await app.evaluate(() => ({
+    sessions: window.__camera.detectorStarts,
+    full: performance.getEntriesByType('resource').some(r => r.name.includes('hand_landmarker.v1.task')),
+  }));
+  assert.equal(start.sessions.length, 1);
+  assert.equal(start.sessions[0].model, 'lite');
+  assert.equal(start.sessions[0].delegate, 'CPU');
+  assert.equal(start.full, false);
+  await app.hide();
+  off(await app.state(), 'Lite hidden');
+  assert.equal(await app.evaluate(() => window.__camera.detectors), 0);
+});
+
+lifecycle('Android Lite SIMD runtime fault switches once to Full without reopening camera', {}, async b => {
+  const phone = { width: 392, height: 728, quality: 'auto',
+    userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/132.0.0.0 Mobile Safari/537.36' };
+  const app = await openApp(b, '/?lang=en&ultra4k=live&handWorker=auto&handProfile=redmi&handCount=2&debug=performance&handModel=lite', { phone });
+  await app.tracking();
+  await app.until(() => window.__camera.detectorStarts[0]?.replies >= 3, null, 'Lite detector results');
+  await app.evaluate(() => window.__camera.failLite());
+  await app.until(() => window.__camera.detectorStarts[1]?.replies >= 3, null, 'Full detector results');
+  const result = await app.evaluate(() => {
+    const { detectorStarts, peakWorkers, calls } = window.__camera;
+    return { models: detectorStarts.map(s => s.model), peakWorkers, calls };
+  });
+  assert.deepEqual(result, { models: ['lite', 'full'], peakWorkers: 1, calls: 1 });
+  await app.hide();
+  off(await app.state(), 'Full fallback hidden');
+  assert.equal(await app.evaluate(() => window.__camera.detectors), 0);
+});
+
 async function checkAdaptiveWorker(b, hands) {
   const phone = { width: 392, height: 728, quality: 'auto',
     userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/132.0.0.0 Mobile Safari/537.36' };
@@ -449,6 +489,7 @@ async function checkAdaptiveWorker(b, hands) {
     const session = start.detectorStarts.at(-1);
     assert.equal(session.delegate, 'CPU', 'synthetic camera has no hand pressure to trigger reselection');
     assert.equal(session.hands, hands);
+    assert.equal(session.model, 'full');
     await app.until(n => window.__camera.detectorStarts[n - 1].replies >= 3 &&
       Number(document.querySelector('#performance-dashboard')?.dataset.workerSamples) >= 3,
       attempt, 'live adaptive worker');

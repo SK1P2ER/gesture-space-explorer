@@ -15,6 +15,8 @@ import { gzipSync } from 'node:zlib';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const MODEL_FILE = 'hand_landmarker.v1.task';
+const LITE_FILE = 'hand_landmarker.lite.v1.task';
+const LITE_SHA256 = '13ba3f685a8a3e92ad018163bb97b4745ebae2e3a5c1161e2c834e596d5495f1';
 const MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const MODEL_SHA256 = 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1';
@@ -57,9 +59,14 @@ if (!existsSync(modelSrc)) {
 }
 if (sha256(await readFile(modelSrc)) !== MODEL_SHA256) fail(`${modelSrc} checksum mismatch`);
 
+// The local compatibility build is not interchangeable with the upstream Lite task.
+const liteSrc = join(root, 'assets', 'models', LITE_FILE);
+if (sha256(await readFile(liteSrc)) !== LITE_SHA256) fail(`${liteSrc} checksum mismatch`);
+
 const modelDest = join(root, 'public', 'models');
 await rm(modelDest, { recursive: true, force: true });
 await mkdir(modelDest, { recursive: true });
 await copyFile(modelSrc, join(modelDest, MODEL_FILE));
+await copyFile(liteSrc, join(modelDest, LITE_FILE));
 
-console.log(`[copy-mediapipe-assets] ok: mediapipe ${version}, ${MODEL_FILE}`);
+console.log(`[copy-mediapipe-assets] ok: mediapipe ${version}, ${MODEL_FILE}, ${LITE_FILE}`);

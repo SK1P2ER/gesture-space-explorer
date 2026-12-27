@@ -24,6 +24,7 @@ export async function createWorkerTracker(
   redmi = false,
   startupDeadline?: number,
   adaptTwoHands = false,
+  isLite = false,
 ): Promise<HandTracker> {
   signal?.throwIfAborted();
   const worker = new Worker(new URL('./hand.worker.ts', import.meta.url), { name: 'mobile-hand' });
@@ -52,7 +53,7 @@ export async function createWorkerTracker(
       worker.onerror = e => { e.preventDefault(); reject(new Error(e.message)); };
       worker.onmessage = ({ data }) => data.ready ? resolve() : reject(new Error(data.error));
       const adaptiveSolo = redmi && adaptTwoHands && cfg.numHands === 2 && delegate === 'CPU';
-      worker.postMessage({ cfg, ...engine, model, delegate, edge, adaptiveSolo });
+      worker.postMessage({ cfg, ...engine, model, modelKind: isLite ? 'lite' : 'full', delegate, edge, adaptiveSolo });
     });
     stopRun();
     signal?.throwIfAborted();
@@ -74,13 +75,14 @@ export async function createWorkerTracker(
       let callback: number;
       let watchdog: ReturnType<typeof setTimeout>;
       const timings = WorkerTimings.forDashboard(cfg.numHands, delegate, engine.wasm);
+      let invalid = 0;
       let copyMs = 0, postedAt = 0, bitmapEdge = 0;
       const budget = redmi ? undefined : new DetectorBudget();
-      const twoHandBudget = redmi && adaptTwoHands && cfg.numHands === 2 ? new TwoHandBudget() : undefined;
+      const twoHandBudget = redmi && adaptTwoHands && cfg.numHands === 2 ? new TwoHandBudget(isLite) : undefined;
       // Only the dimensions are reusable. Never cache the actual camera bitmap.
       let width = 0, height = 0, target = 0;
       let resize: ImageBitmapOptions | undefined;
-      let cadence = redmi ? new StillHandCadence() : undefined;
+      let cadence = redmi ? new StillHandCadence(isLite) : undefined;
       const videoClock = typeof video.requestVideoFrameCallback === 'function';
       const stop = () => {
         if (stopped) return;
@@ -107,6 +109,14 @@ export async function createWorkerTracker(
         if (document.hidden) return;
         try {
           // Do not act on gestures delayed by a long stall or suspension.
+          if (isLite) {
+            if (!validLiteResult(data.result, cfg.numHands)) {
+              if (++invalid >= 3) return fail(new Error('Malformed Lite tracking results'));
+              onFrame({ t: data.t, hands: [] }, 0);
+              return;
+            }
+            invalid = 0;
+          }
           const end = performance.now();
           const age = end - data.t;
           timings?.record(copyMs, postedAt, end, data.ms, bitmapEdge, data.result?.landmarks?.length === 2, age, data.detectorHands);
@@ -212,4 +222,19 @@ export async function createWorkerTracker(
       return stop;
     },
   };
+}
+
+// An empty scene is valid. Never feed a partial skeleton to gesture consumers.
+function validLiteResult(result: HandLandmarkerResult, max: number) {
+  if (!Array.isArray(result?.landmarks) || !Array.isArray(result.handedness) ||
+      result.landmarks.length > max || result.landmarks.length !== result.handedness.length) return false;
+  for (let i = 0; i < result.landmarks.length; i++) {
+    const points = result.landmarks[i], side = result.handedness[i]?.[0];
+    if (!Array.isArray(points) || points.length !== 21 || !Number.isFinite(side?.score) ||
+        side.score < 0 || side.score > 1 || (side.categoryName !== 'Left' && side.categoryName !== 'Right')) return false;
+    for (const p of points) {
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) return false;
+    }
+  }
+  return true;
 }

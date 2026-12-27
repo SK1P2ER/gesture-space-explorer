@@ -1,6 +1,28 @@
 import { expect, it } from 'vitest';
 import { DetectorBudget, TwoHandBudget } from '../src/tracking/mobileDetectorInput';
 
+it('targets 12 Hz only on Lite pairs and restores acquisition detail on dropout', () => {
+  const lite = new TwoHandBudget(true);
+  const full = new TwoHandBudget(false);
+  let t = 0;
+  const feed = (n: number, ms: number, hands = 2) => {
+    for (let i = 0; i < n; ++i) {
+      t += ms;
+      for (const budget of [lite, full]) budget.record(ms, hands, t, ms - 2);
+    }
+    return [lite.edge, full.edge];
+  };
+  expect(feed(15, 83)).toEqual([384, 384]);
+  expect(feed(3, 100)).toEqual([384, 384]);
+  expect(feed(1, 100)).toEqual([320, 384]);
+  expect(feed(60, 75)).toEqual([320, 384]);
+  expect(feed(60, 60)).toEqual([384, 384]);
+  expect(feed(140, 100)).toEqual([384, 384]);
+  expect(feed(15, 100)).toEqual([320, 384]);
+  expect(feed(1, 100, 1)).toEqual([384, 384]);
+  expect(feed(15, 100)).toEqual([384, 384]);
+});
+
 it('does not oscillate across brief stalls, moderate load or brief headroom', () => {
   const budget = new DetectorBudget();
   const feed = (count: number, ms: number) => {

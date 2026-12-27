@@ -21,6 +21,14 @@ function samePose(hand: Hand, anchor: Hand) {
 /** Per-run Redmi policy. Skip capture before bitmap allocation. No timers
  * or retained camera images. A changed pose lifts the cap on this reply. */
 export class StillHandCadence {
+  // At 30 camera Hz, waiting a full 12 Hz period can quantize a
+  // stationary hand down to 10 Hz. Leave the second camera tick eligible.
+  private readonly stillInterval: number;
+
+  constructor(lite = false) {
+    this.stillInterval = lite ? 60 : 125;
+  }
+
   private anchor?: Hand;
   private since = 0;
   private samples = 0;
@@ -42,6 +50,6 @@ export class StillHandCadence {
       this.samples = 0;
     }
     this.last = t;
-    if (++this.samples >= 6 && t - this.since >= 750 && !discoveryPending) this.next = t + 125;
+    if (++this.samples >= 6 && t - this.since >= 750 && !discoveryPending) this.next = t + this.stillInterval;
   }
 }

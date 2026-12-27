@@ -2,8 +2,10 @@ import { HandLandmarker } from '@mediapipe/tasks-vision';
 import type { Config } from '../config';
 
 type Init = {
+  modelKind?: 'lite' | 'full';
   delegate: 'GPU' | 'CPU'; cfg: Config['tracking']; loader: Blob; binary: Blob; model: ArrayBuffer; edge?: number; adaptiveSolo?: boolean;
 };
+let modelKind: 'lite' | 'full' = 'full';
 let detector: HandLandmarker;
 let cfgHands: number;
 let solo: HandLandmarker | undefined;
@@ -132,10 +134,13 @@ async function init({ cfg, loader, binary, model, delegate, edge = 640, adaptive
 
 self.onmessage = async ({ data }: MessageEvent<Init | { bitmap: ImageBitmap; t: number }>) => {
   try {
-    if ('cfg' in data) return await init(data);
+    if ('cfg' in data) {
+      modelKind = data.modelKind ?? 'full';
+      return await init(data);
+    }
     const start = performance.now();
     const { result, fastPath } = detect(data.bitmap, data.t);
-    self.postMessage({ t: data.t, ms: performance.now() - start, detectorHands: fastPath ? 1 : cfgHands,
+    self.postMessage({ modelKind, t: data.t, ms: performance.now() - start, detectorHands: fastPath ? 1 : cfgHands,
       result: { landmarks: result.landmarks, handedness: result.handedness } });
   } catch (e) {
     self.postMessage({ error: String(e) });

@@ -6,6 +6,17 @@ function pose(x = 0.5): Hand {
   return { handedness: 'Left', score: 1, landmarks: Array.from({length:21}, () => [x, 0.5, 0]) };
 }
 
+it('allows Lite a second 30 Hz camera tick for a steady hand and bypasses the cap for discovery', () => {
+  const cadence = new StillHandCadence(true);
+  for (let t = 0; t <= 900; t += 100) cadence.record({t, hands: [pose()]});
+  expect(cadence.ready(900 + 1000 / 30)).toBe(false);
+  expect(cadence.ready(900 + 2000 / 30)).toBe(true);
+  cadence.record({t: 970, hands: [pose()]}, true);
+  expect(cadence.ready(980)).toBe(true);
+  cadence.record({t: 1010, hands: [pose(), pose()]});
+  expect(cadence.ready(1020)).toBe(true);
+});
+
 it('keeps full speed for a slow pan and caps only a sustained fixed pose', () => {
   const cadence = new StillHandCadence();
   for (let i = 0; i < 20; i++) {

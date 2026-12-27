@@ -1,6 +1,8 @@
 import { FilesetResolver, HandLandmarker, type HandLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { Config } from '../config';
 import { loadAsset } from '../net/assetQueue';
+import { loadLiteModel, wantsLiteModel } from './liteModel';
+import { withFullRecovery } from './liteRecovery';
 import { handProfile } from './handProfile';
 import { DelegateBenchmark } from './delegateBenchmark';
 import { WorkerChoice } from './workerChoice';
@@ -85,18 +87,45 @@ export async function createHandTracker(
 ): Promise<HandTracker> {
   signal?.throwIfAborted();
   const shares = [0, 0], report = (which: number) => (fraction: number) => { shares[which] = fraction; onProgress((shares[0] + shares[1]) / 2); };
-  const [engine, model] = await Promise.all([
-    FilesetResolver.forVisionTasks(WASM_PATH).then((paths) => fetchEngine(paths, report(0), signal)),
-    loadAsset(MODEL_PATH, { signal, onProgress: report(1), priority: 3 }),
-  ]);
-  signal?.throwIfAborted();
-
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   const search = typeof location !== 'undefined' ? location.search : '';
+  const mode = new URLSearchParams(search).get('handWorker');
+  const { single, redmi } = handProfile(ua, search);
+  const workerConfig = single ? { ...cfg, numHands: 1 } : cfg;
+  const requestLite = wantsLiteModel(search) && mode !== 'gpu' && useHandWorker(ua, search) && mobileLive?.();
+  const full = (abort?: AbortSignal, onProgress?: (fraction: number) => void) =>
+    loadAsset(MODEL_PATH, { signal: abort, onProgress, priority: 3 });
+  const paths = FilesetResolver.forVisionTasks(WASM_PATH);
+  // Only opt-in Android CPU workers may use Lite. Never feed experimental
+  // weights to a GPU, a scalar engine or the main-thread fallback.
+  const [engine, loaded] = await Promise.all([
+    paths.then(p => fetchEngine(p, report(0), signal)),
+    requestLite ? paths.then(async p => {
+      if (wasmFlavor(p.wasmBinaryPath) === 'simd') {
+        try { return { lite: true, ...await loadLiteModel(report(1), signal) }; }
+        catch { signal?.throwIfAborted(); }
+      }
+      return full(signal, report(1));
+    }) : full(signal, report(1)),
+  ]);
+  signal?.throwIfAborted();
+  let model: {data: ArrayBuffer} = loaded;
+  if ('lite' in loaded) {
+    const cpuWorker = (bytes: ArrayBuffer, abort: AbortSignal | undefined, isLite: boolean) =>
+      createWorkerTracker(workerConfig, engine, bytes, toFrame, abort, 'CPU', undefined,
+        redmi, undefined, redmi && workerConfig.numHands === 2 && mode === 'auto', isLite);
+    if (mobileLive?.()) {
+      try {
+        const lite = await cpuWorker(loaded.data, signal, true);
+        return withFullRecovery(lite, async abort => cpuWorker((await full(abort)).data, abort, false), signal);
+      } catch {
+        signal?.throwIfAborted();
+      }
+    }
+    model = await full(signal, report(1));
+    signal?.throwIfAborted();
+  }
   if (mobileLive?.() && useHandWorker(ua, search)) {
-    const { single, redmi } = handProfile(ua, search);
-    const mode = new URLSearchParams(search).get('handWorker');
-    const workerConfig = single ? { ...cfg, numHands: 1 } : cfg;
     const adaptive = redmi && mode === 'auto';
     // Redmi Auto starts directly on CPU for both supported hand counts.
     // Keep the deadline for cleanup and fallback on a slow startup.

@@ -244,6 +244,10 @@ export function pause(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-const queue = new AssetQueue({ integrity: typeof __ASSET_INTEGRITY__ === 'undefined' ? {} : __ASSET_INTEGRITY__ });
+const integrity: IntegrityMap = typeof __ASSET_INTEGRITY__ === 'undefined' ? {} : __ASSET_INTEGRITY__;
+const queue = new AssetQueue({ integrity });
+export function hasAssetDigest(key: string, digest: string) {
+  return integrity[key]?.[1] === digest;
+}
 /** Every large file goes through one queue, so the cap holds for the whole page. */
 export const loadAsset = (url: string, options?: AssetOptions) => queue.load(url, options);
