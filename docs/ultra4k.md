@@ -23,6 +23,7 @@ Compare on the same device with Auto quality and a stationary phone. Use a fresh
 - Baseline solar view uses `?lang=en&debug=performance`.
 - Adaptive uses `?lang=en&debug=performance&ultra4k=live`. The existing detector is the default.
 - Android only, add `&handWorker=gpu` or `&handWorker=cpu` to test a dedicated detector. Selecting `handDelegate` overrides the experiment. Unsupported browsers or worker startup errors use the ordinary detector. If an active worker fails or stalls for three seconds, the session stops and releases the camera.
+- The GPU worker runs one blank frame before reporting ready (15 s startup limit including initialization). This frame never drives gestures. CPU worker startup remains bounded at 6 s. Set CAMERA_LIFECYCLE_GPU=1 for the optional cold GPU browser regression.
 - The worker accepts one bitmap at a time with a maximum long side of 640 pixels. Results older than 250 ms cannot trigger gestures. The ordinary live path also bounds oversized inputs, using the video directly when already small.
 - The debug dashboard exposes cumulative submissions, callbacks and frames with hands. P95 values cover up to 120 recent samples. Submission latency starts at detector dispatch and excludes camera capture and display scan-out. A synthetic camera has no hands and cannot validate pointing accuracy, jitter or selection.
 

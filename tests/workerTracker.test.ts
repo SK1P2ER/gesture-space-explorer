@@ -13,8 +13,8 @@ let worker: FakeWorker;
 let clock: AbortController;
 const bitmap = { close: vi.fn() };
 const capture = vi.fn(async () => bitmap);
-const init = () => createWorkerTracker(config.tracking, {loader:new Blob(), binary:new Blob()},
-  new ArrayBuffer(1), (result,t) => ({ t, hands: result.landmarks?.map(() => ({handedness: 'Left',score:1,landmarks:[]})) ?? [] }), clock.signal);
+const init = (delegate?: 'CPU' | 'GPU') => createWorkerTracker(config.tracking, {loader:new Blob(), binary:new Blob()},
+  new ArrayBuffer(1), (result,t) => ({ t, hands: result.landmarks?.map(() => ({handedness: 'Left',score:1,landmarks:[]})) ?? [] }), clock.signal, delegate);
 beforeEach(() => {
   vi.useFakeTimers();
   clock = new AbortController();
@@ -101,11 +101,49 @@ it('rejects cancelled initialization and terminates before any video is sent', a
   expect(worker.terminate).toHaveBeenCalledOnce();
 });
 
-it('times out startup to let the existing tracker initialize', async () => {
-  const pending=expect(init()).rejects.toThrow('startup timeout');
-  await vi.advanceTimersByTimeAsync(6001);
+it.each([['CPU', 6000], ['GPU', 15000]] as const)('bounds %s initialization at %i ms and ignores delayed readiness', async (delegate, limit) => {
+  const pending = expect(init(delegate)).rejects.toThrow('startup timeout');
+  await vi.advanceTimersByTimeAsync(limit - 1);
+  expect(worker.terminate).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
   await pending;
+  worker.reply({ready:true});
+  clock.abort();
   expect(worker.terminate).toHaveBeenCalledOnce();
+  expect(worker.postMessage).toHaveBeenCalledTimes(1);
+  expect(capture).not.toHaveBeenCalled();
+});
+
+it('allows a four-second GPU warm-up but keeps the first live frame watchdog at three seconds', async () => {
+  const pending = init('GPU');
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(worker.postMessage).toHaveBeenCalledWith(expect.objectContaining({delegate:'GPU'}));
+  expect(capture).not.toHaveBeenCalled();
+  worker.reply({ready:true});
+  const task = await pending;
+  const camera = new FakeVideo();
+  const frame = vi.fn(), fatal = vi.fn();
+  task.run(camera.element, frame, fatal);
+  camera.frame();
+  await vi.advanceTimersByTimeAsync(2999);
+  expect(capture).toHaveBeenCalledOnce();
+  expect(fatal).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(fatal).toHaveBeenCalledWith(expect.objectContaining({message:'Hand worker stalled'}));
+  expect(camera.frames.size).toBe(0);
+  expect(frame).not.toHaveBeenCalled();
+});
+
+it('cancels a GPU warm-up even if ready arrives immediately after abort', async () => {
+  const pending = init('GPU');
+  await vi.advanceTimersByTimeAsync(4000);
+  clock.abort();
+  worker.reply({ready:true});
+  await expect(pending).rejects.toMatchObject({name:'AbortError'});
+  expect(vi.getTimerCount()).toBe(0);
+  expect(worker.terminate).toHaveBeenCalledOnce();
+  expect(worker.postMessage).toHaveBeenCalledTimes(1);
+  expect(capture).not.toHaveBeenCalled();
 });
 
 it('drops a late hand result instead of replaying an obsolete gesture', async () => {

@@ -3,6 +3,7 @@
 // fails the case if the tab never really went hidden.
 //   npm run build; npm run test:camera-lifecycle          # the built app (vite preview)
 //   CAMERA_LIFECYCLE_DEV=1 npm run test:camera-lifecycle  # the dev server; adds the Guided case, which needs the dev-only window.__app
+//   CAMERA_LIFECYCLE_GPU=1 adds the cold GPU worker case on hosts with WebGL support. CPU fallback fails this case.
 //   CAMERA_LIFECYCLE_ONLY=<regex>: only the matching cases. CAMERA_LIFECYCLE_ARTIFACTS=<folder>: screenshots of the changed controls,
 //   and how the documents loaded for a case that failed or hit a failed load.
 // EVIDENCE LABELS: every camera here is Chromium's FAKE camera (--use-fake-device-for-media-stream), and the Guided case's 👍 is an
@@ -337,21 +338,24 @@ before(async () => {
 });
 after(() => server?.close());
 
-async function openAndroidWorker(b) {
+async function openAndroidWorker(b, delegate = 'cpu') {
   const phone = { width: 392, height: 728, quality: 'auto',
     userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/132.0.0.0 Mobile Safari/537.36' };
-  const app = await openApp(b, '/?lang=en&ultra4k=live&handWorker=cpu&debug=performance', { phone });
+  const app = await openApp(b, `/?lang=en&ultra4k=live&handWorker=${delegate}&debug=performance`, { phone });
   await app.tracking();
   await app.until(() => Number(document.querySelector('#performance-dashboard')?.dataset.handCallbacks) >= 5,
     null, 'worker results');
   const workers = () => app.evaluate(() => window.__camera.detectors);
   assert.equal(await workers(), 1);
-  assert.equal((await app.state()).live, 1);
+  const state = await app.state();
+  assert.equal(state.live, 1);
+  assert.equal(state.calls, 1);
+  assert.ok(state.statusText.includes(`(${delegate.toUpperCase()})`), `Expected ${delegate} worker, got ${state.statusText}`);
   return { app, workers };
 }
 
-lifecycle('Android live worker stops on one idle Camera OFF tap and stays off after reload', {}, async b => {
-  const { app, workers } = await openAndroidWorker(b);
+async function checkIdleWorkerStop(b, delegate) {
+  const { app, workers } = await openAndroidWorker(b, delegate);
   const spot = await app.until(() => {
     const point = window.__camera.point('#camera-off');
     return document.body.classList.contains('immersive') && point?.ok && point;
@@ -385,7 +389,14 @@ lifecycle('Android live worker stops on one idle Camera OFF tap and stays off af
   off(state, 'reloaded worker tab');
   assert.equal(state.calls, 0, 'reload must not reacquire the camera');
   assert.equal(await workers(), 0);
-});
+}
+
+lifecycle('Android live worker stops on one idle Camera OFF tap and stays off after reload', {},
+  b => checkIdleWorkerStop(b, 'cpu'));
+if (process.env.CAMERA_LIFECYCLE_GPU === '1') {
+  lifecycle('Android live worker cold GPU stops on one idle Camera OFF tap and stays off after reload', {},
+    b => checkIdleWorkerStop(b, 'gpu'));
+}
 
 lifecycle('Android live worker submits frames and releases the camera when hidden', {}, async b => {
   const { app, workers } = await openAndroidWorker(b);

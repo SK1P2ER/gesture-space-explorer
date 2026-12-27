@@ -30,7 +30,8 @@ export async function createWorkerTracker(
   try {
     await new Promise<void>((resolve, reject) => {
       const abort = () => reject(signal?.reason);
-      const timer = setTimeout(() => reject(new Error('Hand worker startup timeout')), 6000);
+      const startupMs = delegate === 'GPU' ? 15_000 : 6000;
+      const timer = setTimeout(() => reject(new Error('Hand worker startup timeout')), startupMs);
       signal?.addEventListener('abort', abort, { once: true });
       stopRun = () => {
         clearTimeout(timer);
@@ -54,7 +55,7 @@ export async function createWorkerTracker(
     run(video, onFrame, onFatal) {
       if (disposed) throw new Error('Disposed worker');
       stopRun();
-      let stopped = false, busy = false, lastMedia = -1, lastTs = -1;
+      let stopped = false, busy = false, lastMedia = -1, lastTs = 0;
       let callback: number;
       let watchdog: ReturnType<typeof setTimeout>;
       const videoClock = typeof video.requestVideoFrameCallback === 'function';

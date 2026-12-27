@@ -17,6 +17,17 @@ async function init({ cfg, loader, binary, model, delegate }: Init) {
       canvas: new OffscreenCanvas(1, 1),
       runningMode: 'VIDEO', ...cfg,
     });
+    // GPU setup can continue into the first inference. Pay that cost before
+    // accepting live frames. Never publish the synthetic result.
+    if (delegate === 'GPU') {
+      const canvas = new OffscreenCanvas(640, 480);
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('GPU warm-up canvas unavailable');
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      const blank = canvas.transferToImageBitmap();
+      try { detector.detectForVideo(blank, 0); }
+      finally { blank.close(); }
+    }
     self.postMessage({ ready: true });
   } finally {
     URL.revokeObjectURL(wasmLoaderPath);
