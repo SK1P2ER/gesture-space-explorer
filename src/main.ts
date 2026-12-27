@@ -199,7 +199,8 @@ rig.setSystemRadius(outermost.orbitRadius + outermost.radius);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 rig.reducedMotion = system.shootingStars.reducedMotion = reducedMotion.matches; // fly-ins become cuts; no shooting stars
 reducedMotion.addEventListener('change', (e) => (rig.reducedMotion = system.shootingStars.reducedMotion = e.matches));
-const iceSaturn = entryQuery.get('saturn') === 'v2';
+const saturnV3 = entryQuery.get('saturn') === 'v3';
+const iceSaturn = saturnV3 || entryQuery.get('saturn') === 'v2';
 const cinematicSaturn = entryQuery.get('saturn') === 'cinematic';
 focusCamera(0, true);
 const pipeline = new ScenePipeline(renderer, system.scene, rig.camera, config.render);
@@ -253,16 +254,24 @@ if (cinematicSaturn) {
   }).catch(error => console.warn('Keeping original Saturn', error));
   if (import.meta.hot) import.meta.hot.dispose(() => { disposed = true; saturnEffect?.dispose(); });
 }
+type IceV3 = Awaited<ReturnType<typeof import('./saturn/v3').installSaturnV3>>;
 let iceSystem: Awaited<ReturnType<typeof import('./saturn/v2').installSaturnV2>> | undefined;
+let tourSystem: IceV3 | undefined;
 if (iceSaturn) {
   const saturn = system.nodes.find(node => node.body.id === 'saturn');
   const max = renderer.capabilities.maxTextureSize;
   const tier = max < 4096 || state.qualitySetting === 'low' ? 'lite'
     : mobileDevice ? 'high' : max < 8192 || state.qualitySetting === 'high' ? 'balanced' : 'ultra';
   let disposed = false;
-  if (saturn) void import('./saturn/v2').then(module =>
-    module.installSaturnV2(saturn, tier, rig, system.scene, venusVersion !== 'v3' && venusVersion !== 'v2')
-  ).then(effect => {
+  if (saturn) void (saturnV3 ? import('./saturn/v3') : import('./saturn/v2')).then(async module => {
+    const sky = venusVersion !== 'v3' && venusVersion !== 'v2';
+    if ('installSaturnV3' in module) {
+      const result = await module.installSaturnV3(saturn,tier,rig,system.scene,sky);
+      if (!disposed) tourSystem = result;
+      return result;
+    }
+    return module.installSaturnV2(saturn,tier,rig,system.scene,sky);
+  }).then(effect => {
     if (disposed) effect.dispose();
     else iceSystem = effect;
   }).catch(error => console.warn('Keeping original Saturn', error));
@@ -890,6 +899,9 @@ missionOverlay.onMoonPostcard = () => {
   }
 };
 const countdownGesture = new CountdownGesture();
+if (saturnV3) bus.on(intent => {
+  if (intent.type === 'rotate' || intent.type === 'zoom') tourSystem?.stop();
+});
 bus.on(createIntentHandler({ state, modes, rig, clock, overlay, gestureHud, photo, mission, build, setFocus,
   beforeMission: (intent) => {
     if (missionLocked?.(intent)) return true;
@@ -1476,6 +1488,7 @@ renderer.setAnimationLoop((now) => {
   if (view !== 'chase') {
     rig.setTarget(view?.target ?? system.worldPosition(state.focus, focusPos));
     rig.update(dt);
+    tourSystem?.apply();
   } else if (!cinematic.active && !previewCamera?.active) {
     if (modes.mode === 'docking' && !cleanView.active) {
       // The landing camera still follows the same rocket and pad. Reserve the
