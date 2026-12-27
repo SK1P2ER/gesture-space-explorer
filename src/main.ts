@@ -204,6 +204,16 @@ const pipeline = new ScenePipeline(renderer, system.scene, rig.camera, config.re
 pipeline.bloomEnabled = PROFILES[state.quality].bloom;
 pipeline.setSamples(PROFILES[state.quality].msaa);
 const ultraGuard = new UltraGuard();
+let goldenVenus: Awaited<ReturnType<typeof import('./venus').installGoldenVenus>> | undefined;
+if (entryQuery.get('venus') === 'golden') {
+  const venus = system.nodes.find(node => node.body.id === 'venus');
+  let disposed = false;
+  if (venus) void import('./venus').then(module => module.installGoldenVenus(venus)).then(effect => {
+    if (disposed) effect.dispose();
+    else goldenVenus = effect;
+  }).catch(error => console.warn('Venus texture unavailable, keeping original appearance', error));
+  if (import.meta.hot) import.meta.hot.dispose(() => { disposed = true; goldenVenus?.dispose(); });
+}
 const livingSun = entryQuery.get('livingSun') === 'v6' ? attachSun(renderer, system.nodes[0], mobileDevice) : null;
 const sunPanel = livingSun && createSunPanel(rig, BODIES[0].radius, () => setFocus(0), livingSun.track);
 if (import.meta.hot) import.meta.hot.dispose(() => { sunPanel?.dispose(); livingSun?.dispose(); });
@@ -1325,6 +1335,7 @@ renderer.setAnimationLoop((now) => {
   lastNow = now;
   if (clock.advance(dt)) gestureHud.flash(t('timeLimit', state.lang));
   system.update(clock.time, clock.effectiveRate, dt);
+  if (!reducedMotion.matches && !document.hidden && (modes.mode === 'focus' || modes.mode === 'solarView')) goldenVenus?.advance(dt);
   if (pendingLink) {
     pendingLink = false;
     applyLink();
