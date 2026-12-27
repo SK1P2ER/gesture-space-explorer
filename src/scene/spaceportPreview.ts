@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadAsset } from '../net/assetQueue';
+import { fetchDecoder } from '../net/decoder';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SpaceportCollision, type SpaceportSite, type LandmarkId } from './spaceportCollision';
@@ -181,23 +183,22 @@ export class SpaceportPreview {
     this.loading = true;
     const started = performance.now();
     try {
-      this.draco.setDecoderPath(`${ASSET_ROOT}draco/`).setWorkerLimit(1);
+      this.draco.setWorkerLimit(1);
       // The optional A/B variant shares navigation and animations with the coastal export.
       // Only this renderer reads the flag; Ground keeps the audited full model.
       const model = new URLSearchParams(location.search).get('previewModel') === 'lite'
         ? 'tanegashima-m03-lite.glb' : 'tanegashima-m03.glb';
-      const [response, metadata, vehicleData] = await Promise.all([
-        fetch(`${ASSET_ROOT}${model}`, { signal }), fetch(`${ASSET_ROOT}site.json`, { signal }), fetchSpceLineVehicle(ASSET_ROOT, signal),
+      const [asset, metadata, vehicleData, decoder] = await Promise.all([
+        loadAsset(`${ASSET_ROOT}${model}`, { signal, priority: 1 }), loadAsset(`${ASSET_ROOT}site.json`, { signal, priority: 1 }), fetchSpceLineVehicle(ASSET_ROOT, signal),
+        fetchDecoder(signal),
       ]);
-      if (!response.ok) throw new Error(`Spaceport asset: HTTP ${response.status}`);
-      if (!metadata.ok) throw new Error(`Spaceport navigation: HTTP ${metadata.status}`);
-      const site = await metadata.json() as SpaceportSite;
+      this.draco.setDecoderPath(decoder);
+      const site = JSON.parse(new TextDecoder().decode(metadata.data)) as SpaceportSite;
       this.collision = new SpaceportCollision(site);
       // The Blender terminal camera sits 32 cm below the broad roof collider.
       this.terminalCollision = new SpaceportCollision(site, .2);
-      const data = await response.arrayBuffer();
       if (signal.aborted) return;
-      const gltf = await new GLTFLoader().setDRACOLoader(this.draco).parseAsync(data, ASSET_ROOT);
+      const gltf = await new GLTFLoader().setDRACOLoader(this.draco).parseAsync(asset.data, ASSET_ROOT);
       if (signal.aborted || this.disposed) { disposeTree(gltf.scene); return; }
       const spceLine = await loadSpceLineVehicle(ASSET_ROOT, this.draco, signal, vehicleData, (m) => this.daylight.reflect(m));
       if (signal.aborted || this.disposed) {

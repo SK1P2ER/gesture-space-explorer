@@ -344,7 +344,7 @@ describe('Tanegashima 2126 and 2127 load on their own', () => {
     expect(files.length).toBeGreaterThan(100);
     const bad = files.flatMap((f) => statics(f).filter((from) => /(^|\/)spaceport(2127)?(\/|$)/.test(from)).map((from) => `${f} → ${from}`));
     expect(bad).toEqual([]);
-    expect(statics('src/scene/localSpaceport.ts')).toEqual([]); // every import there is a type or import()
+    expect(statics('src/scene/localSpaceport.ts')).toEqual(['../net/loadCode']); // every other import there is a type or import()
   });
   it('2127 is the default, and neither Guided nor the AstroLife hub sets a loader', () => {
     const main = readFileSync('src/main.ts', 'utf8');

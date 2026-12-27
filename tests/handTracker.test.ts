@@ -1,8 +1,16 @@
+import { gzipSync } from 'node:zlib';
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../src/config';
 import { createHandTracker, resolveInitialDelegate, type HandTracker } from '../src/tracking/handTracker';
 import { deferred, FakeVideo } from './helpers/media';
+
+// These detector fixtures use synthetic bytes, independent of the installed model.
+vi.mock('../src/net/assetQueue', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/net/assetQueue')>();
+  const queue = new actual.AssetQueue();
+  return { ...actual, loadAsset: queue.load.bind(queue) };
+});
 
 vi.mock('@mediapipe/tasks-vision', () => ({
   FilesetResolver: { forVisionTasks: vi.fn() },
@@ -57,8 +65,13 @@ describe('MediaPipe task and inference loop ownership', () => {
   });
 
   it('rejects an HTTP 503 model load without allocating a task', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(new Response('Unavailable', { status: 503 }));
-    await expect(createHandTracker(config.tracking, vi.fn())).rejects.toThrow('HTTP 503');
+    vi.useFakeTimers(); // the download is tried three times first
+    try {
+      vi.mocked(fetch).mockImplementation(async () => new Response('Unavailable', { status: 503 }));
+      const rejected = expect(createHandTracker(config.tracking, vi.fn())).rejects.toThrow('HTTP 503');
+      await vi.runAllTimersAsync(); await rejected;
+    } finally { vi.useRealTimers(); }
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('.task'))).toHaveLength(3);
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -71,10 +84,51 @@ describe('MediaPipe task and inference loop ownership', () => {
     const active = new AbortController();
     const task = await createHandTracker(config.tracking, vi.fn(), active.signal);
     owned.push(task);
-    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('hand_landmarker.v1.task'), { signal: active.signal });
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('hand_landmarker.v1.task'), { signal: expect.any(AbortSignal) });
   });
 
-  it('closes a task returned after initialization was cancelled', async () => {
+  it('hands MediaPipe an engine that has already arrived: packed on the way, unpacked here', async () => {
+    const engine = new Uint8Array([0, 97, 115, 109, 7]), asked: string[] = [], made: Blob[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { made.push(blob as Blob); return `blob:${made.length}`; });
+    const revoked = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.mocked(fetch).mockImplementation(async (url) => { asked.push(String(url)); return new Response(String(url).endsWith('.wasm.gzip') ? gzipSync(engine) : 'loader'); });
+    await tracker();
+    expect(asked).toContain('local.wasm.gzip'); expect(asked).toContain('local.js'); expect(asked).not.toContain('local.wasm');
+    expect(made.map((b) => b.type).sort()).toEqual(['application/wasm', 'text/javascript']);
+    expect(new Uint8Array(await made.find((b) => b.type === 'application/wasm')!.arrayBuffer())).toEqual(engine);
+    expect(create.mock.calls[0][0]).toEqual({ wasmLoaderPath: expect.stringMatching(/^blob:/), wasmBinaryPath: expect.stringMatching(/^blob:/) });
+    expect(revoked).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes the plain engine where the browser cannot unpack', async () => {
+    vi.stubGlobal('DecompressionStream', undefined);
+    await tracker();
+    expect(vi.mocked(fetch).mock.calls.map((c) => c[0])).toContain('local.wasm');
+  });
+
+  it('keeps no engine URLs if the model fails after the engine has downloaded', async () => {
+    const model = deferred<Response>();
+    const allocated = vi.spyOn(URL, 'createObjectURL');
+    const progress = vi.fn();
+    vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('.task') ? model.promise : new Response('wasm'));
+    const rejected = expect(createHandTracker(config.tracking, progress)).rejects.toThrow('HTTP 404');
+    await vi.waitFor(() => expect(progress).toHaveBeenCalledWith(.5));
+    model.resolve(new Response('', { status: 404 }));
+    await rejected;
+    expect(allocated).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('revokes the first URL if allocating the second fails', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValueOnce('blob:loader').mockImplementationOnce(() => { throw new Error('allocation failed'); });
+    const revoked = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    await expect(createHandTracker(config.tracking, vi.fn())).rejects.toThrow('allocation failed');
+    expect(revoked).toHaveBeenCalledExactlyOnceWith('blob:loader');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('revokes URLs immediately and closes a task returned after initialization was cancelled', async () => {
+    const revoked = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     const pendingTask = deferred<HandLandmarker>();
     create.mockReturnValueOnce(pendingTask.promise);
     const abort = new AbortController();
@@ -82,8 +136,10 @@ describe('MediaPipe task and inference loop ownership', () => {
     const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     await vi.waitFor(() => expect(create).toHaveBeenCalled());
     abort.abort();
+    expect(revoked).toHaveBeenCalledTimes(2);
     pendingTask.resolve(detector as unknown as HandLandmarker);
     await rejected;
+    expect(revoked).toHaveBeenCalledTimes(2);
     expect(detector.close).toHaveBeenCalledTimes(1);
     expect(create).toHaveBeenCalledTimes(1);
   });

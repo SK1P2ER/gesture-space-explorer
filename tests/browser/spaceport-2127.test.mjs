@@ -27,10 +27,10 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
-async function open(address, { block = null, ground = true } = {}) {
-  const context = await browser.newContext({ viewport: PHONE, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+async function open(address, { block = null, answer = (route) => route.abort(), ground = true, desktop = false } = {}) {
+  const context = await browser.newContext(desktop ? { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' } : { viewport: PHONE, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+  if (!desktop) await context.addInitScript(() => localStorage.setItem('gse.quality', 'low'));
   await context.addInitScript(() => {
-    localStorage.setItem('gse.quality', 'low');
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('test: no camera', 'NotAllowedError'); };
     window.__contexts = [];
     const get = HTMLCanvasElement.prototype.getContext;
@@ -45,7 +45,7 @@ async function open(address, { block = null, ground = true } = {}) {
   const errors = [], requests = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('request', (r) => requests.push(new URL(r.url()).pathname));
-  if (block) await page.route(block, (route) => route.abort());
+  if (block) await page.route(block, answer);
   await page.goto(url + address);
   if (ground) await grounded(page);
   return { context, page, errors, requests };
@@ -55,6 +55,17 @@ const grounded = async (page) => {
   await page.waitForSelector('#scene[data-site-detail="ready"]', { state: 'attached' });
 };
 const designed = (page) => page.evaluate(() => !!window.__app.localSpaceport.scene?.design);
+// Exercise the same controls for the automatic fallback and a voluntary switch.
+async function roundTripViaEarthMap(page, requests) {
+  const before = requests.filter((r) => CITY.test(r)).length;
+  await page.locator('#earth-map').evaluate((button) => button.click());
+  await page.waitForFunction(() => !window.__app.localSpaceport.requested && !document.querySelector('#enter-spaceport').hidden);
+  await page.locator('#enter-spaceport').evaluate((button) => button.click());
+  assert.equal(await page.evaluate(() => window.__app.localSpaceport.active), true, 'the ready port returns immediately');
+  await grounded(page);
+  assert.equal(await designed(page), false);
+  assert.equal(requests.filter((r) => CITY.test(r)).length, before, 'Earth map did not restart city downloads');
+}
 const query = (page) => page.evaluate(() => Object.fromEntries(new URLSearchParams(location.search)));
 
 test('the bare address opens the city, and the address bar then names it', async (t) => {
@@ -122,11 +133,97 @@ test('without a graphics card the bare address opens the solar system, and the p
 });
 
 test('a city that cannot be downloaded leaves the authored port, and a flight can still be planned', async () => {
-  const { context, page, errors } = await open(CITY_LINK, { block: /\/spaceport2127\/[^?]*\.(glb|bin|json|hdr)/ });
+  const { context, page, errors, requests } = await open(CITY_LINK, { block: /\/spaceport2127\/[^?]*\.(glb|bin|json|hdr)/ });
   try {
     assert.equal(await designed(page), false);
+    await roundTripViaEarthMap(page, requests);
     await page.locator('#terminal-start').click();
     await page.locator('#destination-picker .sl-selector').waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('on a phone, switch a slow city to the smaller port, preview it and retry the city', async () => {
+  const held = [];
+  let slow = true;
+  const { context, page, errors, requests } = await open('/?base=tanegashima&site=ground&flags=spaceport2127&lang=en', {
+    block: /\/spaceport2127\/[^?]*\.glb$/, ground: false,
+    answer: (route) => { if (slow) held.push(route.request()); else return route.continue(); },
+  });
+  try {
+    const button = page.locator('#spaceport-data-mode');
+    await page.locator('.spaceport-view-caption').filter({ hasText: /Files loaded [1-9]/ }).waitFor();
+    if (!held.length) await page.waitForRequest(/\/spaceport2127\/[^?]*\.glb$/);
+    assert.equal(await button.textContent(), 'Use less data');
+    await button.tap();
+    await grounded(page);
+    assert.equal(await designed(page), false);
+    assert.ok(held.length && held.every((r) => r.failure()), 'the smaller port cancels the pending city files');
+    await roundTripViaEarthMap(page, requests);
+    const count = () => requests.filter((r) => CITY.test(r)).length;
+    const before = count();
+    await page.locator('#terminal-details').tap();
+    await page.locator('[data-ui="spaceport-entry"]').tap();
+    await page.waitForFunction(() => window.__app.spaceport.viewer && document.querySelector('#spaceport-view .spaceport-status')?.hidden);
+    assert.equal(await page.evaluate(() => !!window.__app.spaceport.viewer.design), false);
+    assert.equal(count(), before, 'preview respects the smaller port');
+    await page.locator('[data-ui="spaceport-close"]').tap();
+    if (!await button.isVisible()) await page.locator('#terminal-details').tap();
+    assert.equal(await button.textContent(), 'Retry city');
+    slow = false;
+    await button.tap();
+    await page.waitForFunction(() => !!window.__app.localSpaceport.scene?.design);
+    await grounded(page);
+    assert.ok(count() > before);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('a connection that resets every file once still brings the city, at most three files at a time', async () => {
+  const tries = new Map();
+  let now = 0, most = 0;
+  const answer = async (route) => {
+    const { pathname } = new URL(route.request().url()), n = (tries.get(pathname) ?? 0) + 1;
+    tries.set(pathname, n); most = Math.max(most, ++now);
+    await new Promise((r) => setTimeout(r, 30));
+    now--;
+    await (n === 1 ? route.abort('connectionreset') : route.continue());
+  };
+  const { context, page, errors } = await open(CITY_LINK, { block: /\/spaceport2127\/[^?]*\.(glb|bin|json|hdr)$/, answer });
+  try {
+    assert.equal(await designed(page), true);
+    assert.ok(tries.size > 10, `${tries.size} files`);
+    assert.ok([...tries.values()].every((n) => n === 2), JSON.stringify([...tries]));
+    assert.ok(most <= 3, `${most} at once`);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('a city whose walkers and wakes do not arrive opens without them', async (t) => {
+  if (!CARD) return t.skip('needs a graphics card');
+  const { context, page, errors, requests } = await open(CITY_LINK, { block: /\/(people|wakes)_[^/]*\.bin$/, desktop: true });
+  try {
+    assert.equal(await designed(page), true);
+    assert.ok(requests.some((r) => /people_/.test(r)), 'the walkers were asked for');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('leaving the port while the city loads ends its downloads', async () => {
+  const held = []; // never answered
+  const { context, page, errors } = await open(CITY_LINK, { block: /\/spaceport2127\/[^?]*\.glb$/, answer: (route) => { held.push(route.request()); }, ground: false });
+  try {
+    while (held.length < 3) await page.waitForTimeout(50);
+    await page.evaluate(() => window.__app.localSpaceport.map());
+    await page.waitForTimeout(500);
+    assert.ok(held.every((request) => !request.failure()), 'behind the picker the city keeps loading');
+    await page.evaluate(() => window.__app.localSpaceport.leave());
+    await page.waitForTimeout(1500);
+    const asked = held.length;
+    assert.ok(asked <= 3, `${asked} at once`);
+    assert.ok(held.every((request) => request.failure()), 'every open request is ended');
+    await page.waitForTimeout(1500);
+    assert.equal(held.length, asked, 'nothing is asked for again');
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
@@ -172,4 +269,54 @@ test('the Launch Preview shows the city, every view moves the camera, and the la
     assert.ok(heights.every(Number.isFinite), `${heights}`);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
+});
+
+test('on small phones the floating port marker never covers the progress or the data saver', async () => {
+  for (const [width, height] of [[320, 568], [360, 640]]) for (const lang of ['en', 'my', 'ja']) {
+    const { context, page, errors } = await open('/?base=tanegashima&site=ground&flags=spaceport2127&lang=' + lang, {
+      block: /\/spaceport2127\/[^?]*\.glb$/, ground: false, answer: () => {}, // keep the city loading
+    });
+    try {
+      await page.setViewportSize({ width, height });
+      await page.locator('.spaceport-view-caption').filter({ hasText: /[1-9]/ }).waitFor();
+      await page.waitForTimeout(1500); // the globe settles, and the marker with it
+      const covered = await page.evaluate(() => {
+        const marker = document.querySelector('#japan-site-marker'), m = marker.getBoundingClientRect();
+        return marker.hidden ? [] : ['.spaceport-view-caption', '#spaceport-data-mode'].filter((selector) => {
+          const r = document.querySelector(selector).getBoundingClientRect();
+          return Math.min(m.right, r.right) > Math.max(m.left, r.left) && Math.min(m.bottom, r.bottom) > Math.max(m.top, r.top);
+        });
+      });
+      assert.deepEqual(covered, [], [lang, width, height].join(' '));
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});
+
+test('loading the city shows progress and the data saver before scrolling, including after rotation', async () => {
+  for (const lang of ['en', 'my', 'ja']) {
+    const { context, page, errors } = await open('/?base=tanegashima&site=ground&flags=spaceport2127&lang=' + lang, {
+      block: /\/spaceport2127\/[^?]*\.glb$/, ground: false, answer: () => {}, // keep the city loading
+    });
+    try {
+      await page.locator('.spaceport-view-caption').filter({ hasText: /[1-9]/ }).waitFor();
+      for (const [width, height] of [[390, 664], [844, 390], [856, 226], [568, 232], [390, 844], [1366, 768]]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForFunction(() => {
+          const panel = document.querySelector('#base-panel');
+          const box = panel.getBoundingClientRect();
+          const menu = document.querySelector('#menu').getBoundingClientRect();
+          const hit = document.elementFromPoint(menu.left + menu.width / 2, menu.top + menu.height / 2);
+          if (hit?.closest('#picker-entry')) return false;
+          return panel.scrollTop === 0 && ['.spaceport-view-caption', '#spaceport-data-mode'].every((selector) => {
+            const node = document.querySelector(selector), r = node.getBoundingClientRect();
+            return r.width && r.height && r.top >= box.top && r.bottom <= box.bottom &&
+              r.left >= box.left && r.right <= box.right && node.scrollWidth <= node.clientWidth &&
+              node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          });
+        }, null, { timeout: 5000 }).catch((e) => assert.fail([lang, width, height, e.message].join(' ')));
+      }
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
 });

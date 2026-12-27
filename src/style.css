@@ -90,7 +90,27 @@ html, body {
 #hand-control[hidden], #camera-off[hidden] { display: none; }
 /* Waking, they show only once the status has settled and the tap that woke the page has lifted: they can't slide from under a finger, or take a tap not aimed at them. */
 #hand-control, #camera-off { transition: visibility 0s 0.5s; }
-body.immersive :is(#hand-control, #camera-off) { visibility: hidden; transition: none; }
+body.immersive #hand-control { visibility: hidden; transition: none; }
+/* Keep the same named stop button and focus order when the rest of the HUD fades. */
+body.immersive #camera-off:not([hidden]) {
+  position: relative;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border-color: var(--ok);
+  background: #091e29;
+  transition: none;
+}
+body.immersive #camera-off .label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 #loading {
   display: inline-block;
@@ -811,8 +831,9 @@ body.immersive :is(.top h1, #loading, footer.hud, #timebar, #info, #base-panel, 
 }
 body.immersive :is(footer.hud, #timebar, #info, #base-panel, #preview, #mission-hud) * { pointer-events: none !important; }
 #status { transition: font-size 0.25s, padding 0.25s; }
-/* On return from idle the newly visible restart button must not wrap mid-tap. */
-header:has(#hand-control:not([hidden])) #status { transition: none; }
+/* Either camera control can be tapped on the first frame of the idle transition.
+   Animating the adjacent label would slide the target under a stationary finger. */
+header:has(:is(#hand-control, #camera-off):not([hidden])) #status { transition: none; }
 body.immersive #status {
   width: 10px;
   height: 10px;

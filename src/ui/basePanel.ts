@@ -39,7 +39,7 @@ export class BasePanel {
   }
 
   /** @param destination where the rocket will go, if chosen */
-  render(base: Base | null, lang: Lang, destination: string | null, sky: SkyReport | null = null, canBuild = false, cameraControls?: HTMLElement, initialTab: 'overview' | 'travel' = 'overview') {
+  render(base: Base | null, lang: Lang, destination: string | null, sky: SkyReport | null = null, canBuild = false, cameraControls?: HTMLElement, initialTab: 'overview' | 'travel' = 'overview', notice?: HTMLElement) {
     // Only a different base, language or set of controls rebuilds the panel. The sky (by the local
     // minute) and the chosen destination update in place, so focus, scroll and taps survive them.
     const k = `${base?.id}|${lang}|${canBuild}|${!!cameraControls}`;
@@ -53,7 +53,7 @@ export class BasePanel {
       this.lastSky = '\u0000';
       this.lastDestination = undefined;
       this.root.hidden = !base;
-      if (base) this.rebuild(base, lang, canBuild, cameraControls);
+      if (base) this.rebuild(base, lang, canBuild, cameraControls, notice);
       else {
         this.facts = this.launch = null;
         this.destinations = [];
@@ -88,7 +88,7 @@ export class BasePanel {
     }
   }
 
-  private rebuild(base: Base, lang: Lang, canBuild: boolean, cameraControls?: HTMLElement) {
+  private rebuild(base: Base, lang: Lang, canBuild: boolean, cameraControls?: HTMLElement, notice?: HTMLElement) {
     const body = BODIES.find((b) => b.id === base.body)!;
     const leave = el('button', '×', 'close') as HTMLButtonElement;
     leave.type = 'button';
@@ -154,7 +154,7 @@ export class BasePanel {
     content.id = 'base-content';
     content.append(tablist, overview, travel);
     this.root.replaceChildren(
-      handle, head, leave, content,
+      handle, ...(notice ? [notice] : []), head, leave, content,
     );
     this.showTab(this.tab);
     this.setCollapsed(this.collapsed);

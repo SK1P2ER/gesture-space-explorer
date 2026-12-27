@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { TextureTier } from '../data/bodies';
+import { loadAsset } from '../net/assetQueue';
 
 const ROOT = `${import.meta.env.BASE_URL}textures/`;
 
@@ -56,9 +57,8 @@ export async function loadTexture(
   try {
     signal?.throwIfAborted();
     if (useImageBitmap) {
-      const res = await fetch(url, { signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-      const blob = await res.blob();
+      const { data, type } = await loadAsset(url, { signal });
+      const blob = new Blob([data], { type });
       signal?.throwIfAborted();
       // No imageOrientation: 'flipY' here — in Chrome it costs 15–20 ms frames
       // while decoding (measured). Images stay top row first, see above.

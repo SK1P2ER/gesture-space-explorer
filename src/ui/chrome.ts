@@ -3,7 +3,7 @@ import type { AppState } from '../app/state';
 import type { Intent } from '../intents';
 import type { CameraRig } from '../scene/cameraRig';
 import { t } from './i18n';
-import { IdleTracker } from './idle';
+import { CameraStopPress, IdleTracker } from './idle';
 import { COMPACT_QUERY, insetsFor } from './layout';
 import { dt } from './designStrings';
 import './settings.css';
@@ -36,6 +36,8 @@ export class ChromeUi {
   private readonly language = $<HTMLButtonElement>('#language');
   private readonly preview = $('#preview');
   private readonly previewButton = $<HTMLButtonElement>('#preview .preview-toggle');
+  private readonly stopPress = new CameraStopPress();
+  private readonly cameraOff = $<HTMLButtonElement>('#camera-off');
   private readonly idle = new IdleTracker(performance.now());
   // #cinematic-panel exists only with ?flags=cinematic (main.ts loads it with the flag).
   private readonly idleBlockers = [...IDLE_BLOCKERS, '#cinematic-panel'].map((selector) => document.querySelector<HTMLElement>(selector)).filter((panel) => panel !== null);
@@ -83,7 +85,25 @@ export class ChromeUi {
 
     // Immersive mode wakes on any input at all, and on coming back to the page: the camera stopped, and the way to restart it shows.
     const wake = () => this.input();
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+    const clearPress = () => this.stopPress.clear();
+    document.addEventListener('visibilitychange', () => {
+      clearPress();
+      if (!document.hidden) wake();
+    });
+    addEventListener('blur', clearPress);
+    addEventListener('pagehide', clearPress);
+    // :active can be false on Android throughout a touch. Keep native click
+    // semantics and hold just the layout, even if a gesture also wakes the HUD.
+    addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary) return;
+      clearPress();
+      if (event.button === 0 && event.composedPath().includes(this.cameraOff)) {
+        this.stopPress.begin(event.pointerId);
+      }
+    }, true);
+    addEventListener('pointerup', e => this.stopPress.release(e.pointerId, performance.now()), true);
+    addEventListener('pointercancel', e => this.stopPress.clear(e.pointerId), true);
+    this.cameraOff.addEventListener('click', clearPress, true);
     for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const) addEventListener(type, wake, { capture: true, passive: true });
     addEventListener('pointermove', (e) => {
       if (e.pointerType === 'mouse') wake();
@@ -104,7 +124,11 @@ export class ChromeUi {
       this.emit({ type: 'toggleMenu', open: false });
     }
     if (handPointing) this.idle.input(now);
-    document.body.classList.toggle('immersive', this.idle.immersive(now, { pinned: !this.canIdleFade(mode) }));
+    const immersive = this.idle.immersive(now, { pinned: !this.canIdleFade(mode) });
+    if (this.cameraOff.hidden) this.stopPress.clear();
+    if (!this.stopPress.holding(now)) {
+      document.body.classList.toggle('immersive', immersive);
+    }
 
     const key = JSON.stringify([s.lang, s.menuOpen, s.helpOpen, s.previewHidden]);
     if (key !== this.last) {
@@ -160,7 +184,9 @@ export class ChromeUi {
     const modalOpen = document.querySelector('dialog[open]') !== null;
     const menuOpen = this.state.menuOpen;
     const missionActive = mode === 'build' || mode === 'launch' || mode === 'travel' || mode === 'docking';
-    return this.touchy.matches && !panelOpen && !modalOpen && !menuOpen
+    // Turn off camera must stay in reach for as long as the camera is on its way.
+    const cameraStarting = this.state.status.kind === 'loading';
+    return this.touchy.matches && !panelOpen && !modalOpen && !menuOpen && !cameraStarting
       && !missionActive && !document.body.classList.contains('photo-mode');
   }
 }

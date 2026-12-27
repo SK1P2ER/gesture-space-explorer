@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadAsset } from '../net/assetQueue';
 import type { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 export interface SpceLineFetchData {
@@ -49,14 +50,9 @@ export async function fetchSpceLineVehicle(
   assetRoot: string,
   signal: AbortSignal,
 ): Promise<SpceLineFetchData> {
-  const [carRes, paxRes] = await Promise.all([
-    fetch(`${assetRoot}spce-line.glb`, { signal }).catch(() => null),
-    fetch(`${assetRoot}spce-line-passengers.glb`, { signal }).catch(() => null),
-  ]);
-  const [carBuf, paxBuf] = await Promise.all([
-    carRes && carRes.ok ? carRes.arrayBuffer().catch(() => null) : Promise.resolve(null),
-    paxRes && paxRes.ok ? paxRes.arrayBuffer().catch(() => null) : Promise.resolve(null),
-  ]);
+  const [carBuf, paxBuf] = await Promise.all(['spce-line.glb', 'spce-line-passengers.glb'].map(
+    (name) => loadAsset(assetRoot + name, { signal, priority: 1 }).then(({ data }) => data, () => null),
+  ));
   return { carBuf, paxBuf };
 }
 

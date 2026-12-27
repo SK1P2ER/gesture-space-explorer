@@ -1,3 +1,4 @@
+import { loadCode } from '../net/loadCode';
 import { config } from '../config';
 import type { GestureEngine } from '../gestures/engine';
 import type { ExtraGestures } from '../gestures/extras';
@@ -34,6 +35,8 @@ export interface TrackingDeps {
 }
 
 const STARTUP_TIMEOUT_MS = 20_000;
+// A trickle of bytes or repeated retries must not keep a live preview open indefinitely.
+const PREVIEW_START_LIMIT_MS = 120_000;
 const sessions = new WeakMap<HTMLVideoElement, TrackingSession>();
 let nextSessionId = 0;
 /** The newest session, for a diagnostics snapshot taken while the camera is already on. */
@@ -45,7 +48,8 @@ export class TrackingSession {
   readonly id = ++nextSessionId;
   readonly ready: Promise<void>;
   private readonly controller = new AbortController();
-  private readonly startupTimer: ReturnType<typeof setTimeout>;
+  private startupTimer: ReturnType<typeof setTimeout> | undefined;
+  private previewLimit: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   private camera: CameraHandle | null = null;
   private tracker: HandTracker | null = null;
@@ -65,11 +69,17 @@ export class TrackingSession {
     cameraEvents.emit({ type: 'session-created', sessionId: this.id });
     deps.state.status = { kind: 'loading', progress: 0 };
     // startCamera releases a late stream if the permission request outlives this session.
-    this.startupTimer = setTimeout(() => this.dispose(this.camera ? 'err.tracker' : 'err.camera-timeout'), STARTUP_TIMEOUT_MS);
+    this.waitForStart();
     window.addEventListener('pagehide', this.onPageHide);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     this.onVisibilityChange(); // a page opened in the background fires nothing until it shows, and must not ask for the camera before then
     this.ready = this.initialize();
+  }
+
+  /** From here the start may take 20 s. With the camera on, every part of the download that arrives begins them anew. */
+  private waitForStart() {
+    clearTimeout(this.startupTimer);
+    this.startupTimer = setTimeout(() => this.dispose(this.camera ? 'err.tracker' : 'err.camera-timeout'), STARTUP_TIMEOUT_MS);
   }
 
   get cancelled() {
@@ -89,6 +99,7 @@ export class TrackingSession {
     if (this.stopped) return;
     this.stopped = true; // invalidate callbacks before releasing anything
     clearTimeout(this.startupTimer);
+    clearTimeout(this.previewLimit);
     window.removeEventListener('pagehide', this.onPageHide);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     for (const release of [
@@ -116,10 +127,12 @@ export class TrackingSession {
     const { video, deps, controller } = this;
     if (!this.current()) return; // stopped in the constructor: the page is hidden
     // Start both loads together; handle detector rejection immediately even while camera permission is pending.
-    const trackerPromise = import('../tracking/handTracker').then(async ({ createHandTracker }) => {
+    const trackerPromise = loadCode(() => import('../tracking/handTracker')).then(async ({ createHandTracker }) => {
       if (!this.current()) return null;
       const tracker = await createHandTracker(config.tracking, (p) => {
-        if (this.current() && deps.state.status.kind === 'loading') deps.state.status = { kind: 'loading', progress: p };
+        if (!this.current() || deps.state.status.kind !== 'loading') return;
+        deps.state.status = { kind: 'loading', progress: p };
+        if (this.camera) this.waitForStart();
       }, controller.signal);
       if (!this.current()) {
         tracker.dispose();
@@ -143,6 +156,10 @@ export class TrackingSession {
         return;
       }
       this.camera = camera;
+      if (!this.tracker) {
+        this.waitForStart();
+        this.previewLimit = setTimeout(() => this.dispose('err.tracker'), PREVIEW_START_LIMIT_MS);
+      }
     } catch (e) {
       if (this.current()) this.dispose(`err.${cameraErrorCode(e)}`);
       return;
@@ -168,6 +185,7 @@ export class TrackingSession {
       if (!this.current()) { stop(); return; }
       this.stopLoop = stop;
       clearTimeout(this.startupTimer);
+      clearTimeout(this.previewLimit);
       deps.state.status = { kind: 'tracking', delegate: tracker.delegate };
       cameraEvents.emit({ type: 'tracking-started', sessionId: this.id });
     } catch (e) {
