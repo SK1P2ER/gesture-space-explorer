@@ -531,7 +531,8 @@ test('Tanegashima → Tranquility: Picker, flight resume, landing and Back to ba
   await statusKind('keyboard');
   await page.locator('#scene[data-site-view="ground"][data-site-detail="ready"]').waitFor({ state: 'attached' });
   await page.locator('#spaceport-ground-canvas').waitFor({ state: 'visible' });
-  await page.getByRole('button', { name: /Choose a destination/ }).click();
+  // The hardware terminal replaces the base panel with its own journey button.
+  await page.locator('#terminal-start:visible, #picker-open:visible').click();
   const picker = page.locator('#destination-picker');
   await picker.locator('.sl-world[data-world="moon"]').click();
   await picker.getByRole('button', { name: /Confirm destination/ }).click();
@@ -670,7 +671,8 @@ test('saved mission names the landing, surface or planned destination', async ()
 });
 
 test('Launch Preview recovers after connectivity drops during the model download', async () => {
-  await open({ path: '/?site=ground&base=tanegashima&lang=en', viewport: { width: 844, height: 390 }, phone: true });
+  // Exercise the authored port that requests m03 even on a hardware GPU.
+  await open({ path: '/?site=ground&base=tanegashima&flags=spaceport2125&lang=en', viewport: { width: 844, height: 390 }, phone: true });
   await statusKind('keyboard');
   await page.locator('#scene[data-site-view="ground"][data-site-detail="ready"]').waitFor({ state: 'attached' });
   const context = page.context();
@@ -787,6 +789,7 @@ test('photo: Settings groups Photo and Passport and closes before saving a PNG',
 
 test('photo: touch still saves a PNG without AudioContext', async () => {
   await open({
+    path: '/?lang=en', // Start in the overview on both hardware and software renderers.
     phone: true,
     viewport: { width: 390, height: 664 },
     setup: p => p.addInitScript(() => {
@@ -795,9 +798,18 @@ test('photo: touch still saves a PNG without AudioContext', async () => {
   });
   await statusKind('keyboard');
   await page.locator('#menu').tap();
-  const received = page.waitForEvent('download');
-  await page.locator('#footer-menu #photo').tap();
-  const png = await readFile(await (await received).path());
+  // Mobile Chrome may offer Save instead of downloading immediately.
+  const offersSave = await page.evaluate(() => navigator.canShare?.({
+    files: [new File(['png'], 'photo.png', { type: 'image/png' })],
+  }) ?? false);
+  const [received] = await Promise.all([
+    page.waitForEvent('download'),
+    (async () => {
+      await page.locator('#footer-menu #photo').tap();
+      if (offersSave) await page.locator('#photo-toast .save').tap();
+    })(),
+  ]);
+  const png = await readFile(await received.path());
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
 });
 
@@ -1086,7 +1098,9 @@ test('AstroLife: board, fly Tanegashima → Jezero on the 2127 departure, land, 
     storage: { 'gse.astrolife': JSON.stringify({ v: 1, traveller: booking.traveller, bookings: [booking] }), 'gse.autoLand': '1' },
   });
   const year = () => page.evaluate(() => /\b(\d{4})\b/.exec(document.querySelector('#timebar .date').textContent)?.[1]);
-  await heading(/Where to next/); // drawn: the time bar has its date
+  await heading(/Where to next/);
+  // The hub can mount before the first time bar render. Still check the exact year below.
+  await page.waitForFunction(() => /\b\d{4}\b/.test(document.querySelector('#timebar .date')?.textContent ?? ''));
   const before = await text('#timebar .date');
   assert.equal(await year(), '2026');
   assert.equal(await text('#timebar .pause'), '▶');
