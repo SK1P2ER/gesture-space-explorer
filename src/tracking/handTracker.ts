@@ -96,17 +96,18 @@ export async function createHandTracker(
     const mode = new URLSearchParams(search).get('handWorker');
     const workerConfig = single ? { ...cfg, numHands: 1 } : cfg;
     const adaptive = redmi && mode === 'auto';
-    // Keep probes and worker initialization inside the existing 20 s session
-    // watchdog, allowing time for cleanup and fallback on a slow startup.
+    // Redmi Auto starts directly on CPU for both supported hand counts.
+    // Keep the deadline for cleanup and fallback on a slow startup.
     const workerDeadline = adaptive ? performance.now() + 17_000 : undefined;
     const selected = adaptive
-      ? await benchmark.choose({ cfg: workerConfig, ...engine, model: model.data }, signal, single)
+      ? await benchmark.choose({ cfg: workerConfig, ...engine, model: model.data }, signal, true)
       : mode === 'auto' ? choice.choose() : mode === 'gpu' ? 'GPU' : 'CPU';
     if (selected) {
       try {
         return await createWorkerTracker(workerConfig, engine, model.data, toFrame, signal, selected,
           adaptive ? benchmark.live.observe(workerConfig.numHands, selected) :
-            mode === 'auto' ? choice.observe(selected) : undefined, redmi, workerDeadline);
+            mode === 'auto' ? choice.observe(selected) : undefined, redmi, workerDeadline,
+          adaptive && workerConfig.numHands === 2);
       } catch (e) {
         signal?.throwIfAborted();
         if (mode === 'auto') (adaptive ? benchmark : choice).failed(selected);

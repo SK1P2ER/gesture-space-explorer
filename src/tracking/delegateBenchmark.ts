@@ -67,10 +67,9 @@ export class DelegateBenchmark {
   async choose(assets: Assets, signal?: AbortSignal, cpuFirst = false): Promise<Delegate | null> {
     signal?.throwIfAborted();
     const count = assets.cfg.numHands;
-    // The explicit Redmi single-hand profile met its scene budget on CPU
-    // even when blank-frame probes favored GPU. Skip both synthetic workers
-    // here and let real hand pressure inform the next deliberate restart.
-    const direct = cpuFirst && count === 1;
+    // Avoid spending the camera startup budget warming two synthetic
+    // workers. Keep real-hand pressure scores separate for each count.
+    const direct = cpuFirst && (count === 1 || count === 2);
     const cached = direct ? undefined : this.scores.get(count);
     const scores: Scores = cached ?? { CPU: null, GPU: null };
     if (!direct && !cached && !this.failedLive.size) {

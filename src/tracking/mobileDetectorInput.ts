@@ -24,6 +24,43 @@ export class DetectorBudget {
   }
 }
 
+/** Redmi Auto only. Use repeated late replies as a load signal, never as a
+ * device temperature reading. Acquire both hands at full detail and reduce
+ * only the transfer surface while both remain visible. */
+export class TwoHandBudget {
+  private reduced = false;
+  private slow = 0;
+  private fast = 0;
+  private retryAt = 0;
+  private last = -Infinity;
+
+  get edge() { return this.reduced ? 320 : 384; }
+
+  record(ms: number, hands: number, now: number) {
+    const interrupted = now - this.last > 500 || now <= this.last;
+    this.last = now;
+    if (interrupted) this.slow = this.fast = 0;
+    if (hands !== 2 || ms > 250 || !(ms >= 0) || (interrupted && this.reduced)) {
+      this.restore(now);
+      return;
+    }
+    if (this.reduced) {
+      this.fast = ms <= 90 ? this.fast + 1 : 0;
+      if (this.fast >= 60) this.restore(now);
+    } else {
+      this.slow = now >= this.retryAt && ms > 120 ? this.slow + 1 : 0;
+      if (this.slow >= 12) this.reduced = true;
+    }
+  }
+
+  private restore(now: number) {
+    // A dropout at reduced detail must not trigger a rapid resize loop.
+    if (this.reduced) this.retryAt = now + 15_000;
+    this.reduced = false;
+    this.slow = this.fast = 0;
+  }
+}
+
 /**
  * A camera can ignore the ideal 640x480 constraints. Keep the full field of
  * view, but avoid feeding a 1080p/4K surface into each synchronous detection.

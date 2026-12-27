@@ -1,7 +1,7 @@
 import type { HandLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { Config } from '../config';
 import type { HandTracker } from './handTracker';
-import { DetectorBudget } from './mobileDetectorInput';
+import { DetectorBudget, TwoHandBudget } from './mobileDetectorInput';
 import { StillHandCadence } from './stillHandCadence';
 import type { HandFrame } from './types';
 import { WorkerTimings } from './workerTimings';
@@ -23,6 +23,7 @@ export async function createWorkerTracker(
   observe?: (start: number, end: number, positive: boolean) => void,
   redmi = false,
   startupDeadline?: number,
+  adaptTwoHands = false,
 ): Promise<HandTracker> {
   signal?.throwIfAborted();
   const worker = new Worker(new URL('./hand.worker.ts', import.meta.url), { name: 'mobile-hand' });
@@ -74,6 +75,7 @@ export async function createWorkerTracker(
       const timings = WorkerTimings.forDashboard(cfg.numHands);
       let copyMs = 0, postedAt = 0, bitmapEdge = 0;
       const budget = redmi ? undefined : new DetectorBudget();
+      const twoHandBudget = redmi && adaptTwoHands && cfg.numHands === 2 ? new TwoHandBudget() : undefined;
       // Only the dimensions are reusable. Never cache the actual camera bitmap.
       let width = 0, height = 0, target = 0;
       let resize: ImageBitmapOptions | undefined;
@@ -109,6 +111,7 @@ export async function createWorkerTracker(
           const age = end - data.t;
           budget?.record(age);
           const frame = age > 250 ? { t: data.t, hands: [] } : convert(data.result, data.t);
+          twoHandBudget?.record(age, frame.hands.length, end);
           observe?.(data.t, end, frame.hands.length > 0);
           cadence?.record(frame);
           onFrame(frame, data.ms);
@@ -139,7 +142,7 @@ export async function createWorkerTracker(
           if (cadence && !cadence.ready(now)) return;
           const w = video.videoWidth, h = video.videoHeight;
           if (!w || !h) return;
-          const limit = budget?.edge ?? REDMI_EDGE;
+          const limit = budget?.edge ?? twoHandBudget?.edge ?? REDMI_EDGE;
           if (w !== width || h !== height || limit !== target) {
             width = w;
             height = h;
@@ -169,6 +172,7 @@ export async function createWorkerTracker(
             clearTimeout(watchdog);
             busy = false;
             const lost = { t: lastTs, hands: [] };
+            twoHandBudget?.record(copiedAt - lastTs, 0, copiedAt);
             cadence?.record(lost);
             onFrame(lost, 0);
             return;

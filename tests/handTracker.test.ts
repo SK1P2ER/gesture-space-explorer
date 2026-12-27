@@ -413,16 +413,21 @@ it.each(['Android', 'Windows'])('adapts live detector inputs only on Android (%s
   }
 });
 
-describe('Redmi one-hand startup policy', () => {
+describe('Redmi startup policy', () => {
   it.each([
-    ['auto', 'redmi', 'CPU', 1],
-    ['gpu', 'redmi', 'GPU', 1],
-    ['cpu', 'redmi', 'CPU', 1],
-    ['auto', 'other', 'GPU', config.tracking.numHands],
-  ] as const)('selects %s on %s without synthetic worker creation', async (mode, profile, expected, count) => {
+    ['auto', 'redmi', '&handCount=1', 'CPU', 1],
+    ['gpu', 'redmi', '&handCount=1', 'GPU', 1],
+    ['cpu', 'redmi', '&handCount=1', 'CPU', 1],
+    ['auto', 'other', '&handCount=1', 'GPU', config.tracking.numHands],
+    ['auto', 'redmi', '&handCount=2', 'CPU', 2],
+    ['auto', 'redmi', '', 'CPU', 2],
+    ['auto', 'redmi', '&handCount=1&handCount=2', 'CPU', 2],
+    ['gpu', 'redmi', '&handCount=2', 'GPU', 2],
+    ['cpu', 'redmi', '&handCount=2', 'CPU', 2],
+  ] as const)('selects %s on %s%s without synthetic worker creation', async (mode, profile, query, expected, count) => {
     const posted = vi.fn();
     vi.stubGlobal('navigator', { userAgent: 'Android Chrome' });
-    vi.stubGlobal('location', { search: `?ultra4k=live&handCount=1&handProfile=${profile}&handWorker=${mode}` });
+    vi.stubGlobal('location', { search: `?ultra4k=live${query}&handProfile=${profile}&handWorker=${mode}` });
     vi.stubGlobal('document', { hidden: false, getElementById: () => null });
     vi.stubGlobal('createImageBitmap', vi.fn());
     const canvas = vi.fn();
