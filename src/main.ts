@@ -1,3 +1,5 @@
+import { attachSun } from './solar/integration';
+import { createSunPanel } from './solar/focus';
 import { GuidedMission } from './app/guidedMission';
 // Wiring and the frame loop. What the app does lives in src/app/: the mode
 // machine (modes.ts), intent handling (intentHandler.ts), photos, tracking,
@@ -198,6 +200,9 @@ const pipeline = new ScenePipeline(renderer, system.scene, rig.camera, config.re
 pipeline.bloomEnabled = PROFILES[state.quality].bloom;
 pipeline.setSamples(PROFILES[state.quality].msaa);
 const ultraGuard = new UltraGuard();
+const livingSun = entryQuery.get('livingSun') === 'v6' ? attachSun(renderer, system.nodes[0], mobileDevice) : null;
+const sunPanel = livingSun && createSunPanel(rig, BODIES[0].radius, () => setFocus(0), livingSun.track);
+if (import.meta.hot) import.meta.hot.dispose(() => { sunPanel?.dispose(); livingSun?.dispose(); });
 
 function resize() {
   forcePresent = true;
@@ -1517,6 +1522,8 @@ renderer.setAnimationLoop((now) => {
     } else if (ground) {
       if (drawStage) localSpaceport.render({phase:modes.mode as 'baseView'|'launch'|'docking',stacked:mission.vehicleStacked,docking:mission.dock?.state??null},holdLanding?0:dt,state.quality==='low',japanNight,rig.viewInsets,reducedMotion.matches,governor.scale,present,live ? uhd : undefined);
     } else if (present) {
+      livingSun?.update(rig.camera, dt, modes.mode === 'solarView' || modes.mode === 'focus',
+        state.status.kind === 'tracking', reducedMotion.matches);
       pipeline.render();
     }
     if (redmiLive && adaptiveOn && present && state.status.kind === 'tracking') recordHandPresentation();
@@ -1740,6 +1747,8 @@ renderer.setAnimationLoop((now) => {
     weightKg: state.weightKg,
     timeMs: clock.time,
   });
+  sunPanel?.render(state.lang, state.selected?.id === 'sun' && livingSun?.energy !== undefined,
+    state.focus === 0 && modes.mode === 'solarView', livingSun?.energy);
   shell?.render();
   followAddress();
   resumeOffer?.render(state.lang);
