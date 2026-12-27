@@ -24,6 +24,7 @@ import { StudioStage } from './scene/studioStage';
 import { HandHeadroom } from './performance/handHeadroom';
 import { UltraSession } from './performance/ultraSession';
 import { captureUltraPhoto } from './performance/ultraCapture';
+import { recordHandPresentation } from './tracking/liveDelegateScore';
 import { handProfile } from './tracking/handProfile';
 import { MobileGovernor, useMobileGovernor } from './performance/mobileGovernor';
 import type { PresentationMonitor } from './performance/presentationMonitor';
@@ -266,7 +267,7 @@ function focusCamera(index: number, instant = false) {
 // -------------------------------------------------------------- intents ----
 const bus = createIntentBus();
 const recorder = new Recorder();
-const overlay = new DebugOverlay(config, recorder, () => uhd.live && governor === adaptive);
+const overlay = new DebugOverlay(config, recorder, () => uhd.live && governor === adaptive, redmiLive);
 const hud = new Hud(bus.emit);
 setupInfoSheet(bus);
 const weightPanel = new WeightPanel(bus.emit);
@@ -1393,7 +1394,9 @@ renderer.setAnimationLoop((now) => {
   if(canvas.dataset.siteDetail!==localSpaceport.status)canvas.dataset.siteDetail=localSpaceport.status;
   document.body.classList.toggle('local-spaceport-view',localSpaceport.active);
   document.body.classList.toggle('horizon', mission.horizon !== null);
-  system.updateView(rig.camera, previewCamera?.active && pickerFlow.selected() ? BODIES.findIndex((b) => b.id === baseById(pickerFlow.selected()!).body) : state.focus, { height: innerHeight, pixelRatio: fullPixelRatio() }, dt, mission.horizon ? 0 : previewCamera?.active ? previewCamera.zoomDistance : rig.zoomDistance, state.trueScale,atJapan && !previewCamera?.active);
+  system.updateView(rig.camera, previewCamera?.active && pickerFlow.selected() ? BODIES.findIndex((b) => b.id === baseById(pickerFlow.selected()!).body) : state.focus, { height: innerHeight, pixelRatio: fullPixelRatio() }, dt, mission.horizon ? 0 : previewCamera?.active ? previewCamera.zoomDistance : rig.zoomDistance, state.trueScale,atJapan && !previewCamera?.active,
+    redmiLive && adaptiveOn && uhd.live && modes.mode === 'solarView' && state.status.kind === 'tracking'
+      && !photo.pending && !moonPostcardRequest && !sceneCopy && !previewCamera?.active);
   showcases.syncMaps(); // updateView can finish a fade and close the previously borrowed image.
   // Reserve the GPU only in mobile Auto Live. Reduce decorative instancing
   // without touching any models, simulation timing or the camera stream.
@@ -1487,7 +1490,8 @@ renderer.setAnimationLoop((now) => {
   freshHand = false;
   lastStage = stage;
   forcePresent = !visible;
-  if (present && stageRenderer) monitor?.begin(stageRenderer.info);
+  if (present && stageRenderer) monitor?.begin(stageRenderer.info, redmiLive && !debug.frameStats && stage === 'solarView'
+    ? stageRenderer.getContext() as WebGL2RenderingContext : undefined);
   try {
     if (studioOn) {
       if (present) studioStage!.render(renderer, config.render.exposure, innerWidth / innerHeight);
@@ -1496,6 +1500,7 @@ renderer.setAnimationLoop((now) => {
     } else if (present) {
       pipeline.render();
     }
+    if (redmiLive && adaptiveOn && present && state.status.kind === 'tracking') recordHandPresentation();
   } finally {
     if (present || !visible) monitor?.end(performance.now(), stage,
       live ? `${state.quality} / ${stageRenderer.domElement.width}×${stageRenderer.domElement.height}` :

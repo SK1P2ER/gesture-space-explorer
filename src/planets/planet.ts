@@ -36,7 +36,7 @@ const CLOUD_HEIGHT = 1.008; // × radius
 const CITY_LIGHTS = new THREE.Color(1.0, 0.85, 0.65);
 
 // Shared unit spheres, scaled per body: dense geometry only where it can be seen.
-const SPHERES = [128, 64, 32].map((segments) => {
+const SPHERES = [128, 64, 32, 16].map((segments) => {
   const geometry = new THREE.SphereGeometry(1, segments, segments / 2);
   // Textures are stored top row first (see textureLoader.ts): v must run north → south.
   const uv = geometry.attributes.uv;

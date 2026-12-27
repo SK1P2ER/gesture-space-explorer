@@ -306,7 +306,7 @@ export class SolarSystem {
     for (const o of node.tilt.children) if (o !== node.mesh) hide(o); // its halo and clouds
   }
 
-  updateView(camera: THREE.PerspectiveCamera, focusIndex: number, viewport: Viewport, dt: number, zoomDistance: number, trueScale: boolean,earthMap=false) {
+  updateView(camera: THREE.PerspectiveCamera, focusIndex: number, viewport: Viewport, dt: number, zoomDistance: number, trueScale: boolean,earthMap=false, trackingOverview=false) {
     const focused = this.nodes[focusIndex].body;
     const system = focused.parent ?? focused.id;
     // Overview boost (data/boost.ts): smooth in the zoom distance, eased only so the True scale toggle glides.
@@ -323,7 +323,7 @@ export class SolarSystem {
       if (node.body.parent === system) this.requestBase(i);
       const distance = node.mesh.getWorldPosition(tmp).distanceTo(camera.position);
       const radiusPx = ((node.body.radius * node.tilt.scale.x) / distance) * pxPerUnitAtDist1;
-      setDetail(node, detailFor(radiusPx, i === focusIndex));
+      setDetail(node, detailFor(radiusPx, i === focusIndex, trackingOverview));
 
       const hd = this.hdSwitches[i];
       if (hd.update(dt, i === focusIndex, 2 * radiusPx * viewport.pixelRatio)) {

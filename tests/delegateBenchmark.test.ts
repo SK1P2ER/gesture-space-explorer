@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { config } from '../src/config';
 import { DelegateBenchmark } from '../src/tracking/delegateBenchmark';
+import { recordHandPresentation } from '../src/tracking/liveDelegateScore';
 
 const assets = { cfg: { ...config.tracking, numHands: 1 }, loader: new Blob(), binary: new Blob(), model: new ArrayBuffer(8) };
 const workers: Trial[] = [];
@@ -101,4 +102,18 @@ it('stops immediately on camera cancellation without probing the next delegate',
   expect(workers).toHaveLength(1);
   expect(workers[0].closed).toBe(true);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('uses real render pressure only between camera starts and still excludes failed delegates', async () => {
+  expect(await subject.choose(assets)).toBe('CPU');
+  const sample = subject.live.observe(1, 'CPU');
+  for (let i = 1; i <= 24; i++) {
+    recordHandPresentation();
+    sample(i * 100, i * 100 + 80, true);
+  }
+  expect(dataset.benchmarkWinner).toBe('CPU');
+  expect(await subject.choose(assets)).toBe('GPU');
+  expect(workers).toHaveLength(2);
+  subject.failed('GPU');
+  expect(await subject.choose(assets)).toBe('CPU');
 });

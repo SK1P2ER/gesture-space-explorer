@@ -277,3 +277,23 @@ describe('Redmi reserved resolution', () => {
     expect(g.scale).toBe(0.65);
   });
 });
+
+it('keeps fractional presentation slots through uneven 30 Hz tracking ticks', () => {
+  const g = new MobileGovernor();
+  g.reserveForHands(true, false, 0, true);
+  for (let i = 0; i < 4; i++) g.noteInference(104);
+  let frames = 0;
+  for (let i = 0; i < 60; i++) {
+    if (g.shouldDraw(i * 1000 / 30 + (i % 2 ? 5 : 0))) frames++;
+  }
+  expect(frames).toBe(60);
+});
+
+it('does not bank future slots across a sustained near-30 Hz interval', () => {
+  const g = new MobileGovernor();
+  g.reserveForHands(true, false, 0, true);
+  for (let i = 0; i < 4; i++) g.noteInference(104);
+  for (let i = 0; i < 3000; i++) g.shouldDraw(i * 33);
+  expect(g.shouldDraw(2999 * 33 + 17)).toBe(false);
+  expect(g.shouldDraw(2999 * 33 + 33.34)).toBe(true);
+});

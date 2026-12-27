@@ -1,5 +1,6 @@
 import type { Config } from '../config';
 import type { Delegate } from './handTracker';
+import { LiveDelegateScore } from './liveDelegateScore';
 
 type Assets = { loader: Blob; binary: Blob; model: ArrayBuffer; cfg: Config['tracking'] };
 type Scores = Record<Delegate, number | null>;
@@ -57,6 +58,7 @@ async function measure(delegate: Delegate, assets: Assets, signal?: AbortSignal)
 /** Page-local selection for the explicit Redmi auto experiment only. A
  * deliberate still-hand pause never enters a delegate's measured score. */
 export class DelegateBenchmark {
+  readonly live = new LiveDelegateScore();
   private scores = new Map<number, Scores>();
   private failedLive = new Set<Delegate>();
 
@@ -79,6 +81,7 @@ export class DelegateBenchmark {
     // page. An incomplete trial is never cached. If neither completes,
     // retain the original GPU-first fallback.
     let winner: Delegate | null = scores.CPU !== null && (scores.GPU === null || scores.CPU <= scores.GPU) ? 'CPU' : 'GPU';
+    if (scores.CPU !== null && scores.GPU !== null) winner = this.live.choose(count, winner);
     if (this.failedLive.has(winner)) winner = winner === 'GPU' ? 'CPU' : 'GPU';
     if (this.failedLive.has(winner)) winner = null;
     if (typeof document !== 'undefined') {

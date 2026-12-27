@@ -153,7 +153,10 @@ export class Hud {
     this.status.title = s.status.kind === 'keyboard' ? t(s.status.reason, s.lang) : '';
     // After any stop (a failure, a disconnect, a hidden page, back/forward navigation): start again without a reload.
     this.handControl.hidden = !canRestartTracking(s.status);
-    this.handControl.textContent = `🖐 ${t('handControlStart', s.lang)}`;
+    const retry = s.status.kind === 'keyboard' && s.status.reason === 'err.camera-timeout';
+    const startLabel = retry ? 'cameraRetry' : 'handControlStart';
+    this.handControl.classList.toggle('camera-retry', retry);
+    this.handControl.textContent = `🖐 ${t(startLabel, s.lang)}`;
     // While the camera is on or starting: stops it for real (the camera light goes out), not just the preview.
     this.cameraOff.hidden = !canTurnOffCamera(s.status);
     this.cameraOffLabel.textContent = t('cameraOff', s.lang);
@@ -165,14 +168,14 @@ export class Hud {
       camera.dataset.action = action;
       camera.replaceChildren(action === 'off' ? cameraOffIcon() : '🖐');
     }
-    camera.title = t(action === 'off' ? 'cameraOff' : 'handControlStart', s.lang);
+    camera.title = t(action === 'off' ? 'cameraOff' : startLabel, s.lang);
     camera.setAttribute('aria-label', camera.title);
     if (this.settingsCamera) {
       this.settingsCamera.hidden = this.settingsCameraAction === null;
       if (this.settingsCameraAction === 'off') {
         this.settingsCamera.replaceChildren(cameraOffIcon(), document.createTextNode(t('cameraOff', s.lang)));
       } else if (this.settingsCameraAction === 'on') {
-        this.settingsCamera.textContent = `🖐 ${t('handControlStart', s.lang)}`;
+        this.settingsCamera.textContent = `🖐 ${t(startLabel, s.lang)}`;
       }
     }
 

@@ -105,7 +105,8 @@ export async function createHandTracker(
     if (selected) {
       try {
         return await createWorkerTracker(workerConfig, engine, model.data, toFrame, signal, selected,
-          mode === 'auto' && !adaptive ? choice.observe(selected) : undefined, redmi, workerDeadline);
+          adaptive ? benchmark.live.observe(workerConfig.numHands, selected) :
+            mode === 'auto' ? choice.observe(selected) : undefined, redmi, workerDeadline);
       } catch (e) {
         signal?.throwIfAborted();
         if (mode === 'auto') (adaptive ? benchmark : choice).failed(selected);

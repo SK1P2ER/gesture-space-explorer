@@ -90,7 +90,7 @@ html, body {
 #hand-control[hidden], #camera-off[hidden] { display: none; }
 /* Waking, they show only once the status has settled and the tap that woke the page has lifted: they can't slide from under a finger, or take a tap not aimed at them. */
 #hand-control, #camera-off { transition: visibility 0s 0.5s; }
-body.immersive #hand-control { visibility: hidden; transition: none; }
+body.immersive #hand-control:not(.camera-retry) { visibility: hidden; transition: none; }
 /* Keep the same named stop button and focus order when the rest of the HUD fades. */
 body.immersive #camera-off:not([hidden]) {
   position: relative;

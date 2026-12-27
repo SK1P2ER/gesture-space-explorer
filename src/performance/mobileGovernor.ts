@@ -155,9 +155,13 @@ export class MobileGovernor {
     // 30 Hz budget. Always submit fresh hands and keep scarce slots.
     const scarce = this.inferenceLimited ? period - 0.5 : 1000 / 45;
     const priority = this.redmiSolar && (freshHand || nowMs - this.lastTick >= scarce);
-    const restart = force || priority || nowMs < this.lastTick || nowMs - this.nextDraw >= period;
+    // A late vsync is still a usable slot. Re-anchoring on every
+    // 33–40 ms tick throws away the accumulated fraction and skips
+    // the next slightly early tick even when the display averages 30 Hz.
+    const restart = force || (priority && (!this.inferenceLimited || freshHand || nowMs < this.nextDraw))
+      || nowMs < this.lastTick || nowMs - this.nextDraw >= period;
     this.lastTick = nowMs;
-    if (!restart && nowMs + 0.5 < this.nextDraw) return false;
+    if (!restart && !priority && nowMs + 0.5 < this.nextDraw) return false;
     this.nextDraw = (restart ? nowMs : this.nextDraw) + period;
     if (this.redmiSolar && !force) this.handScale.draws++;
     return true;

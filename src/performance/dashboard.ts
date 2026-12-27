@@ -9,6 +9,8 @@ export interface PerformanceReading extends FrameSnapshot {
   scale: number;
   handHz: number | null;
   counters?: {
+    sceneGpuP95Ms?: number | null; renderSubmitP95Ms?: number | null;
+    sceneTriangles?: number | null; sceneCalls?: number | null;
     sampleMs: number; presentations: number; handCallbacks: number; handsSeen: number;
     handP95Ms: number | null; detectP95Ms: number | null; submitP95Ms: number | null;
   };

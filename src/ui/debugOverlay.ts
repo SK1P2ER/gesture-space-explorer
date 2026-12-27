@@ -36,6 +36,9 @@ export class DebugOverlay {
   private sampleSkeleton: ((now: number) => HandFrame) | null = null;
   private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   private detectMs = 0;
+  private paintId: number | null = null;
+  private expiry: number | undefined;
+  private previewSize?: { width: number; height: number };
   private detectTimes: number[] = [];
   private renderTimes: number[] = [];
   delegate = '—';
@@ -53,7 +56,14 @@ export class DebugOverlay {
     private readonly cfg: Config,
     private readonly recorder: Recorder,
     private readonly mobileLive: () => boolean = () => false,
+    private readonly redmi = false,
   ) {
+    if (redmi && typeof ResizeObserver !== 'undefined') {
+      // Keep fractional CSS dimensions without flushing layout on every worker reply.
+      new ResizeObserver(([entry]) => {
+        this.previewSize = entry.contentRect;
+      }).observe(this.canvas);
+    }
     this.video.addEventListener('resize', () => {
       if (!this.cameraShown || !this.mobileLive() || !this.video.videoWidth || !this.video.videoHeight) return;
       this.resizedAt = performance.now();
@@ -146,7 +156,15 @@ export class DebugOverlay {
     this.syncVisibility();
   }
 
+  private stopPainting() {
+    if (this.paintId !== null) cancelAnimationFrame(this.paintId);
+    this.paintId = null;
+    if (this.expiry !== undefined) window.clearTimeout(this.expiry);
+    this.expiry = undefined;
+  }
+
   private clearSkeleton() {
+    this.stopPainting();
     this.olderFrame = null;
     this.rawFrame = null;
     this.lastFrame = null;
@@ -168,6 +186,7 @@ export class DebugOverlay {
     const mobile = this.cameraShown && this.mobileLive();
     // Drop a late worker result referencing pre-rotation video dimensions.
     if (mobile && frame.t < this.resizedAt) return;
+    this.stopPainting();
     if (this.animateSkeleton()) {
       const { target, sample } = mobile
         ? mobileSkeletonTransition(frame, this.rawFrame, now, this.olderFrame)
@@ -182,7 +201,13 @@ export class DebugOverlay {
     this.rawFrame = mobile ? frame : null;
     this.detectMs = detectMs;
     pushTime(this.detectTimes, frame.t);
+    // First stroke stays on the detection tick. Never wait for a 3D presentation.
     this.draw(this.sampleSkeleton?.(now) ?? this.lastFrame);
+    if (this.redmi && mobile && frame.hands.length) {
+      // Clear stale poses even when the 3D loop has paused entirely.
+      this.expiry = window.setTimeout(() => this.clearSkeleton(), Math.max(0, frame.t + 500 - now));
+      if (this.sampleSkeleton) this.paintId = requestAnimationFrame(this.paintPreview);
+    }
   }
 
   private animateSkeleton() {
@@ -190,15 +215,26 @@ export class DebugOverlay {
       (this.mobileLive() || document.body.classList.contains('atlas-open'));
   }
 
-  /** Call once per rendered frame. */
-  onRender(now: number) {
-    pushTime(this.renderTimes, now);
+  private readonly paintPreview = () => {
+    this.paintId = null;
+    this.advanceSkeleton(performance.now());
+    // Only residual motion needs a tick. Resting poses consume no animation frames.
+    if (this.sampleSkeleton) this.paintId = requestAnimationFrame(this.paintPreview);
+  };
+
+  private advanceSkeleton(now: number) {
     if (this.rawFrame && now - this.rawFrame.t > 500) this.clearSkeleton();
     if (this.sampleSkeleton && this.lastFrame) {
       const frame = this.animateSkeleton() ? this.sampleSkeleton(now) : this.lastFrame;
       this.draw(frame);
       if (frame === this.lastFrame) this.sampleSkeleton = null;
     }
+  }
+
+  /** Call once per rendered frame. */
+  onRender(now: number) {
+    pushTime(this.renderTimes, now);
+    if (!this.redmi || !this.rawFrame) this.advanceSkeleton(now);
     if (!this.debug) return;
     const hands = this.lastFrame?.hands ?? [];
     this.stats.textContent = [
@@ -215,8 +251,9 @@ export class DebugOverlay {
 
   private draw(frame: HandFrame) {
     const { canvas, ctx } = this;
-    const w = Math.round(canvas.clientWidth * devicePixelRatio);
-    const h = Math.round(canvas.clientHeight * devicePixelRatio);
+    const size = this.redmi && this.rawFrame ? this.previewSize : undefined;
+    const w = Math.round((size?.width ?? canvas.clientWidth) * devicePixelRatio);
+    const h = Math.round((size?.height ?? canvas.clientHeight) * devicePixelRatio);
     if (!w || !h) return;
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
@@ -232,11 +269,13 @@ export class DebugOverlay {
       }
       ctx.stroke();
       ctx.fillStyle = '#fff';
+      const radius = 2.5 * devicePixelRatio;
+      ctx.beginPath();
       for (const [x, y] of pts) {
-        ctx.beginPath();
-        ctx.arc(x, y, 2.5 * devicePixelRatio, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.moveTo(x + radius, y);
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
       }
+      ctx.fill();
     }
   }
 }

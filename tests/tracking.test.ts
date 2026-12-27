@@ -151,6 +151,58 @@ describe('launch countdown and navigation share one observation', () => {
 });
 
 describe('tracking session lifecycle and cancellation', () => {
+  describe('mobile permission grace', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      deps.mobileLive = () => true;
+      Object.assign(navigator, { permissions: { query: async () => ({ state: 'prompt' }) } });
+      create.mockResolvedValueOnce(detector());
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('starts after a slow Allow without another request', async () => {
+      const pending = deferred<MediaStream>();
+      getUserMedia.mockReturnValueOnce(pending.promise);
+      const session = start();
+      await vi.advanceTimersByTimeAsync(45_000);
+      expect(deps.state.status.kind).toBe('loading');
+      pending.resolve(stream.media);
+      await session.ready;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(deps.state.status.kind).toBe('tracking');
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['timeout', 'off', 'hidden'])('discards a late Allow after %s during grace', async (action) => {
+      const pending = deferred<MediaStream>();
+      getUserMedia.mockReturnValueOnce(pending.promise);
+      const session = start();
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(session.cancelled).toBe(false);
+      if (action === 'off') session.dispose('handControlOff');
+      if (action === 'hidden') {
+        page.hidden = true;
+        page.dispatchEvent(new Event('visibilitychange'));
+      }
+      await vi.advanceTimersByTimeAsync(1);
+      const reason = action === 'timeout' ? 'err.camera-timeout' : action === 'off' ? 'handControlOff' : 'err.disconnected';
+      expect(deps.state.status).toEqual({ kind: 'keyboard', reason });
+      pending.resolve(stream.media);
+      await session.ready;
+      expect(stream.tracks[0].stop).toHaveBeenCalledTimes(1);
+      expect(video.srcObject).toBeNull();
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+    });
+
+    it('never extends a stalled live video even if the browser still reports prompt', async () => {
+      video.play.mockReturnValueOnce(new Promise(() => {}));
+      start();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(deps.state.status).toEqual({ kind: 'keyboard', reason: 'err.camera-timeout' });
+      expectCameraReleased();
+    });
+  });
+
   it('recovers from an unanswered camera request and discards a late stream after retry', async () => {
     const pending = deferred<MediaStream>();
     getUserMedia.mockReturnValueOnce(pending.promise);

@@ -72,16 +72,40 @@ export class TrackingSession {
     deps.state.status = { kind: 'loading', progress: 0 };
     // startCamera releases a late stream if the permission request outlives this session.
     this.waitForStart();
+    if (deps.mobileLive?.()) void this.checkPermission();
     window.addEventListener('pagehide', this.onPageHide);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     this.onVisibilityChange(); // a page opened in the background fires nothing until it shows, and must not ask for the camera before then
     this.ready = this.initialize();
   }
 
-  /** From here the start may take 20 s. With the camera on, every part of the download that arrives begins them anew. */
+  private permission?: PermissionStatus;
+  // Allow two extra 20 s windows only while the browser reports a pending
+  // prompt and there is no stream. Never auto-restart after timeout or OFF.
+  private promptWindows = 2;
+
+  private async checkPermission() {
+    try {
+      const permission = await navigator.permissions.query({ name: 'camera' as PermissionName });
+      if (this.current() && !this.camera) this.permission = permission;
+    } catch {
+      // No camera permission query support. Retain the normal startup limit.
+    }
+  }
+
+  /** With the camera on, each download progress event renews the startup timer. */
   private waitForStart() {
     clearTimeout(this.startupTimer);
-    this.startupTimer = setTimeout(() => this.dispose(this.camera ? 'err.tracker' : 'err.camera-timeout'), STARTUP_TIMEOUT_MS);
+    this.startupTimer = setTimeout(() => {
+      if (!this.current()) return;
+      // A stream awaiting video.play() is already live even before startCamera resolves.
+      if (!this.camera && !this.video.srcObject && this.permission?.state === 'prompt' && this.promptWindows > 0) {
+        this.promptWindows--;
+        this.waitForStart();
+        return;
+      }
+      this.dispose(this.camera ? 'err.tracker' : 'err.camera-timeout');
+    }, STARTUP_TIMEOUT_MS);
   }
 
   get cancelled() {
@@ -99,6 +123,7 @@ export class TrackingSession {
 
   dispose(reason: StringKey = 'err.disconnected') {
     if (this.stopped) return;
+    this.permission = undefined;
     this.stopped = true; // invalidate callbacks before releasing anything
     clearTimeout(this.startupTimer);
     clearTimeout(this.previewLimit);
@@ -157,6 +182,7 @@ export class TrackingSession {
         camera.dispose();
         return;
       }
+      this.permission = undefined;
       this.camera = camera;
       if (!this.tracker) {
         this.waitForStart();

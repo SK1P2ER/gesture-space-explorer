@@ -77,6 +77,7 @@ it('counts submissions separately from hands and drops stale timings across rese
   monitor.hand(600, 580, 16, 0);
   draw(640);
   expect(readings.at(-1)?.counters).toEqual({
+    sceneGpuP95Ms: null, renderSubmitP95Ms: null, sceneCalls: 4, sceneTriangles: 5000,
     sampleMs: 640, presentations: 2, handCallbacks: 2, handsSeen: 1,
     handP95Ms: 490, detectP95Ms: 16, submitP95Ms: 60,
   });
@@ -87,4 +88,13 @@ it('counts submissions separately from hands and drops stale timings across rese
     presentations: 3, handCallbacks: 3, handsSeen: 2,
     handP95Ms: null, detectP95Ms: null, submitP95Ms: null,
   });
+});
+
+it('keeps submission costs separate when GPU queries are unsupported', () => {
+  const { monitor, info, readings } = fixture();
+  monitor.begin(info, { getExtension: () => null } as unknown as WebGL2RenderingContext);
+  info.render.calls = 1;
+  monitor.end(performance.now() + 5, 'solarView', 'low', 0.65);
+  expect(readings[0].counters?.sceneGpuP95Ms).toBeNull();
+  expect(readings[0].counters?.renderSubmitP95Ms).toBeGreaterThanOrEqual(5);
 });

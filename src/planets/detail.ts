@@ -1,10 +1,16 @@
 // Level-of-detail decisions, kept free of three.js so they can be unit-tested.
 
 /**
- * Sphere detail level for a body: 0 = 128 segments, 1 = 64, 2 = 32.
+ * Sphere detail level for a body: 0 = 128 segments, 1 = 64, 2 = 32, 3 = 16.
  * @param radiusPx the body's radius on screen, in CSS pixels
  */
-export function detailFor(radiusPx: number, focused: boolean): number {
+export function detailFor(radiusPx: number, focused: boolean, trackingOverview = false): number {
+  // Limit silhouette error to under 0.25 CSS px in the tracking overview.
+  if (trackingOverview) {
+    if (radiusPx < 12) return 3;
+    if (radiusPx < 48) return 2;
+    if (radiusPx < 190) return 1;
+  }
   if (focused || radiusPx >= 120) return 0; // smooth silhouette up close
   if (radiusPx >= 16) return 1;
   return 2; // a few pixels wide: nobody can tell

@@ -20,7 +20,7 @@ export async function createWorkerTracker(
   cfg: Config['tracking'], engine: { loader: Blob; binary: Blob }, model: ArrayBuffer,
   convert: (result: HandLandmarkerResult, t: number) => HandFrame, signal?: AbortSignal,
   delegate: HandTracker['delegate'] = 'CPU',
-  observe?: (start: number, end: number) => void,
+  observe?: (start: number, end: number, positive: boolean) => void,
   redmi = false,
   startupDeadline?: number,
 ): Promise<HandTracker> {
@@ -106,10 +106,10 @@ export async function createWorkerTracker(
           // Do not act on gestures delayed by a long stall or suspension.
           const end = performance.now();
           timings?.record(copyMs, postedAt, end, data.ms, bitmapEdge);
-          observe?.(data.t, end);
           const age = end - data.t;
           budget?.record(age);
           const frame = age > 250 ? { t: data.t, hands: [] } : convert(data.result, data.t);
+          observe?.(data.t, end, frame.hands.length > 0);
           cadence?.record(frame);
           onFrame(frame, data.ms);
           // If video advanced during inference, sample the current video now

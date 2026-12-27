@@ -71,3 +71,12 @@ describe('HdSwitch', () => {
     expect(sw.wanted).toBe(false);
   });
 });
+
+it('uses bounded silhouette detail only during the tracking overview', () => {
+  for (const r of [3, 11, 12, 47, 48, 189, 190, 400]) {
+    const segments = [128,64,32,16][detailFor(r, true, true)];
+    expect(r * (1 - Math.cos(Math.PI / segments))).toBeLessThan(0.25);
+    expect(detailFor(r, true)).toBe(0);
+  }
+  expect(detailFor(8, false, true)).toBe(3);
+});
