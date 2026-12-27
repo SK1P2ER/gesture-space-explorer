@@ -309,12 +309,20 @@ test('pending offer: the camera restart and Settings still work', async () => {
   await context.close();
 });
 
-for (const [name, options] of [['portrait 390×844', PHONE], ['landscape 844×390', LANDSCAPE]]) for (const lang of ['en', 'ja', 'my']) {
+for (const [name, options] of [['portrait 390×844', PHONE], ['landscape 844×390', LANDSCAPE],
+  ['landscape 856×227', { ...LANDSCAPE, viewport: { width: 856, height: 227 } }]]) for (const lang of ['en', 'ja', 'my']) {
   test(`phone ${name} ${lang}: both choices are on screen and take a touch`, async () => {
     const { context, page, errors } = await profile(options);
     await savedAtCape(page);
     await offered(page, `/?base=cape&lang=${lang}`);
     await page.waitForTimeout(800); // the base sheet settles
+    if (options.viewport.height === 227) {
+      await page.keyboard.press('Shift');
+      await page.waitForFunction(() => {
+        const button = document.querySelector('#hand-control'), r = button.getBoundingClientRect();
+        return r.width && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }, null, { timeout: 5000 });
+    }
     const hits = await page.evaluate(() => ['#resume-mission-continue', '#resume-mission-discard'].map((sel) => {
       const el = document.querySelector(sel), r = el.getBoundingClientRect();
       const x = r.left + r.width / 2, y = r.top + r.height / 2;

@@ -1027,12 +1027,46 @@ for (const phone of [PORTRAIT_320, PORTRAIT_430]) {
     assert.deepEqual(seen, { lost: 0, first: null, status: 'loading' }, 'Turn off camera went away while the camera was starting');
     await app.evaluate(() => { window.__camera.hold = false; window.__camera.releases.forEach((r) => r()); });
     await app.tracking();
-    await app.until(() => document.body.classList.contains('immersive'), null, 'idling once tracking runs', 20000);
-    await app.until(() => window.__camera.point('#camera-off')?.ok, null, 'Turn off camera while idle', 5000);
+    const idleStop = () => app.until(() => {
+      const point = window.__camera.point('#camera-off');
+      return document.body.classList.contains('immersive') && point?.ok && point;
+    }, null, 'Turn off camera while idle', 20000);
+    const stillLive = async (why) => {
+      await delay(500);
+      const s = await app.state();
+      assert.deepEqual([s.calls, s.live, s.stops, s.status], [1, 1, 0, 'tracking'], why);
+    };
+    const touch = (type, ...touchPoints) => b.send('Input.dispatchTouchEvent', { type, touchPoints }, app.sid);
+    await app.cancelledPress(await idleStop(), 180);
+    await stillLive('cancelled stop');
+    const { x, y } = await idleStop();
+    await touch('touchStart', { x, y });
+    await touch('touchMove', { x, y: y + 90 });
+    await touch('touchEnd');
+    await stillLive('dragged away from stop');
+
+    const spot = await idleStop();
     assert.deepEqual(await accessible(b, app, '#camera-off'), { role: 'button', name: 'Turn off camera', ignored: false });
     assert.equal(await app.evaluate(() => document.body.classList.contains('immersive')), true);
+    // Hold through actual rendering. A wake-induced layout change must not move the target out from under the finger.
+    await touch('touchStart', { x: spot.x, y: spot.y });
+    await delay(150);
+    const underFinger = await app.evaluate(async ({ x, y }) => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return document.querySelector('#camera-off').contains(document.elementFromPoint(x, y));
+    }, spot);
+    await touch('touchEnd');
+    assert.equal(underFinger, true, 'stop moved before release');
+    await offByUser(app, 1, 'single sustained tap after cancelled touches');
+
+    // Retain the original immediate tap case with a new camera session.
+    await app.key('Shift', 'ShiftLeft', 16);
+    await app.until(() => window.__camera.point('#hand-control')?.ok, null, 'restart after stop');
+    await app.touch('#hand-control');
+    await restartedOnce(app, 2, 'turned on again');
+    await idleStop();
     await app.touch('#camera-off');
-    await offByUser(app, 1, 'turned off');
+    await offByUser(app, 2, 'single quick tap');
   });
 }
 

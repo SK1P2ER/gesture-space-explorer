@@ -30,3 +30,28 @@ export class IdleTracker {
     return now - this.lastInput >= this.idleMs;
   }
 }
+
+/** Native touch clicks may be hit-tested after pointerup. Hold the HUD layout
+ * until click, with a short grace period for releases that produce no click.
+ * This never activates a control or changes camera ownership. */
+export class CameraStopPress {
+  private pointer: number | null = null;
+  private until = 0;
+
+  begin(id: number) {
+    this.pointer = id;
+    this.until = Infinity;
+  }
+
+  release(id: number, now: number) {
+    if (this.pointer === id) this.until = now + 500;
+  }
+
+  clear(id?: number) {
+    if (id === undefined || this.pointer === id) this.pointer = null;
+  }
+
+  holding(now: number) {
+    return this.pointer !== null && now < this.until;
+  }
+}

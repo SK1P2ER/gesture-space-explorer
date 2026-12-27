@@ -3,7 +3,7 @@ import type { AppState } from '../app/state';
 import type { Intent } from '../intents';
 import type { CameraRig } from '../scene/cameraRig';
 import { t } from './i18n';
-import { IdleTracker } from './idle';
+import { CameraStopPress, IdleTracker } from './idle';
 import { COMPACT_QUERY, insetsFor } from './layout';
 import { dt } from './designStrings';
 import './settings.css';
@@ -36,6 +36,8 @@ export class ChromeUi {
   private readonly language = $<HTMLButtonElement>('#language');
   private readonly preview = $('#preview');
   private readonly previewButton = $<HTMLButtonElement>('#preview .preview-toggle');
+  private readonly stopPress = new CameraStopPress();
+  private readonly cameraOff = $<HTMLButtonElement>('#camera-off');
   private readonly idle = new IdleTracker(performance.now());
   // #cinematic-panel exists only with ?flags=cinematic (main.ts loads it with the flag).
   private readonly idleBlockers = [...IDLE_BLOCKERS, '#cinematic-panel'].map((selector) => document.querySelector<HTMLElement>(selector)).filter((panel) => panel !== null);
@@ -83,7 +85,25 @@ export class ChromeUi {
 
     // Immersive mode wakes on any input at all, and on coming back to the page: the camera stopped, and the way to restart it shows.
     const wake = () => this.input();
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+    const clearPress = () => this.stopPress.clear();
+    document.addEventListener('visibilitychange', () => {
+      clearPress();
+      if (!document.hidden) wake();
+    });
+    addEventListener('blur', clearPress);
+    addEventListener('pagehide', clearPress);
+    // :active can be false on Android throughout a touch. Keep native click
+    // semantics and hold just the layout, even if a gesture also wakes the HUD.
+    addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary) return;
+      clearPress();
+      if (event.button === 0 && event.composedPath().includes(this.cameraOff)) {
+        this.stopPress.begin(event.pointerId);
+      }
+    }, true);
+    addEventListener('pointerup', e => this.stopPress.release(e.pointerId, performance.now()), true);
+    addEventListener('pointercancel', e => this.stopPress.clear(e.pointerId), true);
+    this.cameraOff.addEventListener('click', clearPress, true);
     for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const) addEventListener(type, wake, { capture: true, passive: true });
     addEventListener('pointermove', (e) => {
       if (e.pointerType === 'mouse') wake();
@@ -105,8 +125,8 @@ export class ChromeUi {
     }
     if (handPointing) this.idle.input(now);
     const immersive = this.idle.immersive(now, { pinned: !this.canIdleFade(mode) });
-    // Do not move the compact stop control between a press and its release.
-    if (immersive || !document.body.classList.contains('immersive') || !document.querySelector('#camera-off:active')) {
+    if (this.cameraOff.hidden) this.stopPress.clear();
+    if (!this.stopPress.holding(now)) {
       document.body.classList.toggle('immersive', immersive);
     }
 
