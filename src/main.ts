@@ -21,6 +21,8 @@ import {readCheckpoint,writeCheckpoint} from './app/checkpoint';
 import {ResumeMission} from './ui/resumeMission';
 import { updateBoardingDebug } from './ui/boardingDebug';
 import { StudioStage } from './scene/studioStage';
+import { UltraSession } from './performance/ultraSession';
+import { captureUltraPhoto } from './performance/ultraCapture';
 import { MobileGovernor, useMobileGovernor } from './performance/mobileGovernor';
 import type { PresentationMonitor } from './performance/presentationMonitor';
 import { drawBehindAtlas } from './performance/atlasRender';
@@ -139,6 +141,9 @@ const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
 const device = currentDevice();
 const mobileDevice = isMobile(device);
 const entryQuery = new URLSearchParams(location.search);
+const uhd = new UltraSession(entryQuery.get('ultra4k'), mobileDevice,
+  (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
+let solarUhd = false;
 const adaptive = new MobileGovernor();
 const standard = new ResolutionGovernor();
 const selectGovernor = () => useMobileGovernor(mobileDevice, state.qualitySetting, entryQuery) ? adaptive : standard;
@@ -147,6 +152,7 @@ let monitor: PresentationMonitor | undefined;
 let forcePresent = true;
 let lastStage = '';
 function restartSampling() {
+  uhd.stop();
   adaptive.resetTiming();
   monitor?.reset();
   forcePresent = true;
@@ -189,8 +195,14 @@ const ultraGuard = new UltraGuard();
 
 function resize() {
   forcePresent = true;
-  renderer.setPixelRatio(pixelRatio());
-  renderer.setSize(innerWidth, innerHeight, false);
+  if (uhd.live) {
+    solarUhd = uhd.ratio(renderer, innerWidth, innerHeight) !== null;
+    if (solarUhd) pipeline.bloomEnabled = false;
+    uhd.apply(renderer, innerWidth, innerHeight, pixelRatio());
+  } else {
+    renderer.setPixelRatio(pixelRatio());
+    renderer.setSize(innerWidth, innerHeight, false);
+  }
   pipeline.setSize(innerWidth, innerHeight);
   rig.resize(innerWidth / innerHeight);
 }
@@ -212,7 +224,7 @@ function setQualitySetting(setting: QualitySetting) {
 /** The tier in effect, from the setting or from Auto. */
 function setQuality(quality: Quality) {
   state.quality = quality;
-  pipeline.bloomEnabled = PROFILES[quality].bloom;
+  pipeline.bloomEnabled = !solarUhd && PROFILES[quality].bloom;
   pipeline.setSamples(PROFILES[quality].msaa);
   if (quality === 'ultra') ultraGuard.rearm();
   restartSampling();
@@ -1243,6 +1255,8 @@ renderer.setAnimationLoop((now) => {
       monitor?.end(now, 'Launch preview', state.quality, 1);
     }
     if (governor === adaptive) adaptive.resetTiming();
+    uhd.stop();
+    if (solarUhd) resize();
     forcePresent = true;
     if (boardingFlight && spaceport.viewer?.departureShot === 'follow') {
       pickerFlow.picker?.view.atlas.missionAudio('liftoff', state.lang);
@@ -1261,11 +1275,12 @@ renderer.setAnimationLoop((now) => {
     gestureHud.flash(t('ultraTooSlow', state.lang));
   }
   // An opaque atlas or a hidden tab is not evidence of spare rendering capacity.
+  const intervalMs = now - lastNow;
   const adaptiveOn = governor === adaptive;
   const measuring = !adaptiveOn || (!document.hidden && pickerFlow.picker?.view.atlas.root.hidden !== false);
-  if (measuring && governor.frame(now - lastNow)) { monitor?.reset(); resize(); }
+  if (measuring && governor.frame(intervalMs) && !solarUhd) { monitor?.reset(); resize(); }
   // Never learn a higher detail tier from intentionally cheaper frames.
-  const learn = measuring && (!adaptiveOn || state.quality === 'high' || adaptive.scale === 1);
+  const learn = measuring && !(uhd.live && adaptiveOn) && (!adaptiveOn || state.quality === 'high' || adaptive.scale === 1);
   const autoSwitch = learn ? autoTier?.frame(now - lastNow, lastCpuMs, governor.targetMs, canSwitchTier()) : null;
   if (autoSwitch && autoSwitch !== state.quality) setQuality(autoSwitch);
   const dt = frameSeconds(now - lastNow);
@@ -1411,7 +1426,7 @@ renderer.setAnimationLoop((now) => {
     menuPause.setAttribute('aria-pressed', String(clock.paused));
   }
   debug.frameStats?.beginGpu();
-  pipeline.bloomEnabled = PROFILES[state.quality].bloom && !(adaptiveOn && adaptive.reducedEffects);
+
   pipeline.exposureScale=1;
   // SPIKE: one view is drawn per frame: the studio, or the ground view, or the solar-system pipeline.
   const atlasVisible = picker?.view.atlas.root.hidden === false;
@@ -1422,22 +1437,35 @@ renderer.setAnimationLoop((now) => {
   // Always draw the first frame after a resize/transition and all capture/flight frames.
   // Only the final draw is paced. Controls, physics and city animation still tick every callback.
   const stage = !visible ? 'Atlas' : studioOn ? 'Studio' : ground ? 'Ground' : modes.mode;
+  const stageRenderer = ground ? localSpaceport.renderer : renderer;
+  const live = uhd.live && adaptiveOn && measuring && visible && !studioOn && !!stageRenderer;
+  if (live) {
+    const viewport = ground ? localSpaceport.host.getBoundingClientRect() : null;
+    const changed = uhd.tick(stageRenderer, viewport?.width ?? innerWidth, viewport?.height ?? innerHeight,
+      stage !== lastStage || capturing ? 0 : intervalMs, adaptive.targetFps);
+    if (changed) forcePresent = true;
+    if (ground ? solarUhd : changed) resize();
+  } else if (uhd.live) {
+    uhd.stop();
+    if (solarUhd) resize();
+  }
+  pipeline.bloomEnabled = !solarUhd && PROFILES[state.quality].bloom && !(adaptiveOn && adaptive.reducedEffects);
   const critical = stage !== lastStage || capturing || modes.mode === 'launch' || modes.mode === 'docking' || !!mission.countdown;
   const present = visible && (!adaptiveOn || adaptive.shouldDraw(now, critical || forcePresent));
   lastStage = stage;
   forcePresent = !visible;
-  const stageRenderer = ground ? localSpaceport.renderer : renderer;
   if (present && stageRenderer) monitor?.begin(stageRenderer.info);
   try {
     if (studioOn) {
       if (present) studioStage!.render(renderer, config.render.exposure, innerWidth / innerHeight);
     } else if (ground) {
-      if (drawStage) localSpaceport.render({phase:modes.mode as 'baseView'|'launch'|'docking',stacked:mission.vehicleStacked,docking:mission.dock?.state??null},holdLanding?0:dt,state.quality==='low',japanNight,rig.viewInsets,reducedMotion.matches,governor.scale,present);
+      if (drawStage) localSpaceport.render({phase:modes.mode as 'baseView'|'launch'|'docking',stacked:mission.vehicleStacked,docking:mission.dock?.state??null},holdLanding?0:dt,state.quality==='low',japanNight,rig.viewInsets,reducedMotion.matches,governor.scale,present,live ? uhd : undefined);
     } else if (present) {
       pipeline.render();
     }
   } finally {
     if (present || !visible) monitor?.end(now, stage,
+      live ? `${state.quality} / ${stageRenderer.domElement.width}×${stageRenderer.domElement.height}` :
       adaptiveOn ? `${state.quality} / ${adaptive.tier} · ${adaptive.targetFps}` : state.quality,
       ground ? localSpaceport.resolutionScale : governor.scale);
   }
@@ -1454,7 +1482,21 @@ renderer.setAnimationLoop((now) => {
   japanViewControls.update(japanBase.group,rig.camera,earthMapVisible&&modes.mode!=='docking'&&!localSpaceport.active&&!spaceport.active&&!owning,picker?.view.entryZone()??null);
   if (!adaptiveOn || present) showcases.afterRender();
   debug.frameStats?.endGpu();
-  photo.afterRender();
+  if (photo.pending && uhd.photo && !studioOn && present && stageRenderer) {
+    photo.afterRender(mark => {
+      const view = ground ? localSpaceport.host.getBoundingClientRect() : null;
+      const sizes = uhd.photoSizes(stageRenderer, view?.width ?? innerWidth, view?.height ?? innerHeight);
+      // Direct pass only. No UHD bloom buffers, simulation step or camera feed.
+      const bloom = !solarUhd && PROFILES[state.quality].bloom && !(adaptiveOn && adaptive.reducedEffects);
+      if (!ground) pipeline.bloomEnabled = false;
+      try {
+        return captureUltraPhoto(stageRenderer, sizes,
+          () => ground ? localSpaceport.redrawPhoto() : pipeline.render(), mark);
+      } finally {
+        if (!ground) pipeline.bloomEnabled = bloom;
+      }
+    });
+  } else photo.afterRender();
   if (moonPostcardRequest) {
     const observation = moonPostcardRequest;
     moonPostcardRequest = null;

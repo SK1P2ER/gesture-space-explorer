@@ -1,3 +1,4 @@
+import type { UltraSession } from '../performance/ultraSession';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {loadAsset} from '../net/assetQueue';
@@ -127,7 +128,38 @@ export class LocalSpaceportScene {
       }
     } finally {this.draco.dispose();if(signal.aborted||this.disposed)this.dispose();}
   }
-  private fit(){const {width,height}=this.host.getBoundingClientRect(),ratio=Math.min(devicePixelRatio,this.low?1:1.5)*this.resolutionScale;if(!width||!height||(width===this.width&&height===this.height&&ratio===this.ratio))return;this.width=width;this.height=height;this.ratio=ratio;this.camera.aspect=width/height;this.camera.fov=p24VerticalFov(P24_CAMERAS.overview,this.camera.aspect);this.camera.updateProjectionMatrix();this.renderer.setPixelRatio(ratio);this.renderer.setSize(width,height,false);this.reframe();}
+  private ultra?: UltraSession;
+  redrawPhoto(){this.renderer.render(this.scene,this.camera);}
+  private fit(){
+    const {width,height}=this.host.getBoundingClientRect();
+    const normal=Math.min(devicePixelRatio,this.low?1:1.5)*this.resolutionScale;
+    const ratio=this.ultra?.ratio(this.renderer,width,height)??normal;
+    if (!width || !height) {
+      // A hidden ground view can remain mounted behind the solar view.
+      if (this.ultra && this.width && this.height) {
+        this.renderer.setDrawingBufferSize(1, 1, 1);
+        this.width = this.height = 0;
+      }
+      return;
+    }
+    const resized = width !== this.width || height !== this.height;
+    if (!resized && ratio === this.ratio) return;
+    this.width = width;
+    this.height = height;
+    this.ratio = ratio;
+    if (this.ultra) this.ratio = this.ultra.apply(this.renderer, width, height, normal);
+    else {
+      this.renderer.setPixelRatio(ratio);
+      this.renderer.setSize(width, height, false);
+    }
+    // A live tier change must not restart the viewpoint director.
+    if (resized || !this.ultra) {
+      this.camera.aspect = width / height;
+      this.camera.fov = p24VerticalFov(P24_CAMERAS.overview, this.camera.aspect);
+      this.camera.updateProjectionMatrix();
+      this.reframe();
+    }
+  }
   /** A viewpoint is framed for the shape of the screen: take it again when the first real size, a rotation or a resize arrives. */
   private reframe(){const view=this.director?.active;if(view)this.goTo(view,!this.director!.moving);}
   /** The ground camera's pose (eye and orbit target, which also fix the zoom), so a view that covers it can hand it back. */
@@ -173,7 +205,8 @@ export class LocalSpaceportScene {
     const next=this.pendingVehicle=this.makeVehicle(low);
     void next.ready.then(()=>{if(this.disposed||this.pendingVehicle!==next){next.dispose();return;}this.pendingVehicle=null;this.vehicle.dispose();this.vehicle=next;this.scene.add(next.group);});
   }
-  render(state:SpaceportVehicle,dt:number,low:boolean,night:number,insets:Readonly<Insets>,reduced:boolean,resolutionScale=1,sunElevation=40,present=true) {
+  render(state:SpaceportVehicle,dt:number,low:boolean,night:number,insets:Readonly<Insets>,reduced:boolean,resolutionScale=1,sunElevation=40,present=true,ultra?:UltraSession) {
+    this.ultra=ultra;
     if(this.disposed||!this.collision)return;
     this.resolutionScale=Math.max(.6,resolutionScale);
     this.setQuality(low);this.fit();this.renderer.shadowMap.enabled=!low;this.sun.castShadow=!low;this.vehicle.setShadows(!low);

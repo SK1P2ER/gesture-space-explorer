@@ -52,12 +52,20 @@ export class PhotoFlow {
   }
 
   /** Call right after rendering a frame. */
-  afterRender() {
+  afterRender(capture?: (mark: string | null) => HTMLCanvasElement | null) {
     if (!this.requested) return;
     // Same task as the render: the drawing buffer still holds this frame.
     this.requested = false;
     const subject = this.captureSubject?.()??this.subject();
-    void this.finish(snapshot(this.captureCanvas?.()??this.canvas, this.watermark() ? watermarkText(subject.name) : null), subject.id);
+    const mark = this.watermark() ? watermarkText(subject.name) : null;
+    try {
+      const copy = capture?.(mark) ?? snapshot(this.captureCanvas?.() ?? this.canvas, mark);
+      void this.finish(copy, subject.id);
+    } catch (error) {
+      document.body.classList.remove('photo-mode');
+      this.busy = false;
+      console.error('[photo]', error);
+    }
   }
 
   /** Still inside the tap that asked for it, so the share sheet is allowed to open. */
@@ -98,6 +106,7 @@ export class PhotoFlow {
     } catch (e) {
       console.error('[photo]', e);
     } finally {
+      copy.width = copy.height = 0;
       setTimeout(() => {
         document.body.classList.remove('photo-mode');
         this.busy = false;
