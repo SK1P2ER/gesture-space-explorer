@@ -1,0 +1,13 @@
+#performance-dashboard > #hand-counter {
+  flex: none;
+  margin-top: 4px;
+  width: 14ch;
+  padding: 4px 0;
+  text-align: center;
+  white-space: pre;
+  color: var(--sl-cyan);
+  background: var(--sl-shell);
+  border: 1px solid var(--sl-line);
+  border-radius: var(--sl-edge);
+  pointer-events: none;
+}

@@ -1,5 +1,6 @@
 import type { HandLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { Config } from '../config';
+import { HandAudit } from './handAudit';
 import type { HandTracker } from './handTracker';
 import { DetectorBudget, TwoHandBudget } from './mobileDetectorInput';
 import { StillHandCadence } from './stillHandCadence';
@@ -75,6 +76,7 @@ export async function createWorkerTracker(
       let callback: number;
       let watchdog: ReturnType<typeof setTimeout>;
       const timings = WorkerTimings.forDashboard(cfg.numHands, delegate, engine.wasm);
+      const audit = HandAudit.start(isLite);
       let invalid = 0;
       let copyMs = 0, postedAt = 0, bitmapEdge = 0;
       const budget = redmi ? undefined : new DetectorBudget();
@@ -89,6 +91,7 @@ export async function createWorkerTracker(
         stopped = true;
         cadence = undefined;
         timings?.clear();
+        audit?.clear();
         clearTimeout(watchdog);
         if (videoClock) video.cancelVideoFrameCallback(callback);
         else cancelAnimationFrame(callback);
@@ -112,7 +115,10 @@ export async function createWorkerTracker(
           if (isLite) {
             if (!validLiteResult(data.result, cfg.numHands)) {
               if (++invalid >= 3) return fail(new Error('Malformed Lite tracking results'));
-              onFrame({ t: data.t, hands: [] }, 0);
+              const lost = { t: data.t, hands: [] };
+              audit?.begin(lost, Array.isArray(data.result?.landmarks) ? data.result.landmarks.length : null, performance.now(), 'malformed');
+              onFrame(lost, 0);
+              audit?.finish();
               return;
             }
             invalid = 0;
@@ -130,7 +136,11 @@ export async function createWorkerTracker(
           // the HUD. If onFrame stops tracking, submit closes that bitmap.
           const pair = redmi && frame.hands.length === 2;
           if (pair) sampleLatest();
-          if (!stopped) onFrame(frame, data.ms);
+          if (!stopped) {
+            audit?.begin(frame, data.result?.landmarks?.length ?? null, end, age > 250 ? 'expired' : 'ok');
+            onFrame(frame, data.ms);
+            audit?.finish();
+          }
           if (!pair) sampleLatest();
         } catch (e) { fail(e); }
       };
@@ -193,7 +203,9 @@ export async function createWorkerTracker(
             const lost = { t: lastTs, hands: [] };
             twoHandBudget?.record(copiedAt - lastTs, 0, copiedAt);
             cadence?.record(lost);
+            audit?.begin(lost, null, null, 'copy-timeout');
             onFrame(lost, 0);
+            audit?.finish();
             sampleLatest();
             return;
           }

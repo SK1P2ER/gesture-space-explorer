@@ -1,3 +1,4 @@
+import { noteSkeletonDraw } from '../tracking/handAudit';
 import { AtlasLight } from './atlasLight';
 import { mobileSkeletonTransition, skeletonTransition, steadySkeleton } from '../tracking/steadyHand';
 import type { Config } from '../config';
@@ -277,6 +278,7 @@ export class DebugOverlay {
       }
       ctx.fill();
     }
+    noteSkeletonDraw(frame.t, frame.hands.length);
   }
 }
 

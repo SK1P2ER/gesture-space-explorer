@@ -903,9 +903,17 @@ attachKeyboardAndMouse(canvas, bus, config, pickAt, buildPointer);
 
 const performanceView = entryQuery.get('debug') === 'performance';
 const debugUrl = entryQuery.has('debug') && !performanceView;
+let auditIntent: ((t: number, gesture: string) => void) | undefined;
+const handAudit = performanceView && entryQuery.get('handAudit') === '1';
 if (performanceView) {
   void Promise.all([import('./performance/presentationMonitor'), import('./performance/dashboard')])
-    .then(([metrics, ui]) => { monitor = new metrics.PresentationMonitor(new ui.PerformanceDashboard()); })
+    .then(async ([metrics, ui]) => {
+      monitor = new metrics.PresentationMonitor(new ui.PerformanceDashboard());
+      if (handAudit) {
+        (await import('./performance/handCounter')).mountHandCounter();
+        if (entryQuery.get('handTrial') === '1') auditIntent = (await import('./performance/handProtocol')).mountHandTrials();
+      }
+    })
     .catch(error => console.warn('Performance dashboard unavailable', error));
 }
 document.querySelector('#version')!.textContent = `v${__APP_VERSION__}`;
@@ -953,6 +961,7 @@ bus.on((intent) => {
   if (mission.dock?.steer) handSteering.claim(mission.dock.steer, performance.now());
 });
 const trackingDeps: TrackingDeps = {
+  auditIntent: handAudit ? (t, gesture) => auditIntent?.(t, gesture) : undefined,
   mobileLive: () => uhd.live && governor === adaptive,
   state, bus, gestures, extras, overlay, recorder, gestureHud, gestureMessage: (intent) => gestureMessage(intent, state, clock),
   timing: (start, detect, processing, hands, intents) => {
@@ -1007,6 +1016,7 @@ const trackingDeps: TrackingDeps = {
         return [];
       }
       const a = pickerObserve(t);
+      if (a.cancel || a.select || a.confirm) auditIntent?.(performance.now(), a.cancel ? 'back' : a.select ? 'choose' : 'confirm');
       if (a.cancel) pickerFlow.back();
       if (a.select) pickerFlow.choose(a.select);
       if (a.confirm) pickerFlow.confirm();

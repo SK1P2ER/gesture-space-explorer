@@ -31,6 +31,7 @@ export interface TrackingDeps {
   gestureMessage: (intent: Intent) => string | null;
   /** Enable the mobile live experiment only while its rendering policy applies. */
   mobileLive?: () => boolean;
+  auditIntent?: (t: number, gesture: string) => void;
   timing?: (t:number,detectMs:number,processingMs:number,hands:number,intents:number)=>void;
   /** The camera stopped: anything half-observed outside the engine (a count, a held 👍) must not carry into the next session. */
   stopped?: () => void;
@@ -243,6 +244,7 @@ export class TrackingSession {
     intents.push(...more(frame.t));
     for (const intent of intents) {
       if (!this.current()) return;
+      this.deps.auditIntent?.(performance.now(), intent.type);
       bus.emit(intent);
       if (!this.current()) return;
       const message = gestureMessage(intent);
