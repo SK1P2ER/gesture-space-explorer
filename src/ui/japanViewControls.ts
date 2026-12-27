@@ -33,7 +33,7 @@ export class JapanViewControls {
  private markerSize?: { width: number; height: number };
  private readonly measure = () => {
   this.markerSize = undefined;
-  this.zones = this.controls.map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
+  this.zones = [...this.controls, this.notice].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
  };
  private readonly observer = new ResizeObserver(this.measure);
  constructor(enter:()=>void,map:()=>void,reset:()=>void){
@@ -45,7 +45,7 @@ export class JapanViewControls {
   this.notice.className='spaceport-download';this.notice.hidden=true;
   this.dataMode.addEventListener('click',()=>this.city?.selectSimple(this.offerSimple));
   this.root.append(this.caption,this.enter,this.dataMode,this.map,this.reset);this.floating.append(this.toggle);document.body.append(this.marker,this.floating);
-  for (const el of this.controls) this.observer.observe(el);
+  for (const el of [...this.controls, this.notice]) this.observer.observe(el);
   window.addEventListener('resize', this.measure);
  }
  render(lang:Lang,active:boolean,requested:boolean,status:string,docking:boolean,city?:CityChoice){
@@ -83,7 +83,7 @@ export class JapanViewControls {
   }
   this.floating.hidden=!docking;this.toggle.textContent=TEXT[requested?'map':'enter'][lang];
  }
- /** The marker yields to the picker entry and camera and footer controls. */
+ /** The marker yields to the picker entry, the camera and footer controls and a pending download. */
  update(base:THREE.Object3D,camera:THREE.Camera,visible:boolean,keepClear:ClearZone|null=null){
   const world=base.getWorldPosition(new THREE.Vector3());
   this.point.copy(world).project(camera);

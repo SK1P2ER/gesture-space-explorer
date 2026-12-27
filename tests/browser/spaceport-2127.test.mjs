@@ -271,6 +271,28 @@ test('the Launch Preview shows the city, every view moves the camera, and the la
   } finally { await context.close(); }
 });
 
+test('on small phones the floating port marker never covers the progress or the data saver', async () => {
+  for (const [width, height] of [[320, 568], [360, 640]]) for (const lang of ['en', 'my', 'ja']) {
+    const { context, page, errors } = await open('/?base=tanegashima&site=ground&flags=spaceport2127&lang=' + lang, {
+      block: /\/spaceport2127\/[^?]*\.glb$/, ground: false, answer: () => {}, // keep the city loading
+    });
+    try {
+      await page.setViewportSize({ width, height });
+      await page.locator('.spaceport-view-caption').filter({ hasText: /[1-9]/ }).waitFor();
+      await page.waitForTimeout(1500); // the globe settles, and the marker with it
+      const covered = await page.evaluate(() => {
+        const marker = document.querySelector('#japan-site-marker'), m = marker.getBoundingClientRect();
+        return marker.hidden ? [] : ['.spaceport-view-caption', '#spaceport-data-mode'].filter((selector) => {
+          const r = document.querySelector(selector).getBoundingClientRect();
+          return Math.min(m.right, r.right) > Math.max(m.left, r.left) && Math.min(m.bottom, r.bottom) > Math.max(m.top, r.top);
+        });
+      });
+      assert.deepEqual(covered, [], [lang, width, height].join(' '));
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});
+
 test('loading the city shows progress and the data saver before scrolling, including after rotation', async () => {
   for (const lang of ['en', 'my', 'ja']) {
     const { context, page, errors } = await open('/?base=tanegashima&site=ground&flags=spaceport2127&lang=' + lang, {

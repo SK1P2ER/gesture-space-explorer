@@ -104,7 +104,11 @@ export class ChromeUi {
       this.emit({ type: 'toggleMenu', open: false });
     }
     if (handPointing) this.idle.input(now);
-    document.body.classList.toggle('immersive', this.idle.immersive(now, { pinned: !this.canIdleFade(mode) }));
+    const immersive = this.idle.immersive(now, { pinned: !this.canIdleFade(mode) });
+    // Do not move the compact stop control between a press and its release.
+    if (immersive || !document.body.classList.contains('immersive') || !document.querySelector('#camera-off:active')) {
+      document.body.classList.toggle('immersive', immersive);
+    }
 
     const key = JSON.stringify([s.lang, s.menuOpen, s.helpOpen, s.previewHidden]);
     if (key !== this.last) {
@@ -160,7 +164,9 @@ export class ChromeUi {
     const modalOpen = document.querySelector('dialog[open]') !== null;
     const menuOpen = this.state.menuOpen;
     const missionActive = mode === 'build' || mode === 'launch' || mode === 'travel' || mode === 'docking';
-    return this.touchy.matches && !panelOpen && !modalOpen && !menuOpen
+    // Turn off camera must stay in reach for as long as the camera is on its way.
+    const cameraStarting = this.state.status.kind === 'loading';
+    return this.touchy.matches && !panelOpen && !modalOpen && !menuOpen && !cameraStarting
       && !missionActive && !document.body.classList.contains('photo-mode');
   }
 }

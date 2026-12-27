@@ -1009,6 +1009,33 @@ lifecycle('Turn off camera on a 320 px phone, while the camera is still being as
   await restartedOnce(app, 2, 'turned on');
 });
 
+// A phone's idle fade used to take Turn off camera away about 3 s into a start that can last much longer, and on a slow phone
+// almost as soon as it appeared. While the camera is on its way the page stays awake; once tracking runs it fades as before.
+for (const phone of [PORTRAIT_320, PORTRAIT_430]) {
+  lifecycle(`Turn off camera stays in reach while the camera starts, on a ${phone.width} px phone without a touch; tracking still fades the page`, {}, async (b) => {
+    const app = await openApp(b, '/?lang=en', { hold: true, phone });
+    await app.until(() => window.__camera?.releases.length === 1, null, 'the camera request');
+    await app.until(() => window.__camera.point('#camera-off')?.ok, null, 'Turn off camera while starting');
+    const seen = await app.evaluate(async () => {
+      const lost = [], from = performance.now();
+      while (performance.now() - from < 6000) { // twice the idle time
+        if (!window.__camera.point('#camera-off')?.ok) lost.push(Math.round(performance.now() - from));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return { lost: lost.length, first: lost[0] ?? null, status: document.querySelector('#status').dataset.kind };
+    });
+    assert.deepEqual(seen, { lost: 0, first: null, status: 'loading' }, 'Turn off camera went away while the camera was starting');
+    await app.evaluate(() => { window.__camera.hold = false; window.__camera.releases.forEach((r) => r()); });
+    await app.tracking();
+    await app.until(() => document.body.classList.contains('immersive'), null, 'idling once tracking runs', 20000);
+    await app.until(() => window.__camera.point('#camera-off')?.ok, null, 'Turn off camera while idle', 5000);
+    assert.deepEqual(await accessible(b, app, '#camera-off'), { role: 'button', name: 'Turn off camera', ignored: false });
+    assert.equal(await app.evaluate(() => document.body.classList.contains('immersive')), true);
+    await app.touch('#camera-off');
+    await offByUser(app, 1, 'turned off');
+  });
+}
+
 // ---- Debug diagnostics (SYNTHETIC: Chromium's fake camera in a hidden desktop tab, not a phone). ----
 /** Opens the diagnostics panel and starts a session; the panel and its recorder load only now. */
 async function startDiagnostics(app) {
