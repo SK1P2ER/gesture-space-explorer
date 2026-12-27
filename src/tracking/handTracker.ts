@@ -1,6 +1,7 @@
 import { FilesetResolver, HandLandmarker, type HandLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { Config } from '../config';
 import { loadAsset } from '../net/assetQueue';
+import { handProfile } from './handProfile';
 import { WorkerChoice } from './workerChoice';
 import { DetectorBudget, MobileDetectorInput } from './mobileDetectorInput';
 import { createWorkerTracker, useHandWorker } from './workerTracker';
@@ -89,12 +90,14 @@ export async function createHandTracker(
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   const search = typeof location !== 'undefined' ? location.search : '';
   if (mobileLive?.() && useHandWorker(ua, search)) {
+    const { single, redmi } = handProfile(ua, search);
     const mode = new URLSearchParams(search).get('handWorker');
     const selected = mode === 'auto' ? choice.choose() : mode === 'gpu' ? 'GPU' : 'CPU';
     if (selected) {
       try {
-        return await createWorkerTracker(cfg, engine, model.data, toFrame, signal, selected,
-          mode === 'auto' ? choice.observe(selected) : undefined);
+        const workerConfig = single ? { ...cfg, numHands: 1 } : cfg;
+        return await createWorkerTracker(workerConfig, engine, model.data, toFrame, signal, selected,
+          mode === 'auto' ? choice.observe(selected) : undefined, redmi);
       } catch (e) {
         signal?.throwIfAborted();
         if (mode === 'auto') choice.failed(selected);

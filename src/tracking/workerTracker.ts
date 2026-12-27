@@ -3,6 +3,7 @@ import type { Config } from '../config';
 import type { HandTracker } from './handTracker';
 import { DetectorBudget } from './mobileDetectorInput';
 import type { HandFrame } from './types';
+import { WorkerTimings } from './workerTimings';
 
 export function useHandWorker(ua: string, search: string) {
   const params = new URLSearchParams(search);
@@ -17,6 +18,7 @@ export async function createWorkerTracker(
   convert: (result: HandLandmarkerResult, t: number) => HandFrame, signal?: AbortSignal,
   delegate: HandTracker['delegate'] = 'CPU',
   observe?: (start: number, end: number) => void,
+  redmi = false,
 ): Promise<HandTracker> {
   signal?.throwIfAborted();
   const worker = new Worker(new URL('./hand.worker.ts', import.meta.url), { name: 'mobile-hand' });
@@ -58,13 +60,18 @@ export async function createWorkerTracker(
       if (disposed) throw new Error('Disposed worker');
       stopRun();
       let stopped = false, busy = false, lastMedia = -1, lastTs = 0;
+      // Keep only the newest camera timestamp, never a queue of camera images.
+      let latestMedia = -1, latestAt = -Infinity;
       let callback: number;
       let watchdog: ReturnType<typeof setTimeout>;
+      const timings = WorkerTimings.forDashboard(cfg.numHands);
+      let copyMs = 0, postedAt = 0, bitmapEdge = 0;
       const budget = new DetectorBudget();
       const videoClock = typeof video.requestVideoFrameCallback === 'function';
       const stop = () => {
         if (stopped) return;
         stopped = true;
+        timings?.clear();
         clearTimeout(watchdog);
         if (videoClock) video.cancelVideoFrameCallback(callback);
         else cancelAnimationFrame(callback);
@@ -86,28 +93,42 @@ export async function createWorkerTracker(
         try {
           // Do not act on gestures delayed by a long stall or suspension.
           const end = performance.now();
+          timings?.record(copyMs, postedAt, end, data.ms, bitmapEdge);
           observe?.(data.t, end);
           const age = end - data.t;
           budget.record(age);
           const frame = age > 250 ? { t: data.t, hands: [] } : convert(data.result, data.t);
           onFrame(frame, data.ms);
+          // If video advanced during inference, sample the current video now
+          // rather than waiting a further camera period for a new callback.
+          if (redmi && performance.now() - latestAt <= 50) void submit(latestMedia);
         } catch (e) { fail(e); }
       };
       function schedule() {
         callback = videoClock ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
       }
-      async function tick(_now: number, meta?: VideoFrameCallbackMetadata) {
+      function tick(_now: number, meta?: VideoFrameCallbackMetadata) {
         if (stopped) return;
         try {
           schedule();
           const media = meta?.mediaTime ?? video.currentTime;
-          if (busy || document.hidden || video.readyState < 2 || media === lastMedia) return;
+          if (media !== latestMedia) {
+            latestAt = performance.now();
+            latestMedia = media;
+          }
+          void submit(media);
+        } catch (e) { fail(e); }
+      }
+      async function submit(media: number) {
+        try {
+          if (stopped || busy || document.hidden || video.readyState < 2 || media === lastMedia) return;
           lastMedia = media;
           busy = true;
           lastTs = Math.max(lastTs + 1, performance.now());
           watchdog = setTimeout(() => fail(new Error('Hand worker stalled')), 3000);
           const w = video.videoWidth, h = video.videoHeight;
-          const scale = budget.edge / Math.max(w, h);
+          const scale = (redmi ? 384 : budget.edge) / Math.max(w, h);
+          const copyStart = timings ? performance.now() : 0;
           const bitmap = await createImageBitmap(video, scale < 1 ? {
             resizeWidth: Math.max(1, Math.round(w * scale)), resizeHeight: Math.max(1, Math.round(h * scale)),
           } : undefined);
@@ -116,6 +137,11 @@ export async function createWorkerTracker(
             clearTimeout(watchdog);
             busy = false;
             return;
+          }
+          if (timings) {
+            copyMs = performance.now() - copyStart;
+            bitmapEdge = Math.max(bitmap.width, bitmap.height);
+            postedAt = performance.now();
           }
           try { worker.postMessage({ bitmap, t: lastTs }, [bitmap]); }
           catch (e) { bitmap.close(); throw e; }

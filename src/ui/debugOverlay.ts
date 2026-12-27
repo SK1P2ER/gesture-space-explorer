@@ -30,6 +30,7 @@ export class DebugOverlay {
   private cameraShown = false;
   private gui: { destroy(): void } | null = null;
   private resizedAt = -Infinity;
+  private olderFrame: HandFrame | null = null;
   private rawFrame: HandFrame | null = null;
   private lastFrame: HandFrame | null = null;
   private sampleSkeleton: ((now: number) => HandFrame) | null = null;
@@ -146,6 +147,7 @@ export class DebugOverlay {
   }
 
   private clearSkeleton() {
+    this.olderFrame = null;
     this.rawFrame = null;
     this.lastFrame = null;
     this.sampleSkeleton = null;
@@ -167,14 +169,16 @@ export class DebugOverlay {
     // Drop a late worker result referencing pre-rotation video dimensions.
     if (mobile && frame.t < this.resizedAt) return;
     if (this.animateSkeleton()) {
-      const transition = mobile ? mobileSkeletonTransition : skeletonTransition;
-      const { target, sample } = transition(frame, mobile ? this.rawFrame : this.lastFrame, now);
+      const { target, sample } = mobile
+        ? mobileSkeletonTransition(frame, this.rawFrame, now, this.olderFrame)
+        : skeletonTransition(frame, this.lastFrame, now);
       this.lastFrame = target;
       this.sampleSkeleton = sample;
     } else {
       this.sampleSkeleton = null;
       this.lastFrame = steadySkeleton(frame, this.lastFrame);
     }
+    this.olderFrame = mobile && !this.reducedMotion.matches && frame.hands.length === 1 ? this.rawFrame : null;
     this.rawFrame = mobile ? frame : null;
     this.detectMs = detectMs;
     pushTime(this.detectTimes, frame.t);

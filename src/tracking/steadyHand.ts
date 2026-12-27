@@ -61,9 +61,29 @@ export function skeletonTransition(frame: HandFrame, previous: HandFrame | null,
   return { target, sample };
 }
 
+function palmShift(hand: Hand, old: Hand) {
+  let dx = 0, dy = 0;
+  for (const i of anchors) {
+    dx += (hand.landmarks[i][0] - old.landmarks[i][0]) / anchors.length;
+    dy += (hand.landmarks[i][1] - old.landmarks[i][1]) / anchors.length;
+  }
+  const distance = Math.hypot(dx, dy);
+  if (!(distance > noiseFloor * 2 && distance < 0.24)) return null;
+  // A single mislocated knuckle, or a hand turning in place, can move the
+  // centroid. Only extrapolate a coherent translation of the palm.
+  for (const i of anchors) {
+    const x = hand.landmarks[i][0] - old.landmarks[i][0] - dx;
+    const y = hand.landmarks[i][1] - old.landmarks[i][1] - dy;
+    if (Math.hypot(x, y) > Math.max(.018, distance * .6)) return null;
+  }
+  return { dx, dy, distance };
+}
+
 // Only the preview may anticipate motion. Translate the latest measured pose
 // as a unit, so finger curls never get predicted as a pinch or a pointing pose.
-export function mobileSkeletonTransition(frame: HandFrame, previous: HandFrame | null, received: number) {
+export function mobileSkeletonTransition(
+  frame: HandFrame, previous: HandFrame | null, received: number, older?: HandFrame | null,
+) {
   const age = received - frame.t;
   const dt = previous ? frame.t - previous.t : 0;
   const direct = { target: steadySkeleton(frame, previous), sample: null };
@@ -71,18 +91,37 @@ export function mobileSkeletonTransition(frame: HandFrame, previous: HandFrame |
       !(dt >= 12 && dt <= 240 && age >= 0 && age <= 250)) return direct;
 
   const hand = frame.hands[0], old = previous.hands[0];
-  if (hand.handedness !== old.handedness || Math.min(hand.score, old.score) < 0.65) return direct;
-  let dx = 0, dy = 0;
-  for (const i of anchors) {
-    dx += (hand.landmarks[i][0] - old.landmarks[i][0]) / anchors.length;
-    dy += (hand.landmarks[i][1] - old.landmarks[i][1]) / anchors.length;
+  if (hand.handedness !== old.handedness || !(Math.min(hand.score, old.score) >= 0.65)) return direct;
+  const shift = palmShift(hand, old);
+  if (!shift) return direct;
+  const { dx, dy, distance } = shift;
+
+  // Use only raw measurements to establish velocity. A reversal or sharp
+  // deceleration cancels lead immediately. Never carry motion across a loss.
+  let sustained = false;
+  if (older?.hands.length === 1) {
+    const first = older.hands[0], oldDt = previous.t - older.t;
+    if (first.handedness === old.handedness && first.score >= .65 && oldDt >= 12 && oldDt <= 240) {
+      const prior = palmShift(old, first);
+      if (prior) {
+        const alignment = (dx * prior.dx + dy * prior.dy) / (distance * prior.distance);
+        const ratio = (distance / dt) / (prior.distance / oldDt);
+        if (alignment < .65 || ratio < .5) return { target: frame, sample: null };
+        sustained = dt >= 90 && alignment > .93 && ratio >= .75 && ratio <= 1.35;
+      }
+    }
   }
-  const distance = Math.hypot(dx, dy);
-  if (!(distance > noiseFloor * 2 && distance < 0.24)) return direct;
 
   // The preview video and canvas share a CSS mirror. Stay in raw, normalized
   // video space. Cap lead by time, observed displacement and frame extent.
-  const horizon = Math.min(100, age + 50, dt, dt * 0.055 / distance);
+  let horizon = sustained ? Math.min(180, age + 50, dt, dt * .08 / distance)
+    : Math.min(100, age + 50, dt, dt * .055 / distance);
+  // Keep a single rigid offset even near the image boundary.
+  for (const [x, y] of hand.landmarks) {
+    if (dx) horizon = Math.min(horizon, dt * ((dx > 0 ? 1 : 0) - x) / dx);
+    if (dy) horizon = Math.min(horizon, dt * ((dy > 0 ? 1 : 0) - y) / dy);
+  }
+  if (!(horizon > 0)) return direct;
   const translate = (ms: number): HandFrame => {
     const landmarks = hand.landmarks.map(([x, y, z]): Point3 => [x + dx * ms / dt, y + dy * ms / dt, z]);
     return { t: frame.t, hands: [{ ...hand, landmarks }] };

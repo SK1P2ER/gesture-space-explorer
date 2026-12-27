@@ -55,3 +55,37 @@ it('never mistakes a moving fingertip for palm translation', () => {
   expect(result.sample).toBeNull();
   expect(result.target).toEqual(raw);
 });
+
+it('reduces preview lag on a consistent 5 Hz sweep using velocity per millisecond', () => {
+  const first = frame(0, .4), last = frame(100, .43), raw = frame(300, .49);
+  const short = mobileSkeletonTransition(raw, last, 490);
+  const sustained = mobileSkeletonTransition(raw, last, 490, first);
+  expect(point(sustained.sample!(490))[0]).toBeGreaterThan(point(short.sample!(490))[0]);
+  expect(point(sustained.target)[0]).toBeCloseTo(.49 + .06 * 180 / 200);
+  expect(sustained.sample!(550)).toBe(sustained.target);
+  expect(point(raw)[0]).toBe(.49);
+});
+
+it('snaps directly to a reversal, sharp turn or deceleration and rejects palm outliers', () => {
+  const first = frame(0, .35), last = frame(180, .45);
+  for (const raw of [frame(360, .38), frame(360, .45, .59), frame(360, .48)]) {
+    const result = mobileSkeletonTransition(raw, last, 540, first);
+    expect(result.sample).toBeNull();
+    expect(result.target).toBe(raw);
+  }
+  const outlier = frame(360, .45);
+  outlier.hands[0].landmarks[9][0] += .14;
+  expect(mobileSkeletonTransition(outlier, last, 540, first).sample).toBeNull();
+});
+
+it('caps sustained motion, respects image edges and requires recent unambiguous history', () => {
+  const raw = frame(360, .7), last = frame(180, .6);
+  expect(point(mobileSkeletonTransition(raw, last, 530, frame(0, .5)).target)[0]).toBeCloseTo(.78);
+  const weak = frame(0, .5);
+  weak.hands[0].score = .2;
+  for (const older of [weak, frame(-100, .5), { t: 0, hands: [] }]) {
+    expect(point(mobileSkeletonTransition(raw, last, 530, older).target)[0]).toBeCloseTo(.755);
+  }
+  const edge = mobileSkeletonTransition(frame(360, .99), frame(180, .89), 530, frame(0, .79));
+  expect(point(edge.target)[0]).toBeCloseTo(1);
+});

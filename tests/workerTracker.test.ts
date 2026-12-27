@@ -172,3 +172,33 @@ it('adapts worker input to measured round trips while keeping the full portrait 
   expect(capture).toHaveBeenNthCalledWith(4, camera, { resizeWidth: 360, resizeHeight: 480 });
   expect(capture).toHaveBeenNthCalledWith(7, camera, { resizeWidth: 288, resizeHeight: 384 });
 });
+
+it('Redmi samples only the latest live frame on reply and never queues a bitmap', async () => {
+  const pending = createWorkerTracker(config.tracking, {loader:new Blob(), binary:new Blob()},
+    new ArrayBuffer(1), (_,t) => ({ t, hands: [] }), clock.signal, 'GPU', undefined, true);
+  worker.reply({ready:true});
+  const task = await pending;
+  const camera = new FakeVideo();
+  const stop = task.run(camera.element, vi.fn(), vi.fn());
+  camera.frame();
+  await Promise.resolve();
+  camera.frame();
+  camera.frame();
+  expect(capture).toHaveBeenCalledTimes(1);
+  expect(capture).toHaveBeenCalledWith(camera, {resizeWidth:384,resizeHeight:288});
+  const reply = (index: number) => worker.reply({t:worker.postMessage.mock.calls[index][0].t, result:{},ms:10});
+  reply(1);
+  await Promise.resolve();
+  expect(capture).toHaveBeenCalledTimes(2);
+  camera.frame();
+  await vi.advanceTimersByTimeAsync(51);
+  reply(2);
+  expect(capture).toHaveBeenCalledTimes(2);
+  camera.frame();
+  await Promise.resolve();
+  camera.frame();
+  stop();
+  reply(3);
+  expect(capture).toHaveBeenCalledTimes(3);
+  expect(camera.frames.size).toBe(0);
+});
