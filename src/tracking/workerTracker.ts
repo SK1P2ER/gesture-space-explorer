@@ -16,6 +16,7 @@ class LitePressure {
   private score = 0;
   private fast = 0;
   private reducedSince?: number;
+  private slowTracked = 0;
 
   constructor(private readonly single: boolean) {}
 
@@ -28,16 +29,26 @@ class LitePressure {
       if (this.score >= (this.single ? 4 : 6)) this.reducedSince = now;
       return;
     }
+    // Reduce input a second step only when an acquired solo hand remains
+    // slow at 320. Search, including expired replies, gets detail back at
+    // once. Keep a stable edge while tracking to avoid repeated resizes.
+    if (this.single) {
+      if (!hands) this.slowTracked = 0;
+      else if (this.slowTracked < 4) this.slowTracked = age > 105 ? this.slowTracked + 1 : 0;
+    }
     this.fast = age < (this.single ? 70 : 90) ? this.fast + 1 : 0;
     // Retry high detail during a prolonged search even under sustained
     // pressure. A fresh streak is required to downshift after each recovery.
     if (this.fast >= 24 || (!hands && now - this.reducedSince >= 4000)) {
-      this.score = this.fast = 0;
+      this.score = this.fast = this.slowTracked = 0;
       this.reducedSince = undefined;
     }
   }
 
-  get reduced() { return this.reducedSince !== undefined; }
+  get edge() {
+    if (this.reducedSince === undefined) return undefined;
+    return this.slowTracked >= 4 ? 256 : 320;
+  }
 }
 
 export function useHandWorker(ua: string, search: string) {
@@ -219,7 +230,7 @@ export async function createWorkerTracker(
               // Slow, interrupted and fallback video retain the 50 ms cap.
               const period = (media - latestMedia) * 1000;
               reuseMs = period >= 25 && period <= 45 && Math.abs(now - latestAt - period) <= 8
-                ? period - 8 : 50;
+                ? (pressure?.edge === 256 ? 12 : period - 8) : 50;
             }
             latestAt = now;
             latestMedia = media;
@@ -236,7 +247,7 @@ export async function createWorkerTracker(
           if (cadence && !cadence.ready(now)) return;
           const w = video.videoWidth, h = video.videoHeight;
           if (!w || !h) return;
-          const limit = pressure?.reduced ? 320 : budget?.edge ?? twoHandBudget?.edge ?? REDMI_EDGE;
+          const limit = pressure?.edge ?? budget?.edge ?? twoHandBudget?.edge ?? REDMI_EDGE;
           if (w !== width || h !== height || limit !== target) {
             width = w;
             height = h;

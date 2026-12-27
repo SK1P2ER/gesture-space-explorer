@@ -11,16 +11,16 @@ afterEach(() => {
   detect.mockReset();
 });
 
-async function start(delegate: 'GPU' | 'CPU', modelKind = 'full') {
+async function start(delegate: 'GPU' | 'CPU', modelKind = 'full', numHands = 2, edge = 640, context = vi.fn()) {
   const bitmap = { close: vi.fn() };
   const scope = { postMessage: vi.fn(), onmessage: async (_event: unknown) => {} };
   vi.stubGlobal('self', scope);
   vi.stubGlobal('OffscreenCanvas', class {
-    getContext() { return { fillRect: vi.fn() }; }
+    getContext(type: string, options?: unknown) { context(type, options); return { fillRect: vi.fn() }; }
     transferToImageBitmap() { return bitmap; }
   });
   await import('../src/tracking/hand.worker');
-  await scope.onmessage({ data: { cfg: {}, delegate, modelKind, loader: new Blob(), binary: new Blob(), model: new ArrayBuffer(1) } });
+  await scope.onmessage({ data: { cfg: { numHands }, edge, delegate, modelKind, loader: new Blob(), binary: new Blob(), model: new ArrayBuffer(1) } });
   return { bitmap, reply: scope.postMessage };
 }
 
@@ -51,5 +51,30 @@ it('releases the synthetic bitmap and reports startup failure if GPU inference t
 it('reports CPU readiness without synthetic inference', async () => {
   const { reply } = await start('CPU');
   expect(detect).not.toHaveBeenCalled();
+  expect(reply.mock.calls).toEqual([[{ ready: true }]]);
+});
+
+it('only primes the Redmi single-hand Lite CPU upload surface without depth and MSAA', async () => {
+  const context = vi.fn();
+  const { reply } = await start('CPU', 'lite', 1, 384, context);
+  expect(context).toHaveBeenCalledWith('webgl2', { antialias: false, depth: false, stencil: false });
+  expect(reply.mock.calls).toEqual([[{ ready: true }]]);
+  expect(detect).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['full', 1, 384],
+  ['lite', 2, 384],
+  ['lite', 1, 640],
+] as const)('does not override context negotiation for %s/%i/%i', async (kind, hands, edge) => {
+  const context = vi.fn();
+  await start('CPU', kind, hands, edge, context);
+  expect(context).not.toHaveBeenCalled();
+});
+
+it('retains normal MediaPipe initialization when upload context options throw', async () => {
+  const context = vi.fn(() => { throw new Error('unsupported context options'); });
+  const { reply } = await start('CPU', 'lite', 1, 384, context);
+  expect(context).toHaveBeenCalledOnce();
   expect(reply.mock.calls).toEqual([[{ ready: true }]]);
 });

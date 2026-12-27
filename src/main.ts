@@ -28,7 +28,7 @@ import { recordHandPresentation } from './tracking/liveDelegateScore';
 import { handProfile } from './tracking/handProfile';
 import { MobileGovernor, useMobileGovernor } from './performance/mobileGovernor';
 import type { PresentationMonitor } from './performance/presentationMonitor';
-import { drawBehindAtlas } from './performance/atlasRender';
+import { AtlasViewClock, drawBehindAtlas } from './performance/atlasRender';
 import {JapanDetail} from './scene/japanDetail';
 import {LocalSpaceport} from './scene/localSpaceport';
 import {ActiveVehicle} from './ui/activeVehicle';
@@ -1083,6 +1083,7 @@ bus.on((intent) => {
 
 // ----------------------------------------------------------------- loop ----
 const focusPos = new THREE.Vector3();
+const atlasViewClock = new AtlasViewClock();
 let lastNow = performance.now();
 /** The previous frame's own CPU time (this callback), for Auto's headroom check. */
 let lastCpuMs = 0;
@@ -1405,10 +1406,17 @@ renderer.setAnimationLoop((now) => {
   if(canvas.dataset.siteDetail!==localSpaceport.status)canvas.dataset.siteDetail=localSpaceport.status;
   document.body.classList.toggle('local-spaceport-view',localSpaceport.active);
   document.body.classList.toggle('horizon', mission.horizon !== null);
-  system.updateView(rig.camera, previewCamera?.active && pickerFlow.selected() ? BODIES.findIndex((b) => b.id === baseById(pickerFlow.selected()!).body) : state.focus, { height: innerHeight, pixelRatio: fullPixelRatio() }, dt, mission.horizon ? 0 : previewCamera?.active ? previewCamera.zoomDistance : rig.zoomDistance, state.trueScale,atJapan && !previewCamera?.active,
-    redmiLive && adaptiveOn && uhd.live && modes.mode === 'solarView' && state.status.kind === 'tracking'
-      && !photo.pending && !moonPostcardRequest && !sceneCopy && !previewCamera?.active);
-  showcases.syncMaps(); // updateView can finish a fade and close the previously borrowed image.
+  // Only pace covered visuals. Input, simulation and the picker still tick independently.
+  const coveredView = redmiLive && state.status.kind === 'tracking'
+    && !drawBehindAtlas(mobileDevice, modes.mode === 'baseView', pickerFlow.picker?.view.atlas.root.hidden === false,
+      !!(photo.pending || sceneCopy || moonPostcardRequest));
+  const viewDt = atlasViewClock.advance(coveredView, dt);
+  if (viewDt !== null) {
+    system.updateView(rig.camera, previewCamera?.active && pickerFlow.selected() ? BODIES.findIndex((b) => b.id === baseById(pickerFlow.selected()!).body) : state.focus, { height: innerHeight, pixelRatio: fullPixelRatio() }, viewDt, mission.horizon ? 0 : previewCamera?.active ? previewCamera.zoomDistance : rig.zoomDistance, state.trueScale,atJapan && !previewCamera?.active,
+      redmiLive && adaptiveOn && uhd.live && modes.mode === 'solarView' && state.status.kind === 'tracking'
+        && !photo.pending && !moonPostcardRequest && !sceneCopy && !previewCamera?.active);
+    showcases.syncMaps(); // updateView can finish a fade and close the previously borrowed image.
+  }
   // Reserve the GPU only in mobile Auto Live. Reduce decorative instancing
   // without touching any models, simulation timing or the camera stream.
   if (adaptiveOn && uhd.live) {
@@ -1559,7 +1567,7 @@ renderer.setAnimationLoop((now) => {
     sceneCopy = null;
     done(snapshot(canvas, null));
   }
-  if (present || !redmiLive || !adaptiveOn || !adaptive.handLimited || modes.mode !== 'solarView') labels.update(
+  if (present || (!coveredView && (!redmiLive || !adaptiveOn || !adaptive.handLimited || modes.mode !== 'solarView'))) labels.update(
     system.nodes,
     rig.camera,
     (state.selected ?? BODIES[state.focus]).id,

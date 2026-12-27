@@ -475,6 +475,50 @@ it('Lite CPU solo reduces input only after sustained pressure and recovers after
   }
 });
 
+it('solo Lite steps down to 256 only on tracked pressure and restores detail for search', async () => {
+  const { camera, reply, frame } = await startLite(1);
+  const sample = async (width: number, count = 1, ms = 135) => {
+    camera.frame();
+    await vi.advanceTimersByTimeAsync(ms);
+    expect(capture.mock.calls.at(-1)?.[1]).toEqual({ resizeWidth: width, resizeHeight: width * .75 });
+    reply(count, ms);
+  };
+  for (let i = 0; i < 4; i++) await sample(384, 0);
+  for (let i = 0; i < 5; i++) await sample(320, 0);
+  for (let i = 0; i < 4; i++) await sample(320);
+  await sample(256, 1, 78);
+  await sample(256, 1, 270);
+  expect(frame.mock.calls.at(-1)?.[0].hands).toEqual([]);
+  await sample(320, 0);
+  await sample(320);
+});
+
+it('pressure-limited solo Lite waits for fresh video rather than reusing a 20 ms old frame', async () => {
+  const { camera, reply } = await startLite(1);
+  for (let i = 0; i < 8; i++) {
+    camera.frame();
+    await vi.advanceTimersByTimeAsync(135);
+    reply(1, 135);
+  }
+  const tick = () => {
+    const callbacks = [...camera.frames.values()];
+    camera.frames.clear();
+    const mediaTime = performance.now() / 1000;
+    for (const cb of callbacks) (cb as VideoFrameRequestCallback)(performance.now(), { mediaTime } as VideoFrameCallbackMetadata);
+  };
+  tick();
+  for (let i = 0; i < 3; i++) {
+    await vi.advanceTimersByTimeAsync(33);
+    tick();
+  }
+  await vi.advanceTimersByTimeAsync(20);
+  reply(1, 119);
+  expect(capture).toHaveBeenCalledTimes(9);
+  await vi.advanceTimersByTimeAsync(13);
+  tick();
+  expect(capture).toHaveBeenCalledTimes(10);
+});
+
 it.each([[42, 36, false], [42, 12, true], [68, 40, true]] as const)(
   'solo Lite reuses the newest frame at %i ms cadence and %i ms age only when fresh (%s)',
   async (period, age, reuse) => {

@@ -93,6 +93,22 @@ function detect(bitmap: ImageBitmap, t: number) {
   return { result, fastPath: false };
 }
 
+// The Tasks Vision input adapter uses a WebGL upload canvas even for WASM
+// CPU inference. This canvas never renders the scene or the preview. Avoid
+// depth and multisample backbuffers when its input dimensions change.
+function inputCanvas(uploadOnly: boolean) {
+  const canvas = new OffscreenCanvas(1, 1);
+  if (uploadOnly) {
+    try {
+      canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false });
+    } catch {
+      // Let MediaPipe try its own context negotiation on a fresh canvas.
+      return new OffscreenCanvas(1, 1);
+    }
+  }
+  return canvas;
+}
+
 // The main thread owns the bounded, integrity-checked asset queue. Nothing is
 // downloaded again here. Object URLs live only for the duration of init.
 async function init({ cfg, loader, binary, model, delegate, edge = 640, adaptiveSolo }: Init) {
@@ -102,7 +118,7 @@ async function init({ cfg, loader, binary, model, delegate, edge = 640, adaptive
     const start = performance.now();
     const create = (numHands: number) => HandLandmarker.createFromOptions({ wasmLoaderPath, wasmBinaryPath }, {
       baseOptions: { modelAssetBuffer: new Uint8Array(model), delegate },
-      canvas: new OffscreenCanvas(1, 1),
+      canvas: inputCanvas(modelKind === 'lite' && delegate === 'CPU' && cfg.numHands === 1 && edge === 384),
       runningMode: 'VIDEO', ...cfg, numHands,
     });
     cfgHands = cfg.numHands;
