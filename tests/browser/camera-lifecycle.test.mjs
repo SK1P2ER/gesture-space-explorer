@@ -293,9 +293,19 @@ const off = (s, where) => {
   assert.equal(s.attached, false, `${where}: the video still holds a stream`);
 };
 /** Off, with the way back on: nothing restarted, the status says so, the control and no empty preview. */
-async function offAndOffered(app, calls, where) {
+async function offAndOffered(app, calls, where, wakeHud = false) {
   await app.until(() => document.querySelector('#status')?.dataset.kind === 'keyboard' && !document.querySelector('#hand-control').hidden, null, `${where}: the restart control`);
   await delay(2500); // long enough for anything that would restart by itself
+  // The 3 s phone idle timeout can expire during tab switching and
+  // observation. Keep the full privacy check before waking the HUD.
+  if (wakeHud) {
+    const before = await app.state();
+    off(before, where);
+    assert.equal(before.calls, calls, where);
+    assert.ok(before.control || before.immersive, where);
+    await app.key('Shift', 'ShiftLeft', 16);
+    await app.until(() => window.__camera.state().control, null, where + ': restart after HUD wake');
+  }
   const s = await app.state();
   off(s, where);
   assert.equal(s.calls, calls, `${where}: the camera was asked for again`);
@@ -458,7 +468,7 @@ async function checkAdaptiveWorker(b, hands) {
   await active(1);
   await app.hide();
   await app.show();
-  await offAndOffered(app, 1, 'adaptive worker hidden');
+  await offAndOffered(app, 1, 'adaptive worker hidden', true);
   assert.equal((await snapshot()).detectors, 0);
   await app.click('#hand-control');
   await active(2);

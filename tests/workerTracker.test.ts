@@ -329,3 +329,59 @@ it.each([true, false])('reduces only the auto two-hand input under sustained pre
   expect(fatal).not.toHaveBeenCalled();
   task.dispose();
 });
+
+async function startRedmiPair() {
+  const pending = createWorkerTracker({ ...config.tracking, numHands: 2 }, { loader:new Blob(), binary:new Blob() },
+    new ArrayBuffer(1), (_,t) => ({t, hands: (['Left', 'Right'] as const).map(handedness => ({ handedness, score: 1, landmarks: [] }))}),
+    clock.signal, 'CPU', undefined, true);
+  worker.reply({ready:true});
+  const task = await pending;
+  const camera = new FakeVideo(), frame = vi.fn(), fatal = vi.fn();
+  task.run(camera.element, frame, fatal);
+  return {camera, frame, fatal, task};
+}
+
+it('starts the latest pair copy before UI work and closes it if the UI turns tracking off', async () => {
+  const {camera, frame, task} = await startRedmiPair();
+  camera.frame();
+  await vi.advanceTimersByTimeAsync(75);
+  camera.frame();
+  camera.frame();
+  frame.mockImplementation(() => task.dispose());
+  worker.reply({t:worker.postMessage.mock.calls.at(-1)![0].t, result:{}, ms:75});
+  await Promise.resolve();
+  expect(capture.mock.invocationCallOrder[1]).toBeLessThan(frame.mock.invocationCallOrder[0]);
+  expect(bitmap.close).toHaveBeenCalledOnce();
+  expect(worker.postMessage).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('replaces a delayed pair copy with the freshest camera sample only once to prevent starvation', async () => {
+  const {camera, fatal} = await startRedmiPair();
+  const slow = () => new Promise<typeof bitmap>(resolve => setTimeout(() => resolve(bitmap), 110));
+  capture.mockImplementationOnce(slow).mockImplementationOnce(slow);
+  camera.frame();
+  for (let i = 0; i < 2; i++) {
+    await vi.advanceTimersByTimeAsync(95);
+    camera.frame();
+    camera.frame();
+    await vi.advanceTimersByTimeAsync(15);
+  }
+  expect(bitmap.close).toHaveBeenCalledOnce();
+  expect(capture).toHaveBeenCalledTimes(2);
+  expect(worker.postMessage).toHaveBeenCalledTimes(2);
+  expect(worker.postMessage.mock.calls[1][0].t).toBe(110);
+  expect(fatal).not.toHaveBeenCalled();
+});
+
+it('releases stale gestures and immediately samples fresh video after an expired pair copy', async () => {
+  const {camera, frame} = await startRedmiPair();
+  capture.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(bitmap), 270)));
+  camera.frame();
+  await vi.advanceTimersByTimeAsync(255);
+  camera.frame();
+  await vi.advanceTimersByTimeAsync(15);
+  expect(frame).toHaveBeenCalledWith({t:expect.any(Number), hands:[]}, 0);
+  expect(bitmap.close).toHaveBeenCalledOnce();
+  expect(worker.postMessage.mock.calls[1][0].t).toBe(270);
+});

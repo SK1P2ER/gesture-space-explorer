@@ -197,7 +197,7 @@ export class DebugOverlay {
       this.sampleSkeleton = null;
       this.lastFrame = steadySkeleton(frame, this.lastFrame);
     }
-    this.olderFrame = mobile && !this.reducedMotion.matches && frame.hands.length === 1 ? this.rawFrame : null;
+    this.olderFrame = mobile && !this.reducedMotion.matches && frame.hands.length > 0 ? this.rawFrame : null;
     this.rawFrame = mobile ? frame : null;
     this.detectMs = detectMs;
     pushTime(this.detectTimes, frame.t);

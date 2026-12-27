@@ -51,3 +51,18 @@ it('drops reduced detail after a gap or stale reply and starts every session at 
     expect(budget.edge).toBe(384);
   }
 });
+
+it('reacts to persistent severe pair latency despite isolated fast frames, never across dropouts', () => {
+  const budget = new TwoHandBudget();
+  let now = 0;
+  const record = (ms = 190, hands = 2) => {
+    budget.record(ms, hands, now += ms);
+    return budget.edge;
+  };
+  for (let i = 0; i < 5; i++) expect(record()).toBe(384);
+  expect(record(190, 1)).toBe(384);
+  for (const ms of [180, 190, 170, 98, 175, 200, 180]) expect(record(ms)).toBe(384);
+  expect(record()).toBe(320);
+  expect(record(251)).toBe(384);
+  for (let i = 0; i < 60; i++) expect(record()).toBe(384);
+});

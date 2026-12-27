@@ -72,7 +72,7 @@ export async function createWorkerTracker(
       let latestMedia = -1, latestAt = -Infinity;
       let callback: number;
       let watchdog: ReturnType<typeof setTimeout>;
-      const timings = WorkerTimings.forDashboard(cfg.numHands);
+      const timings = WorkerTimings.forDashboard(cfg.numHands, delegate);
       let copyMs = 0, postedAt = 0, bitmapEdge = 0;
       const budget = redmi ? undefined : new DetectorBudget();
       const twoHandBudget = redmi && adaptTwoHands && cfg.numHands === 2 ? new TwoHandBudget() : undefined;
@@ -107,19 +107,24 @@ export async function createWorkerTracker(
         try {
           // Do not act on gestures delayed by a long stall or suspension.
           const end = performance.now();
-          timings?.record(copyMs, postedAt, end, data.ms, bitmapEdge);
           const age = end - data.t;
+          timings?.record(copyMs, postedAt, end, data.ms, bitmapEdge, data.result?.landmarks?.length === 2, age);
           budget?.record(age);
           const frame = age > 250 ? { t: data.t, hands: [] } : convert(data.result, data.t);
           twoHandBudget?.record(age, frame.hands.length, end);
           observe?.(data.t, end, frame.hands.length > 0);
           cadence?.record(frame);
-          onFrame(frame, data.ms);
-          // If video advanced during inference, sample the current video now
-          // rather than waiting a further camera period for a new callback.
-          if (redmi && performance.now() - latestAt <= 50) void submit(latestMedia);
+          // Start the next asynchronous copy before pair consumers update
+          // the HUD. If onFrame stops tracking, submit closes that bitmap.
+          const pair = redmi && frame.hands.length === 2;
+          if (pair) sampleLatest();
+          if (!stopped) onFrame(frame, data.ms);
+          if (!pair) sampleLatest();
         } catch (e) { fail(e); }
       };
+      function sampleLatest() {
+        if (redmi && performance.now() - latestAt <= 50) void submit(latestMedia);
+      }
       function schedule() {
         callback = videoClock ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
       }
@@ -135,7 +140,7 @@ export async function createWorkerTracker(
           void submit(media);
         } catch (e) { fail(e); }
       }
-      async function submit(media: number) {
+      async function submit(media: number, replaced = false) {
         try {
           if (stopped || busy || document.hidden || video.readyState < 2 || media === lastMedia) return;
           const now = performance.now();
@@ -175,6 +180,19 @@ export async function createWorkerTracker(
             twoHandBudget?.record(copiedAt - lastTs, 0, copiedAt);
             cadence?.record(lost);
             onFrame(lost, 0);
+            sampleLatest();
+            return;
+          }
+          // A long asynchronous copy can consume most of the latency
+          // budget. Replace it once if a fresh frame arrived meanwhile.
+          // Never retry in a loop when the camera outruns bitmap creation.
+          if (redmi && cfg.numHands === 2 && !replaced && copiedAt - lastTs > 100
+            && latestMedia !== media && copiedAt - latestAt <= 50 && video.readyState >= 2
+            && video.videoWidth && video.videoHeight) {
+            bitmap.close();
+            clearTimeout(watchdog);
+            busy = false;
+            void submit(latestMedia, true);
             return;
           }
           if (timings) {

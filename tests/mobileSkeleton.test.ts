@@ -89,3 +89,37 @@ it('caps sustained motion, respects image edges and requires recent unambiguous 
   const edge = mobileSkeletonTransition(frame(360, .99), frame(180, .89), 530, frame(0, .79));
   expect(point(edge.target)[0]).toBeCloseTo(1);
 });
+
+function pair(t: number, x: number, rightX: number): HandFrame {
+  const left = frame(t, x), right = frame(t, rightX);
+  right.hands[0].handedness = 'Right';
+  return { t, hands: [...left.hands, ...right.hands] };
+}
+
+it('projects paired palms independently across reordered detections and leaves raw gestures untouched', () => {
+  const older = pair(0, .1, .9), last = pair(150, .2, .8), raw = pair(300, .3, .7);
+  last.hands.reverse();
+  const copy = structuredClone(raw);
+  const result = mobileSkeletonTransition(raw, last, 470, older);
+  expect(point(result.sample!(470))[0]).toBeGreaterThan(.3);
+  expect(point(result.target)[0]).toBeCloseTo(.355);
+  expect(result.target.hands[1].landmarks[8][0]).toBeCloseTo(.645);
+  expect(result.sample!(550)).toBe(result.target);
+  expect(raw).toEqual(copy);
+  const reversal = mobileSkeletonTransition(pair(450, .2, .6), raw, 600, last);
+  expect(point(reversal.target)[0]).toBe(.2);
+  expect(reversal.target.hands[1].landmarks[8][0]).toBeLessThan(.6);
+});
+
+it('drops paired lead on overlap, loss, duplicate labels, stale poses and ambiguous identity', () => {
+  const older = pair(0, .3, .7), last = pair(150, .35, .65), raw = pair(300, .4, .6);
+  const weak = structuredClone(raw), duplicate = structuredClone(raw);
+  weak.hands[0].score = .4;
+  duplicate.hands[0].handedness = 'Right';
+  for (const f of [weak, duplicate, pair(300, .42, .58), pair(300, .6, .4)]) {
+    expect(mobileSkeletonTransition(f, last, 420, older).sample).toBeNull();
+  }
+  expect(mobileSkeletonTransition(raw, last, 551, older).sample).toBeNull();
+  expect(mobileSkeletonTransition(raw, last, 420, frame(0, .3)).sample).toBeNull();
+  expect(mobileSkeletonTransition(raw, frame(150, .35), 420, older).sample).toBeNull();
+});

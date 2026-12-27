@@ -84,6 +84,45 @@ function palmShift(hand: Hand, old: Hand) {
 export function mobileSkeletonTransition(
   frame: HandFrame, previous: HandFrame | null, received: number, older?: HandFrame | null,
 ) {
+  if (frame.hands.length !== 2) return singleTransition(frame, previous, received, older);
+
+  // Keep three distinct, confidently paired observations before projecting.
+  // Never extrapolate through a loss, label swap or crossing.
+  if (!previous || !older || !separated(frame) || !separated(previous) || !separated(older) ||
+      !samePair(frame, previous) || !samePair(previous, older)) {
+    return { target: steadySkeleton(frame, previous), sample: null };
+  }
+  const tracks = frame.hands.map(hand => {
+    const isolate = (f: HandFrame) => ({ t: f.t, hands: f.hands.filter(h => h.handedness === hand.handedness) });
+    return singleTransition(isolate(frame), isolate(previous), received, isolate(older), true);
+  });
+  const target = { t: frame.t, hands: tracks.map(track => track.target.hands[0]) };
+  if (!tracks.some(track => track.sample)) return { target, sample: null };
+  const sample = (now: number) => {
+    const poses = tracks.map(track => track.sample?.(now) ?? track.target);
+    return poses.every((pose, i) => pose === tracks[i].target)
+      ? target : { t: frame.t, hands: poses.map(pose => pose.hands[0]) };
+  };
+  return { target, sample };
+}
+
+function separated({ hands }: HandFrame) {
+  return hands.length === 2 && hands[0].handedness !== hands[1].handedness &&
+    hands.every(hand => hand.score >= .65) && palmMotion(hands[0], hands[1]) > .18;
+}
+
+function samePair(frame: HandFrame, previous: HandFrame) {
+  const dt = frame.t - previous.t;
+  return dt >= 12 && dt <= 240 && frame.hands.every(hand => {
+    const i = hand.handedness === previous.hands[0].handedness ? 0 : 1;
+    const step = palmMotion(hand, previous.hands[i]);
+    return step < .24 && step + .04 < palmMotion(hand, previous.hands[1 - i]);
+  });
+}
+
+function singleTransition(
+  frame: HandFrame, previous: HandFrame | null, received: number, older?: HandFrame | null, paired = false,
+) {
   const age = received - frame.t;
   const dt = previous ? frame.t - previous.t : 0;
   const direct = { target: steadySkeleton(frame, previous), sample: null };
@@ -114,7 +153,9 @@ export function mobileSkeletonTransition(
 
   // The preview video and canvas share a CSS mirror. Stay in raw, normalized
   // video space. Cap lead by time, observed displacement and frame extent.
-  let horizon = sustained ? Math.min(180, age + 50, dt, dt * .08 / distance)
+  // Keep both offsets below half the minimum accepted separation.
+  const limit = paired ? .055 : .08;
+  let horizon = sustained ? Math.min(180, age + 50, dt, dt * limit / distance)
     : Math.min(100, age + 50, dt, dt * .055 / distance);
   // Keep a single rigid offset even near the image boundary.
   for (const [x, y] of hand.landmarks) {

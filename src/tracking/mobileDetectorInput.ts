@@ -31,6 +31,9 @@ export class TwoHandBudget {
   private reduced = false;
   private slow = 0;
   private fast = 0;
+  // Saturating load score. Six severe replies (or seven with one quick
+  // reply between them) avoid waiting for 12 consecutive late frames.
+  private pressure = 0;
   private retryAt = 0;
   private last = -Infinity;
 
@@ -39,7 +42,7 @@ export class TwoHandBudget {
   record(ms: number, hands: number, now: number) {
     const interrupted = now - this.last > 500 || now <= this.last;
     this.last = now;
-    if (interrupted) this.slow = this.fast = 0;
+    if (interrupted) this.pressure = this.slow = this.fast = 0;
     if (hands !== 2 || ms > 250 || !(ms >= 0) || (interrupted && this.reduced)) {
       this.restore(now);
       return;
@@ -49,7 +52,8 @@ export class TwoHandBudget {
       if (this.fast >= 60) this.restore(now);
     } else {
       this.slow = now >= this.retryAt && ms > 120 ? this.slow + 1 : 0;
-      if (this.slow >= 12) this.reduced = true;
+      this.pressure = now < this.retryAt ? 0 : Math.max(0, this.pressure + (ms > 160 ? 1 : -1));
+      if (this.slow >= 12 || this.pressure >= 6) this.reduced = true;
     }
   }
 
@@ -57,7 +61,7 @@ export class TwoHandBudget {
     // A dropout at reduced detail must not trigger a rapid resize loop.
     if (this.reduced) this.retryAt = now + 15_000;
     this.reduced = false;
-    this.slow = this.fast = 0;
+    this.pressure = this.slow = this.fast = 0;
   }
 }
 

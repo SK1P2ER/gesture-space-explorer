@@ -3,6 +3,29 @@ import { WorkerTimings } from '../src/tracking/workerTimings';
 
 afterEach(() => vi.unstubAllGlobals());
 
+it.each(['CPU', 'GPU'] as const)('profiles %s paired inference by current edge before stale suppression', delegate => {
+  const data: DOMStringMap = {};
+  const timings = new WorkerTimings(data, 2, delegate);
+  timings.record(3, 10, 90, 70, 384, true, 84);
+  timings.record(5, 110, 180, 65, 320, true, 75);
+  timings.record(1, 200, 250, 48, 320, false, 51);
+  timings.record(3, 300, 390, 82, 320, true, 93);
+  timings.record(8, 400, 645, 236, 320, true, 253);
+  expect(data).toMatchObject({
+    workerDelegate: delegate, workerSamples: '5', pairSamples: '3', pairEdge: '320', pairExpired: '1',
+    pairCopyP95Ms: '8.00', pairInferenceP50Ms: '82.00', pairInferenceP95Ms: '236.00',
+    pairOverheadP95Ms: '9.00', pairTurnaroundP95Ms: '253.00',
+  });
+  timings.record(1, 1200, 1245, 35, 384, false);
+  expect(data.pairSamples).toBe('1');
+  expect(data.pairExpired).toBe('0');
+  timings.record(1, 1800, 1845, 35, 480, false);
+  expect(data.pairSamples).toBeUndefined();
+  expect(data.pairTurnaroundP95Ms).toBeUndefined();
+  timings.clear();
+  expect(data).toEqual({});
+});
+
 it('separates main thread copy time, worker turnaround and inference', () => {
   const data: DOMStringMap = { presentations: '5' };
   const timings = new WorkerTimings(data, 2);
